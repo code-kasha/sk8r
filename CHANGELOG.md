@@ -4,6 +4,13 @@ All notable changes to sk8r are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and sk8r uses
 [semantic versioning](https://semver.org/) from 1.0 onwards.
 
+## [1.0.1] — 2026-11-16
+
+### Fixed
+
+- The project page on PyPI shows the logo and working links: the README now uses absolute URLs,
+  since PyPI cannot resolve paths relative to the repository.
+
 ## [1.0.0] — 2026-11-16
 
 The first release on PyPI (`uv tool install sk8r`), rehearsed as 1.0.0rc1 on TestPyPI.

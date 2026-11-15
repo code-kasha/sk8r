@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-light.png">
-    <img alt="sk8r" src="assets/brand/logo.png" width="420">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/code-kasha/sk8r/main/assets/brand/logo-light.png">
+    <img alt="sk8r" src="https://raw.githubusercontent.com/code-kasha/sk8r/main/assets/brand/logo.png" width="420">
   </picture>
 </p>
 
@@ -15,12 +15,12 @@ the next AI session picks up where the last one stopped.
 Pronounced *skat-r*. Python 3.11+, standard library only at runtime. Linux, macOS and Windows.
 
 [![CI](https://github.com/code-kasha/sk8r/actions/workflows/ci.yml/badge.svg)](https://github.com/code-kasha/sk8r/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/code-kasha/sk8r/blob/main/LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 
 [Quick start](#quick-start) · [Features](#features) · [How it works](#how-it-works) ·
-[Commands](#commands) · [Results](results/README.md) · [Reference](docs/reference.md) ·
-[Contributing](CONTRIBUTING.md)
+[Commands](#commands) · [Results](https://github.com/code-kasha/sk8r/blob/main/results/README.md) · [Reference](https://github.com/code-kasha/sk8r/blob/main/docs/reference.md) ·
+[Contributing](https://github.com/code-kasha/sk8r/blob/main/CONTRIBUTING.md)
 
 ---
 
@@ -67,7 +67,7 @@ Agent:  configured ✓  dependencies installed ✓  dry-run verified ✓  launch
 ```
 
 That exchange is a real run on a real Django project, from approval to a verified HTTP 200 in about
-11 seconds. See [results](results/README.md) for it and for the less flattering runs that shaped
+11 seconds. See [results](https://github.com/code-kasha/sk8r/blob/main/results/README.md) for it and for the less flattering runs that shaped
 sk8r.
 
 ## Quick start
@@ -124,7 +124,7 @@ sk8r status                                       # progress, next tasks, warnin
 #### 2. Stack detection and presets — `sk8r presets`, `sk8r init`
 
 - **Six presets:** `django`, `django-vite`, `django-expo`, `fastapi-vite`, `node-next` and
-  `python-server` ([catalogue](docs/presets.md)).
+  `python-server` ([catalogue](https://github.com/code-kasha/sk8r/blob/main/docs/presets.md)).
 - **Choices inferred from your files,** with the source shown in the preview: `uv.lock` → uv,
   `poetry.lock` → Poetry, `requirements.txt` → a project `.venv`, `pyproject.toml` alone → uv;
   `pnpm-lock.yaml`, `yarn.lock` or `package-lock.json` pick the Node tool.
@@ -262,7 +262,7 @@ sk8r status                                       # progress, next tasks, warnin
   `.claude/settings.json`, keeping your other settings; it tells the model when the pack is stale
   and never refreshes anything itself.
 - **Portable routine** for other assistants: `sk8r pack --check` after a commit
-  ([details](docs/hooks.md)).
+  ([details](https://github.com/code-kasha/sk8r/blob/main/docs/hooks.md)).
 
 #### 15. Configuration check — `sk8r config check`
 
@@ -304,7 +304,7 @@ Planned, in roughly this order. None of these ship yet.
 
 ## How it works
 
-1. **Identify.** sk8r matches the project against [presets](docs/presets.md) and infers the
+1. **Identify.** sk8r matches the project against [presets](https://github.com/code-kasha/sk8r/blob/main/docs/presets.md) and infers the
    choices from the files that are there. It writes one small file, `sk8r.toml`.
 2. **Check.** `sk8r doctor` explains what is missing and how to fix it, without changing anything.
 3. **Install.** Declared setup runs only after your yes: create the venv, install requirements,
@@ -362,7 +362,7 @@ always win.
 | `sk8r shortcut <shell>` | Print an opt-in `start` shell function |
 
 Commands that write offer `--dry-run`; those that report offer `--json`. Every command and setting is in the
-[reference](docs/reference.md); `sk8r run` in depth is in [docs/run.md](docs/run.md).
+[reference](https://github.com/code-kasha/sk8r/blob/main/docs/reference.md); `sk8r run` in depth is in [docs/run.md](https://github.com/code-kasha/sk8r/blob/main/docs/run.md).
 
 ## Configuration files
 
@@ -393,15 +393,15 @@ and `%` inside their arguments can't be passed reliably; ordinary arguments are 
 ## Status
 
 sk8r 1.0 is out on [PyPI](https://pypi.org/project/sk8r/). The test suite (444 tests) runs in CI on Linux, macOS and Windows with
-Python 3.11 and 3.15. Field results from real projects are in [results](results/README.md).
-Changes are listed in the [changelog](CHANGELOG.md).
+Python 3.11 and 3.15. Field results from real projects are in [results](https://github.com/code-kasha/sk8r/blob/main/results/README.md).
+Changes are listed in the [changelog](https://github.com/code-kasha/sk8r/blob/main/CHANGELOG.md).
 
 ## Contributing
 
-The easiest first contribution is a [preset](docs/contributing-presets.md) for a stack you use:
-it is a small data file plus a test. See [CONTRIBUTING.md](CONTRIBUTING.md) for the development
+The easiest first contribution is a [preset](https://github.com/code-kasha/sk8r/blob/main/docs/contributing-presets.md) for a stack you use:
+it is a small data file plus a test. See [CONTRIBUTING.md](https://github.com/code-kasha/sk8r/blob/main/CONTRIBUTING.md) for the development
 setup and the checks every change passes.
 
 ## License
 
-[MIT](LICENSE) © 2026 Akash Damle
+[MIT](https://github.com/code-kasha/sk8r/blob/main/LICENSE) © 2026 Akash Damle
