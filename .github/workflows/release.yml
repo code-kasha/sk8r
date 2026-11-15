@@ -1,0 +1,119 @@
+name: Release
+
+# PyPI uploads happen only from a version tag (v1.2.3) and only after the `pypi` environment's
+# required reviewer approves. A manual run rehearses the same steps against TestPyPI.
+# Publishing uses PyPI's trusted publishing (OpenID Connect): no token is stored anywhere.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and check
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          python-version: "3.15"
+      - name: Read the version
+        id: version
+        run: echo "version=$(uv version --short)" >> "$GITHUB_OUTPUT"
+      - name: The tag matches the version
+        if: github.ref_type == 'tag'
+        run: |
+          if [ "$GITHUB_REF_NAME" != "v${{ steps.version.outputs.version }}" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match pyproject.toml version ${{ steps.version.outputs.version }}." >&2
+            exit 1
+          fi
+      - name: Build the wheel and source distribution
+        run: uv build
+      - name: Check the distributions' metadata
+        run: uvx twine check --strict dist/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  install:
+    name: Installed on ${{ matrix.os }} · Python ${{ matrix.python }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.11", "3.15"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install the built wheel as a tool (as users will)
+        run: |
+          uv tool install --python "${{ matrix.python }}" dist/*.whl
+          uv tool dir --bin >> "$GITHUB_PATH"
+      - name: Run the installed sk8r
+        run: |
+          set -euo pipefail
+          test "$(sk8r --version)" = "sk8r ${{ needs.build.outputs.version }}"
+          sk8r guide --json > /dev/null
+          sk8r presets list > /dev/null
+          project="$(mktemp -d)"
+          git -C "$project" init -q -b main
+          git -C "$project" -c user.name=ci -c user.email=ci@example.invalid commit -q --allow-empty -m first
+          touch "$project/manage.py"
+          sk8r doctor --project "$project"
+          sk8r run --dry-run --json --t3 off --project "$project" > /dev/null
+          sk8r status --project "$project" || true  # no sk8r.toml yet: reports, never crashes
+          test ! -e "$project/sk8r.toml"  # a dry run writes nothing
+
+  testpypi:
+    name: Publish to TestPyPI (manual rehearsal)
+    if: github.event_name == 'workflow_dispatch'
+    needs: install
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/sk8r
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  pypi:
+    name: Publish to PyPI
+    if: github.ref_type == 'tag'
+    needs: install
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/sk8r
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
