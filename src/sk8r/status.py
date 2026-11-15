@@ -9,6 +9,7 @@ from sk8r.config import Config, ProjectSettings, load_config, parse_config
 from sk8r.git import GitError, find_root, run_git, run_git_bytes
 from sk8r.paths import resolve_inside
 from sk8r.plan import Task, next_tasks, parse_plan
+from sk8r.records import resolve_records_branch
 
 # The status model is plain JSON-ready data: `sk8r status --json` prints it as it is.
 StatusData = dict[str, Any]
@@ -104,7 +105,7 @@ def gather_snapshot(project: Path) -> Snapshot:
         run_git_bytes(["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all"], root)
     )
     local = load_config(root) if (root / "sk8r.toml").exists() or (root / "sk8r.toml").is_symlink() else None
-    records = local.project.records_branch if local else ProjectSettings(name="").records_branch
+    records = resolve_records_branch(root, local.project if local else ProjectSettings(name=""))
     try:
         revision = run_git(["rev-parse", "--verify", f"refs/heads/{records}^{{commit}}"], root).strip()
     except GitError as exc:
@@ -156,8 +157,18 @@ def gather_snapshot(project: Path) -> Snapshot:
                 }
             )
     plan_path = config.project.plan
+    available = (
+        resolve_inside(root, plan_path).exists()
+        if working
+        else str(plan_path).encode("utf-8")
+        in run_git_bytes(["ls-tree", "-r", "-z", "--name-only", revision], root).split(b"\0")
+    )
     try:
-        text = resolve_inside(root, plan_path).read_bytes().decode("utf-8") if working else committed(plan_path)
+        text = (
+            ""
+            if not available and not config.project.plan_explicit
+            else (resolve_inside(root, plan_path).read_bytes().decode("utf-8") if working else committed(plan_path))
+        )
     except FileNotFoundError as exc:
         raise ValueError(f"plan file missing on {label}: {plan_path}") from exc
     except UnicodeDecodeError as exc:
@@ -166,6 +177,10 @@ def gather_snapshot(project: Path) -> Snapshot:
     facts["warnings"] = warnings + facts["warnings"]
     data: StatusData = {
         "status_version": 1,
+        "task_list": {
+            "available": available,
+            "suggestion": None if available else "Run sk8r pack init to adopt a task list.",
+        },
         "checkout": {"branch": branch, "head": head, "detached": branch is None, "dirty": dirty},
         "source": {
             "label": label,
@@ -193,6 +208,8 @@ def render_status(data: StatusData) -> str:
         "Source: " + data["source"]["label"],
         f"Progress: {data['progress']['completed']}/{data['progress']['total']}",
     ]
+    if not data.get("task_list", {}).get("available", True):
+        lines.append("No task list. Run sk8r pack init to adopt one.")
     lines += [f"  {p['title']}: {p['completed']}/{p['total']}" for p in data["phases"]]
     lines += ["Current phase: " + (data["current_phase"] or "none"), "Next tasks:"]
     for group in data["next_tasks"]:

@@ -16,6 +16,14 @@ All notable changes to sk8r are recorded here. The format follows
 
 ### Changed
 
+- `sk8r status`, `sk8r pack` and doctor work in projects that never adopted the context pack:
+  status says there is no task list and suggests `sk8r pack init` instead of failing.
+- When `sk8r.toml` sets no records branch, sk8r uses `main`, then `master`, then the checked-out
+  branch, so status, pack and the commit hook work in `master` repositories.
+- `sk8r pack init` also finds task lists in `plan/` and `docs/`.
+- The `django` preset serves on localhost by default; a `lan` variant serves on the local network.
+- Setup separates required from optional app settings and shortens long lists.
+- Run buttons appear in T3 on their own; Ctrl+R is only a fallback (agent guide version 8).
 - The start check only connects to this machine (`localhost`, `127.0.0.0/8`, `[::1]`); other
   `check_url` hosts are configuration errors and external preview URLs are never fetched.
 

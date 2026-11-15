@@ -47,7 +47,12 @@ class CliTests(TempDirTestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(err, "")
         self.assertIn("is valid (schema 1)", out)
-        self.assertIn("project: sample (records branch: main)", out)
+        # No commits and no main: the inferred branch is the one HEAD points to, which follows
+        # this machine's init.defaultBranch, so read it rather than assume "main" or "master".
+        head = subprocess.run(
+            ["git", "symbolic-ref", "--short", "HEAD"], cwd=root, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        self.assertIn(f"project: sample (records branch: {head} (inferred))", out)
         self.assertIn("  dev: Backend, worker and the app", out)
         self.assertIn(
             "tabs: backend (backend, 2 commands), worker (backend, 1 command), app (frontend, 1 command)", out

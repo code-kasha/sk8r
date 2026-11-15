@@ -34,6 +34,34 @@ class StatusTests(TempDirTestCase):
         self.git("add", ".")
         self.git("commit", "-qm", "fixture")
 
+    def test_unadopted_task_list(self):
+        self.plan.unlink()
+        data = gather_status(self.root)
+        self.assertFalse(data["task_list"]["available"])
+        self.assertIn("pack init", data["task_list"]["suggestion"])
+        for args in (("status",), ("status", "--json"), ("pack", "--dry-run")):
+            code, out, _ = run_cli(*args, "--project", str(self.root))
+            self.assertEqual(code, 0, out)
+            self.assertIn("pack init", out)
+
+    def test_unadopted_committed_task_list(self):
+        self.plan.unlink()
+        self.commit()
+        self.git("checkout", "-qb", "feature")
+        self.assertFalse(gather_status(self.root)["task_list"]["available"])
+
+    def test_explicit_missing_documents_doctor(self):
+        config = self.root / "sk8r.toml"
+        config.write_text(
+            config.read_text().replace('name="test"', 'name="test"\nplan="absent.md"\npack="absent-pack.md"'),
+            encoding="utf-8",
+        )
+        code, out, _ = run_cli("doctor", "--json", "--project", str(self.root))
+        self.assertIn(code, (0, 1))
+        self.assertIn("plan-missing", out)
+        self.assertIn("pack-missing", out)
+        self.assertIn("Restore the configured document", out)
+
     def test_working_and_dirty(self):
         data = gather_status(self.root)
         self.assertEqual(data["source"]["label"], "working tree (main)")
@@ -72,6 +100,8 @@ class StatusTests(TempDirTestCase):
         self.assertIn("pack.next_tasks", data["warnings"][0]["message"])
 
     def test_errors(self):
+        config = self.root / "sk8r.toml"
+        config.write_text(config.read_text().replace('name="test"', 'name="test"\nplan="TODO.md"'), encoding="utf-8")
         self.plan.unlink()
         self.assertEqual(run_cli("status", "--project", str(self.root))[0], 1)
         self.plan.write_bytes(b"\xff")
@@ -80,6 +110,10 @@ class StatusTests(TempDirTestCase):
         self.assertEqual(run_cli("status", "--project", str(self.root))[0], 1)
 
     def test_missing_records_and_empty(self):
+        write_config(
+            self.root,
+            (self.root / "sk8r.toml").read_text().replace('name="test"', 'name="test"\nrecords_branch="main"'),
+        )
         self.git("branch", "-m", "other")
         self.assertIn("records branch", run_cli("status", "--project", str(self.root))[2])
         empty = init_repo(self.tmp / "empty")
@@ -98,6 +132,7 @@ class StatusTests(TempDirTestCase):
             set(data),
             {
                 "status_version",
+                "task_list",
                 "checkout",
                 "source",
                 "progress",
@@ -118,6 +153,9 @@ class StatusTests(TempDirTestCase):
         )
 
     def test_committed_errors(self):
+        config = self.root / "sk8r.toml"
+        config.write_text(config.read_text().replace('name="test"', 'name="test"\nplan="TODO.md"'), encoding="utf-8")
+        self.commit()
         for path, content, expected in (
             ("TODO.md", None, "plan TODO.md is missing"),
             ("sk8r.toml", None, "sk8r.toml is missing"),

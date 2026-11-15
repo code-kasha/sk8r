@@ -16,7 +16,7 @@ for the model to apply through T3's supported interface; sk8r makes no T3 calls.
 Off mode skips button registration. T3 does not automatically import the file.
 
 `both` writes the repository file plus T3 settings; pass `--t3-project <id>`.
-Settings mode alone writes only the visible buttons. Press Ctrl+R after writing.
+Settings mode alone writes only the visible buttons. Buttons appear in T3; if they don’t, press Ctrl+R.
 Without a project id, settings are skipped and importing repository actions from
 `t3.json` in Settings → Projects remains the fallback. Tool-only mode warns
 that its stored scripts will not be visible.
@@ -75,7 +75,7 @@ sk8r run --t3 file --yes
 Replacement prints a unified diff, preserves surrounding bytes and newline style,
 and refuses modified generated blocks with a diff for manual editing. Interactive
 replacement asks for confirmation; automation requires `--yes`. Import repository
-actions in T3 when using the file fallback. With settings mode, press Ctrl+R.
+actions in T3 when using the file fallback. With settings mode, buttons appear in T3; if they don’t, press Ctrl+R.
 Unchanged script commands require no settings write.
 
 Setup entries can declare repository-relative `inputs`, such as requirements and
@@ -103,7 +103,7 @@ setup exits 1 if any entry fails or the profile remains blocked.
 `sk8r run --t3 both --t3-project <id>` writes `t3.json` and the visible buttons
 in T3 settings. `--t3 settings` writes only settings; `tool` remains available
 separately. Without a project id settings are skipped; import `t3.json` manually.
-After a settings write, press Ctrl+R in T3.
+After a settings write, buttons appear in T3; if they don’t, press Ctrl+R.
 
 Use `--t3-settings PATH` or `SK8R_T3_SETTINGS` to override
 `~/.t3/userdata/settings.json`. Each change gets an exclusive local-time timestamped
@@ -162,7 +162,7 @@ approval, `sk8r run --yes --t3-project <id>` carries it out in order: configurat
 `t3.json`, T3 settings, dependency setup, app settings, then HTTP start checks
 (backend tabs first). Setup failure stops before verification. `--no-setup`,
 `--no-env` and `--no-verify` omit their respective actions. `--dry-run` writes and
-runs nothing. Press Ctrl+R in T3 to show the buttons. `sk8r undo` reverses recorded writes.
+runs nothing. Buttons appear in T3; if they don’t, press Ctrl+R. `sk8r undo` reverses recorded writes.
 
 `sk8r verify <profile> [<variant>] --tab <title-or-number> [--project PATH] [--json]`
 runs the same readiness checks as start and refuses occupied ports. It launches

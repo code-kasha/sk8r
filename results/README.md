@@ -5,6 +5,7 @@ changed in sk8r because of it. Paths are relative and no settings values are rec
 
 | Project | Date | Build | Result |
 |---|---|---|---|
+| [rootstock](rootstock.md) | 2026-11-15 | `11cb62a` (public 0.1.0, fresh install) | **Fresh install, one approval → HTTP 200 in 88 s**; 5 findings (status without a plan, nested task list, optional settings shown as required, Django preset on 0.0.0.0, outdated Ctrl+R advice); undone afterwards |
 | [operations-api](operations-api.md) | 2026-11-15 | `4b9f007` (Step 2.14) | **One approval → HTTP 200 in about 11 s**; 3 T3 buttons; 346 project tests still passing |
 | [lead-platform](lead-platform.md) | 2026-11-15 | `8a5321a` → `dd9bc99` | Four attempts; each failure became a fix (8 fixes across Steps 2.10–2.14); dependencies installed, migrations ran, start not yet confirmed |
 

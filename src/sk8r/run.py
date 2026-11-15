@@ -281,7 +281,7 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
                     data["t3_settings"].update(status="written", backup=saved)
                     data["t3_reload_needed"] = True
                     data["t3_import_needed"] = False
-                    print("In T3, press Ctrl+R to show the buttons.", file=output)
+                    print("Buttons appear in T3; if they don't, press Ctrl+R.", file=output)
 
                 actions.append(write_settings)
     from sk8r.setup import setup_profile

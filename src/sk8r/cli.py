@@ -14,6 +14,7 @@ from pathlib import Path
 from sk8r import __version__
 from sk8r.config import Config, ConfigError, load_config
 from sk8r.git import GitError, find_root
+from sk8r.records import resolve_records_branch
 from sk8r.trust import TrustError
 
 EXIT_OK = 0
@@ -727,7 +728,12 @@ def config_check(project: Path | None) -> int:
         message = exc.describe() if isinstance(exc, ConfigError) else str(exc)
         print(f"sk8r: {message}", file=sys.stderr)
         return EXIT_ERROR
-    print(describe_config(config))
+    try:
+        description = describe_config(config)
+    except (ValueError, GitError) as exc:
+        print(f"sk8r: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    print(description)
     return EXIT_OK
 
 
@@ -737,7 +743,7 @@ def describe_config(config: Config) -> str:
     lines = [
         f"{config.source} is valid (schema {config.schema_version})",
         f"t3 register: {config.t3_register}",
-        f"project: {project.name} (records branch: {project.records_branch})",
+        f"project: {project.name} (records branch: {resolve_records_branch(config.source.parent, project)}{' (inferred)' if not project.records_branch_explicit else ''})",
         f"context pack: {project.pack} (plan: {project.plan}, limit: {config.pack.max_bytes} bytes)",
     ]
     if not config.run:

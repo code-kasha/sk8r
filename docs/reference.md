@@ -13,7 +13,7 @@ The model checks readiness and shows you the whole plan as a numbered list (conf
 `t3.json`, T3 buttons, setup commands, `.env` keys to add, start checks). After **one yes** it
 carries all of it out and reports four states separately. In detail, it writes `sk8r.toml`, `t3.json` and the buttons themselves: it finds
 the T3 project id (`t3_project_list`, matching the folder) and passes `--t3-project <id>`, so
-sk8r writes the buttons straight into T3's settings. **Press Ctrl+R in T3 to show them.**
+sk8r writes the buttons straight into T3's settings. **The buttons appear in T3; if they don’t, press Ctrl+R.**
 Without a project id, import `t3.json` instead: Settings → Projects → your project → import
 repository actions.
 
@@ -192,7 +192,16 @@ application bugs can still stop it.
 
 `sk8r status` reports the checkout (branch or detached HEAD, uncommitted changes), where the
 plan was read from, progress per phase, the current phase, next tasks per teammate, branch
-locks and plan warnings. On any branch other than the records branch it reads the records
+locks and plan warnings.
+
+**The records branch.** Set it with `[project] records_branch`. When it is not set, sk8r uses the
+local `main` branch if it exists, otherwise `master`, otherwise the branch you have checked out
+(even before its first commit); `sk8r config check` marks that choice `(inferred)`. A detached
+HEAD in a repository with neither `main` nor `master` needs the setting: `status` says so, and
+`pack` and the commit hook skip. A configured branch that does not exist keeps its error in
+`status` and its `records-branch-missing` warning in doctor.
+
+On any branch other than the records branch it reads the records
 branch's committed plan without switching. `sk8r status --json` gives the same facts as one
 versioned object. It never writes.
 
@@ -320,3 +329,5 @@ Start checks only fetch loopback URLs: `localhost` (case-insensitive, optional t
 `127.0.0.0/8`, or `[::1]`, with optional ports. Other `check_url` hosts are configuration
 errors. `preview_url` may name any host and is passed to the editor; it is used as a
 check fallback only when loopback. External-only previews get no check button or start-check step.
+
+Status JSON version 1 includes `task_list.available` and `task_list.suggestion`. Missing default task lists are optional when `project.plan` was omitted; status succeeds and suggests `sk8r pack init`. Doctor reports absent unconfigured plan/pack documents at `ok` level; explicitly configured missing paths still warn. Pack refresh skips absent unconfigured documents without writing.

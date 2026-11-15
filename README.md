@@ -79,8 +79,8 @@ sk8r --version
 ```
 
 **With an AI assistant in [T3 Code](https://github.com/pingdotgg/t3code):** open your project and
-say *"Set this project up with sk8r; follow `sk8r guide`."* Review the plan, approve once, then
-press **Ctrl+R** to see the new run buttons.
+say *"Set this project up with sk8r; follow `sk8r guide`."* Review the plan, approve once, and the
+new run buttons appear in T3 (press **Ctrl+R** if they don't).
 
 **On your own, in a terminal:**
 

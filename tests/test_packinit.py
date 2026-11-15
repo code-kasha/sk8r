@@ -25,6 +25,20 @@ class AdoptionTests(TempDirTestCase):
     def cli(self, *args):
         return run_cli("pack", "init", "--project", str(self.root), *args)
 
+    def test_nested_task_lists(self):
+        from sk8r.packinit import detect_plan
+
+        for name in ("TODO.md", "todo.md", "plan/todo.md", "plan/TODO.md", "docs/todo.md", "docs/TODO.md"):
+            with self.subTest(name=name):
+                path = self.root / name
+                path.parent.mkdir(exist_ok=True)
+                path.write_text("- [ ] Existing task\n", encoding="utf-8")
+                self.assertEqual(detect_plan(self.root), name)
+                self.git("add", name)
+                self.assertEqual(detect_plan(self.root), name)
+                self.git("rm", "--cached", name)
+                path.unlink()
+
     def test_dry_run_and_refusal(self):
         before = sorted(self.root.rglob("*"))
         self.assertEqual(self.cli("--dry-run", "--json", "--hook", "--remind", "claude")[0], 0)
@@ -316,8 +330,8 @@ class AdoptionTests(TempDirTestCase):
         self.check_lowercase_commit()
         self.assertIn(b'records_branch = "master"', (self.root / "sk8r.toml").read_bytes())
 
-    def test_detached_without_main_refused(self):
-        self.git("symbolic-ref", "HEAD", "refs/heads/master")
+    def test_detached_without_main_or_master_refused(self):
+        self.git("symbolic-ref", "HEAD", "refs/heads/trunk")  # neither main nor master to infer
         (self.root / "todo.md").write_text("tasks")
         self.git("add", "todo.md")
         self.git("commit", "-qm", "initial")

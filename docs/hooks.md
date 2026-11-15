@@ -21,7 +21,7 @@ as pre-commit in that directory and make it executable on POSIX. Never overwrite
 an existing hook. The wrapper always exits 0 and warns when sk8r is unavailable.
 
 `sk8r pack --hook` reads staged settings, plan and pack only. It refreshes on the
-configured records branch, including an unborn branch, when the index is free of
+records branch (configured, or inferred as described in the reference), including an unborn branch, when the index is free of
 conflicts and the pack's working bytes exactly match its staged bytes. Unstaged
 pack changes (including newline conversion) cause a warning and skip. A partially
 staged plan is safe: only its staged version contributes; its working file is

@@ -199,8 +199,7 @@ class RegistrationTests(TempDirTestCase):
         self.assertTrue((self.root / "t3.json").exists())
         code, out, err = run_cli("doctor", "--project", str(self.root), "--json")
         self.assertEqual(code, 0, err)
-        finding = next(f for f in json.loads(out)["findings"] if f["code"] == "records-branch-missing")
-        self.assertEqual(finding["level"], "warn")
+        self.assertNotIn("records-branch-missing", [f["code"] for f in json.loads(out)["findings"]])
 
     def test_piped_plan_precedes_child_output(self):
         self.write(

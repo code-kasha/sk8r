@@ -15,6 +15,7 @@ from sk8r.hooks import template
 from sk8r.journal import read, record
 from sk8r.pack import PackSkip, build, find_block, gather_facts, plan_pack
 from sk8r.paths import resolve_inside, validate_relative
+from sk8r.records import detect_records_branch, resolve_records_branch
 from sk8r.safewrite import read_regular, replace_file
 from sk8r.status import Snapshot, plan_facts
 from sk8r.tomlwriter import toml_string
@@ -78,26 +79,21 @@ def destination(root: Path, label: str) -> Path:
 def detect_plan(root: Path) -> str:
     """Find the exact task-list spelling, preferring the Git index."""
     tracked = run_git(["ls-files", "-z"], root).split("\0")
-    for names in (tracked, [entry.name for entry in root.iterdir()]):
-        matches = sorted(name for name in names if name.casefold() == "todo.md")
-        if matches:
-            return "TODO.md" if "TODO.md" in matches else matches[0]
+    candidates = ("TODO.md", "todo.md", "plan/todo.md", "plan/TODO.md", "docs/todo.md", "docs/TODO.md")
+    for names in (
+        tracked,
+        [
+            p.relative_to(root).as_posix()
+            for folder in (root, root / "plan", root / "docs")
+            if folder.is_dir()
+            for p in folder.iterdir()
+            if p.is_file()
+        ],
+    ):
+        for name in candidates:
+            if name in names:
+                return name
     return "TODO.md"
-
-
-def detect_records_branch(root: Path) -> str:
-    """Prefer an existing main, otherwise use HEAD's branch, including unborn HEAD."""
-    try:
-        run_git(["show-ref", "--verify", "--quiet", "refs/heads/main"], root)
-        return "main"
-    except GitError:
-        pass
-    try:
-        return run_git(["symbolic-ref", "--quiet", "--short", "HEAD"], root).strip()
-    except GitError as exc:
-        raise ValueError(
-            "Cannot infer records_branch from detached HEAD; switch to a branch or set project.records_branch in sk8r.toml. Nothing written."
-        ) from exc
 
 
 def path_label(path: Path, root: Path) -> str:
@@ -314,8 +310,8 @@ def apply(root: Path, writes: list[Write]) -> list[str]:
         if _has_head(root)
         else run_git(["symbolic-ref", "--quiet", "--short", "HEAD"], root).strip()
     )
-    if branch != config.project.records_branch:
-        return [*results, f"Refresh skipped: records branch is {config.project.records_branch!r}."]
+    if branch != resolve_records_branch(root, config.project):
+        return [*results, f"Refresh skipped: records branch is {resolve_records_branch(root, config.project)!r}."]
     try:
         run_git(["rev-parse", "--verify", "HEAD"], root)
     except GitError:

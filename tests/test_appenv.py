@@ -17,6 +17,18 @@ from sk8r.start import build_plan, start_findings
 
 
 class EnvTests(unittest.TestCase):
+    def test_optional_summary(self):
+        from sk8r.appenv import describe_missing
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            describe_missing(["REQUIRED", *[f"OPTION{i}" for i in range(12)]], {"required": ["REQUIRED"]})
+        text = out.getvalue()
+        self.assertIn("Required app settings not set: REQUIRED", text)
+        self.assertIn("Optional app settings, not set: OPTION0", text)
+        self.assertIn("and 4 more (see .env.example)", text)
+        self.assertNotIn("OPTION8", text)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

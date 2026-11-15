@@ -158,3 +158,5 @@ Django presets declare DATABASE_URL, SECRET_KEY, DEBUG and ALLOWED_HOSTS. The en
 file defaults to the repository root. The backend command runs in its configured
 backend folder, so `sqlite:///db.sqlite3` resolves there, inside the backend
 folder. FastAPI has no assumed application-settings convention.
+
+The `django` preset listens on localhost by default. Use `sk8r start dev lan` to make it reachable from the local network; its check URL remains on 127.0.0.1.

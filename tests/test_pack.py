@@ -302,6 +302,7 @@ class MarkerRefusalTests(PackCase):
             self.assertIn("pack.start_marker must be one line", str(caught.exception))
 
     def test_missing_pack_file(self):
+        write_config(self.root, CONFIG.replace('name = "sample"', 'name = "sample"\npack = "docs/context-pack.md"'))
         self.pack.unlink()
         code, out, err = self.cli()
         self.assertEqual((code, out), (1, ""))
@@ -467,6 +468,7 @@ class ModeTests(PackCase):
         self.assertIn("from the working tree on `trunk`. Edit", self.block())
 
     def test_errors_exit_1_and_write_nothing(self):
+        write_config(self.root, CONFIG.replace('name = "sample"', 'name = "sample"\nplan = "TODO.md"'))
         original = self.pack.read_bytes()
         (self.root / "TODO.md").unlink()
         code, out, err = self.cli()

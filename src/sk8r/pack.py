@@ -28,6 +28,7 @@ from pathlib import Path
 from sk8r.config import PackSettings
 from sk8r.git import run_git_bytes
 from sk8r.paths import PathError, resolve_inside
+from sk8r.records import RecordsBranchError
 from sk8r.safewrite import SafeWriteError, read_regular, replace_file
 from sk8r.status import Snapshot, gather_snapshot
 
@@ -290,8 +291,13 @@ def build(content: bytes, facts: PackFacts, label: str = "the pack") -> tuple[by
 
 def plan_pack(project: Path) -> PackPlan | PackSkip:
     """Read and validate everything and work out the new file; changes nothing."""
-    snapshot = gather_snapshot(project)
+    try:
+        snapshot = gather_snapshot(project)
+    except RecordsBranchError as exc:
+        return PackSkip(str(exc))
     data, config = snapshot.data, snapshot.config
+    if not data.get("task_list", {}).get("available", True):
+        return PackSkip("No task list; run sk8r pack init to adopt the context pack. Nothing written.")
     records, branch = data["source"]["branch"], data["checkout"]["branch"]
     if branch != records:
         here = f"branch {branch!r}" if branch else f"a detached HEAD ({data['checkout']['head'][:_SHORT]})"
@@ -307,6 +313,8 @@ def plan_pack(project: Path) -> PackPlan | PackSkip:
         raise PackError(f"{label} {exc}; nothing written.") from exc
     target = snapshot.root.joinpath(*config.project.pack.parts)
     old = read_regular(target)
+    if old is None and not config.project.pack_explicit:
+        return PackSkip("No context pack; run sk8r pack init to adopt it. Nothing written.")
     if old is None:
         raise PackError(
             f"{label} does not exist. Create it with your own text and these two lines where the generated block belongs:\n"

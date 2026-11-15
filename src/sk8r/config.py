@@ -68,6 +68,9 @@ class ProjectSettings:
 
     name: str
     records_branch: str = "main"
+    records_branch_explicit: bool = False
+    plan_explicit: bool = False
+    pack_explicit: bool = False
     plan: PurePosixPath = _DEFAULT_PLAN
     pack: PurePosixPath = _DEFAULT_PACK
     pack_rules: PurePosixPath = _DEFAULT_PACK_RULES
@@ -369,7 +372,16 @@ class _Validator:
         pack_rules = self.path(table.get("pack_rules", str(_DEFAULT_PACK_RULES)), "project.pack_rules")
         if plan is None or pack is None or pack_rules is None:
             return None  # each problem is already recorded
-        return ProjectSettings(name=name, records_branch=branch, plan=plan, pack=pack, pack_rules=pack_rules)
+        return ProjectSettings(
+            name=name,
+            records_branch=branch,
+            records_branch_explicit="records_branch" in table,
+            plan=plan,
+            pack=pack,
+            pack_rules=pack_rules,
+            plan_explicit="plan" in table,
+            pack_explicit="pack" in table,
+        )
 
     def pack_settings(self, value: Any) -> PackSettings:
         table = self.table(value, "pack")

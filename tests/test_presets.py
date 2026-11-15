@@ -546,6 +546,12 @@ class CatalogueTests(TempDirTestCase):
         self.assertEqual(npm["tabs"][2]["commands"], [["npm", "run", "web"]])
         self.assertEqual(npm["tabs"][0]["commands"][1], ["python", "manage.py", "runserver_plus", "8010"])
 
+    def test_django_localhost_and_lan(self):
+        run = load_preset("django").render()["dev"]
+        self.assertEqual(run["tabs"][0]["commands"][0][-1], "8000")
+        self.assertEqual(run["variants"]["lan"]["replace"]["server"][0][-1], "0.0.0.0:8000")
+        self.assertIn("127.0.0.1", run["tabs"][0]["check_url"])
+
     def test_django_vite_passes_script_arguments_correctly_for_each_package_manager(self):
         preset = load_preset("django-vite")
         expected = {

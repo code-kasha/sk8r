@@ -40,11 +40,11 @@ def setup_profile(
             print(f"  command: {json.dumps((program, *command[1:]))}")
             print(f"    program: {describe_program(root, folder, program)}")
     if env is not None:
-        from sk8r.appenv import inspect
+        from sk8r.appenv import describe_missing, inspect, summarize_keys
 
         _, _, missing, keys = inspect(root, env)
-        print("App settings to add: " + ", ".join(keys))
-        print("Required app settings: " + ", ".join(missing))
+        print("App settings to add: " + summarize_keys(keys))
+        describe_missing(missing, env)
     sys.stdout.flush()
     if dry_run:
         print("Dry run: nothing executed.")

@@ -35,6 +35,7 @@ from sk8r.config import Config, ConfigError, load_config
 from sk8r.launchers import select_launcher
 from sk8r.paths import PathError, resolve_inside
 from sk8r.programs import program_name, which
+from sk8r.records import RecordsBranchError, resolve_records_branch
 from sk8r.start import build_plan
 
 
@@ -427,12 +428,17 @@ def diagnose(
         )
         return Report(tuple(findings))
     add("config-ready", "ok", "repository", str(config.source), "No action needed.")
-    if not reftable and not ref_value(shared, "refs/heads/" + config.project.records_branch):
+    try:
+        records = resolve_records_branch(root, config.project)
+    except RecordsBranchError as exc:
+        records = ""
+        add("records-branch-detached", "warn", "repository", str(exc), "Set [project] records_branch.")
+    if records and not reftable and not ref_value(shared, "refs/heads/" + records):
         add(
             "records-branch-missing",
             "warn",
             "repository",
-            config.project.records_branch,
+            records,
             "Restore the local records branch.",
         )
     for code, path in (("plan-missing", config.project.plan), ("pack-missing", config.project.pack)):
@@ -440,7 +446,15 @@ def diagnose(
             present = resolve_inside(root, path).is_file()
         except (PathError, OSError):
             present = False
-        if not present:
+        if not present and not getattr(config.project, "plan_explicit" if code == "plan-missing" else "pack_explicit"):
+            add(
+                code.replace("missing", "not-adopted"),
+                "ok",
+                "repository",
+                str(path),
+                "Optional context pack document absent; run sk8r pack init to adopt it.",
+            )
+        elif not present:
             add(
                 code, "warn", "repository", str(path), "Restore the configured document when adopting the context pack."
             )

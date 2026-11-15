@@ -9,10 +9,11 @@ from importlib.resources import files
 from pathlib import Path
 
 from sk8r.config import parse_config
-from sk8r.git import find_root, run_git, run_git_bytes
+from sk8r.git import GitError, find_root, run_git, run_git_bytes
 from sk8r.pack import PackSkip, build, gather_facts, plan_pack
 from sk8r.paths import resolve_inside
 from sk8r.programs import tool
+from sk8r.records import resolve_records_branch
 from sk8r.safewrite import read_regular, replace_file
 from sk8r.status import Snapshot, plan_facts
 
@@ -37,14 +38,17 @@ def hook_info() -> dict[str, str | int]:
 
 def _refresh(project: Path) -> None:
     root = find_root(project)
-    branch = run_git(["symbolic-ref", "--quiet", "--short", "HEAD"], root).strip()
+    try:
+        branch = run_git(["symbolic-ref", "--quiet", "--short", "HEAD"], root).strip()
+    except GitError:
+        branch = "HEAD"
     index_path = Path(run_git(["rev-parse", "--git-path", "index"], root).strip())
     if not index_path.is_absolute():
         index_path = root / index_path
     original = index_path.read_bytes()
     raw = run_git_bytes(["show", ":sk8r.toml"], root)
     config = parse_config(tomllib.loads(raw.decode("utf-8")), source=root / "sk8r.toml", root=root)
-    if branch != config.project.records_branch:
+    if branch != resolve_records_branch(root, config.project):
         return
     if run_git_bytes(["ls-files", "--unmerged", "-z"], root):
         raise ValueError("conflicted index; refresh skipped")

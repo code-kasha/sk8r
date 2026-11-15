@@ -143,7 +143,22 @@ def apply(root: Path, env: dict[str, Any]) -> None:
             edits=changes,
             appended_bytes=len(text.encode("utf-8")) - unappended,
         )
-        print(f"added {', '.join(keys)} to {env.get('file', '.env')}")
+        print(f"added {summarize_keys(keys)} to {env.get('file', '.env')}")
     outstanding = [key for key in missing if key not in keys]
     if outstanding:
-        print("Missing app settings: " + ", ".join(outstanding))
+        describe_missing(outstanding, env)
+
+
+def summarize_keys(keys: list[str]) -> str:
+    """Bound name-only diagnostics for large example files."""
+    return ", ".join(keys[:8]) + (f" and {len(keys) - 8} more (see .env.example)" if len(keys) > 8 else "")
+
+
+def describe_missing(missing: list[str], env: dict[str, Any]) -> None:
+    """Separate explicitly required keys from optional example settings."""
+    required = [key for key in missing if key in env.get("required", [])]
+    optional = [key for key in missing if key not in env.get("required", [])]
+    if required:
+        print("Required app settings not set: " + summarize_keys(required))
+    if optional:
+        print("Optional app settings, not set: " + summarize_keys(optional))
