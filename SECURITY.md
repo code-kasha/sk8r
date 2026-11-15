@@ -43,4 +43,4 @@ responsibility: clone a project you do not trust rather than opening a copied fo
 
 ## Supported versions
 
-sk8r is pre-1.0; fixes go into the latest release only.
+Fixes go into the latest release only.

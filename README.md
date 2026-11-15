@@ -73,7 +73,7 @@ sk8r.
 ## Quick start
 
 ```bash
-uv tool install git+https://github.com/code-kasha/sk8r   # PyPI release coming
+uv tool install sk8r                                      # from PyPI
 uv tool update-shell                                      # puts sk8r on PATH if it isn't yet
 sk8r --version
 ```
@@ -287,7 +287,6 @@ sk8r status                                       # progress, next tasks, warnin
 
 Planned, in roughly this order. None of these ship yet.
 
-- **PyPI release.** `uv tool install sk8r` instead of installing from GitHub.
 - **More presets.** More stacks, mostly from contributors; each is a small data file plus a test.
 - **Verification profiles and portable handoffs.** Richer, declared checks beyond "the server
   answers", and handoffs that move between machines and assistants.
@@ -393,7 +392,7 @@ and `%` inside their arguments can't be passed reliably; ordinary arguments are 
 
 ## Status
 
-sk8r is young (0.1). The test suite (444 tests) runs in CI on Linux, macOS and Windows with
+sk8r 1.0 is out on [PyPI](https://pypi.org/project/sk8r/). The test suite (444 tests) runs in CI on Linux, macOS and Windows with
 Python 3.11 and 3.15. Field results from real projects are in [results](results/README.md).
 Changes are listed in the [changelog](CHANGELOG.md).
 

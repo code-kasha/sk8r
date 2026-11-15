@@ -4,7 +4,7 @@ Every command and setting in detail. Start with the [README](../README.md) for t
 
 ## Setting a project up in T3
 
-Install sk8r once per machine (`uv tool install git+https://github.com/code-kasha/sk8r`, or `uv tool install sk8r` once it is on PyPI) and make sure `sk8r` is on PATH (`uv tool update-shell`). Then,
+Install sk8r once per machine (`uv tool install sk8r`; the latest unreleased code: `uv tool install git+https://github.com/code-kasha/sk8r`) and make sure `sk8r` is on PATH (`uv tool update-shell`). Then,
 in a T3 Code thread for your project, ask the model:
 
 > Set this project up with sk8r; follow `sk8r guide`.
