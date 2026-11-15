@@ -1,0 +1,24 @@
+# sk8r agent guide (version 6)
+
+For a model in a T3 Code thread. These are instructions only.
+
+Use `sk8r defaults` to inspect user preferences. Previews label their choices `from your defaults`.
+
+## Steps
+
+1. Run `sk8r doctor --json`. A new project reports `config-missing`; continue with step 2. Explain blocks and their fixes and stop until it is resolved, then rerun doctor.
+2. Offer `sk8r pack init` to adopt a context pack. Preview `sk8r run --pack --dry-run --json` to include adoption in the run plan if wanted (or enabled by user defaults). Ask before including hooks: preview `sk8r pack init --hook --remind claude --dry-run` separately when requested. Find the project id with `t3_project_list`, matching the repository folder. Run `sk8r run --dry-run --json --t3-project <id>`. Show the whole plan, including configuration, t3.json, settings buttons, setup commands, app setting key names, and each HTTP start check. Read stderr as well as JSON stdout. Use inferred choices unless instructed otherwise; plain Python leaves dependencies unmanaged. If detection is ambiguous, use `sk8r presets list` and `sk8r presets show <name>` and preview explicit choices with `sk8r run --dry-run --json --preset <name> --set k=v --t3-project <id>`.
+3. Obtain one yes for the whole shown plan, then run `sk8r run --yes --t3-project <id>` with the same choices. It writes config, t3.json and T3 settings, runs setup and fills app settings, then checks backend tabs before other tabs. Setup failure stops verification. Flags `sk8r run --no-setup --no-env --no-verify --dry-run` remove those actions or preview without executing. Ask again only for actions outside the shown plan.
+4. Report the result's four states separately: configured, dependencies installed, dry-run verified, and launched per tab, with exact reasons. Only a real HTTP response proves launched; verification stops its own process tree afterwards. Explain failures and what was not tested. `sk8r verify <profile> --tab <tab> --json` repeats a check after approval.
+5. Tell the user to press Ctrl+R in T3. Without a project id settings are skipped; import repository actions from `t3.json` in Settings → Projects. In `tool`-only mode, warn that the buttons will not be visible. Preserve the whole list including scripts without an id in any separately approved tool update; Skip the update if unchanged. `sk8r undo --dry-run` previews reversal; `sk8r undo --yes` runs it after approval.
+6. Offer the run buttons or `sk8r start <profile> --dry-run`. A persistent launch is outside the temporary start check and needs approval. `sk8r status` reports project progress; ask before refreshing an existing context pack with `sk8r pack`.
+
+## Rules
+
+- Never print .env values. Show key names only; fill missing or empty defaults, preserve non-empty values.
+- One approval covers only the shown plan. Ask before additional writes, installs or launches.
+- Never stop, kill or reuse a process already listening on a port. Verification refuses occupied ports and stops only its own process tree.
+- Use sk8r settings mode for visible T3 buttons; preserve foreign scripts and settings.
+- Doctor and dry runs prove paths and programs only, never dependencies installed or launched.
+- Prefer JSON for decisions. Failure logs may contain app-printed secrets; show them only on human stderr, never inside JSON.
+- Use `sk8r undo` for reversal; changed files are left alone.

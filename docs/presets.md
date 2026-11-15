@@ -1,0 +1,160 @@
+# Profile presets
+
+A preset is a ready-made set of `[run]` profiles for a common stack. `sk8r init --preset <name>`
+copies it into the repository's `sk8r.toml`; after that the copy is yours to edit, and the preset
+is never read again. Presets are data only: no code, no hooks, no network.
+
+```text
+sk8r presets list                              names, descriptions, tags and parameters
+sk8r presets detect                            presets whose marker files exist here (read-only)
+sk8r presets show django-vite --set port=8001  the exact TOML that would be added
+sk8r init --preset django-vite --dry-run       the target file and the exact text, nothing written
+sk8r init --preset django-vite                 create sk8r.toml, or append to it
+sk8r init --preset node-next --rename dev=web  add a profile under another name
+sk8r start dev --dry-run                       check the result; reports missing folders
+```
+
+## How `init` writes
+
+- No `sk8r.toml`: one is created with `schema_version = 1`, `[project] name` from the repository
+  folder, and the profiles.
+- An existing `sk8r.toml` must already be valid. The profiles are appended after a blank line
+  and a `# Added by sk8r init --preset ...` comment that records the `--set` and `--rename`
+  values. Existing text, its newline style (LF or CRLF) and its encoding are left as they are.
+- A profile name that already exists stops the command and lists every conflict; use
+  `--rename old=new`.
+- The whole resulting file is validated before anything is written. The write goes through a
+  temporary file beside `sk8r.toml` and one atomic replace. A `sk8r.toml` that is a link, a
+  junction or not a regular file is refused.
+
+## Parameters
+
+`--set name=value` changes a parameter; values are checked by kind.
+
+| Kind | Accepts |
+| --- | --- |
+| `path` | A repository-relative folder or file with forward slashes: no absolute paths, drives, backslashes or `..` |
+| `port` | A whole number from 1 to 65535 |
+| `text` | Any non-empty text without control characters |
+| `prefix` | One of the listed choices; each stands for zero or more leading arguments of a command |
+
+Shared prefix parameters:
+
+- `python`: `uv` (`uv run ...`), `poetry` (`poetry run ...`) or `plain` (nothing in front; the
+  tools must be on `PATH`, for example in an activated virtual environment).
+- `python=venv`: create `.venv` with `python -m venv .venv`, then install `requirements`
+  (default `requirements.txt`, relative to the Python folder) with its own Python.
+  Commands use the reserved program token `{venv_python}`. Plans and the shared resolver
+  expand it to `.venv/Scripts/python.exe` on Windows or `.venv/bin/python` on POSIX,
+  relative to each command folder. No activation or shell syntax is needed.
+- `node`: `pnpm` (`pnpm <script>`), `npm` (`npm run <script>`) or `yarn` (`yarn <script>`).
+
+## Catalogue
+
+| Preset | Profiles | Parameters (default) | Detected by |
+| --- | --- | --- | --- |
+| `django` | `dev` (tab server) | `dir` (.), `port` (8000), `python` (plain), `requirements` (requirements.txt) | `manage.py` |
+| `django-expo` | `dev` (tabs backend, worker, app; variant `phone`) | `backend_dir` (backend), `frontend_dir` (frontend), `port` (8000), `python` (poetry), `node` (pnpm) | `backend/manage.py`, `frontend/package.json`, `frontend/app.*` |
+| `django-vite` | `dev` (tabs backend, frontend; variant `lan`) | `backend_dir` (backend), `frontend_dir` (frontend), `port` (8000), `python` (uv), `node` (pnpm) | `backend/manage.py`, `frontend/package.json`, `frontend/vite.config.*` |
+| `fastapi-vite` | `dev` (tabs backend, frontend) | `backend_dir` (backend), `frontend_dir` (frontend), `app` (app.main:app), `port` (8000), `python` (uv), `node` (pnpm) | `backend/pyproject.toml`, `frontend/package.json`, `frontend/vite.config.*` |
+| `node-next` | `dev` (tab app; variant `prod`: build, then start) | `dir` (.), `node` (pnpm) | `package.json`, `next.config.*` |
+| `python-server` | `serve` (tab server) | `dir` (.), `port` (8000), `python` (plain) | `index.html` |
+
+Notes:
+
+- `django-expo` runs `manage.py runserver_plus` and `manage.py run_worker`. The first needs
+  django-extensions; the second is a management command the project provides. Its scripts are
+  `web` and, for the `phone` variant, `app`.
+- `django-vite` passes `--host` to the `dev` script in its `lan` variant. npm only forwards
+  script arguments when `--` comes before the script name, so this preset's `npm` choice is
+  `npm run --` (`npm run -- dev --host`); pnpm and yarn forward them as written. Checked with
+  npm 11.16 and pnpm 12.3 using a script that prints its arguments; yarn was not checked.
+- `python-server` with `python=plain` needs a `python` command; where only `python3` exists,
+  use `--set python=uv` or edit the command after adding it.
+- `sk8r presets detect` looks in each preset's default folders. A project laid out differently
+  can still use a preset with `--set backend_dir=...` and so on.
+- Ports appear only in the server commands. A frontend that calls the backend keeps its own
+  setting for the backend address.
+
+## Verification status
+
+Every preset in the catalogue is **plan-tested**, and none is launch-tested.
+
+- **Plan-tested:** the preset passes the preset and `sk8r.toml` validators, renders for every
+  combination of its prefix choices, and each result builds a launch plan from a sample project
+  tree in the test suite. The suite does not start the commands.
+- **Launch-tested:** the profile was started with `sk8r start` against a real project of that
+  stack, and the launch was recorded. No preset has such a record yet.
+
+| Preset | Status | Windows | Linux | macOS | Launch-tested |
+| --- | --- | --- | --- | --- | --- |
+| `django` | plan-tested | plan-tested | plan-tested | not run | no |
+| `django-expo` | plan-tested | plan-tested | plan-tested | not run | no |
+| `django-vite` | plan-tested | plan-tested | plan-tested | not run | no |
+| `fastapi-vite` | plan-tested | plan-tested | plan-tested | not run | no |
+| `node-next` | plan-tested | plan-tested | plan-tested | not run | no |
+| `python-server` | plan-tested | plan-tested | plan-tested | not run | no |
+
+Windows: Windows 11, Python 3.11 and 3.14. Linux: WSL Ubuntu, Python 3.11 and 3.14. macOS waits
+for a machine or CI (decision D6).
+
+`written_for` in each preset names the tool versions its commands were written for. It is not a
+test record. `django-expo` follows a real Django + Expo project's development setup; the preset itself has not
+been launched.
+
+## Declared setup
+
+Presets can include `[[run.<profile>.setup]]` entries. `presets show` and `init` select
+entries using the chosen parameter values, substitute placeholders and drop the preset-only
+`when` table. Entries without `when` always remain; multiple keys in `when` mean AND.
+A choice with no matching entry adds no setup. The resulting `sk8r.toml` contains only ordinary
+setup entries, never `when`. Neither showing nor initializing a preset runs installers.
+Use `sk8r setup <profile> --dry-run` to inspect the commands and `sk8r setup <profile>`
+to run them after confirmation.
+
+The three backend/frontend presets use `uv sync` or `poetry install` in `backend_dir`,
+and `pnpm install`, `npm install` or `yarn install` in `frontend_dir`. `node-next` uses those
+Node install commands in `dir`. `python-server` uses `uv sync` or `poetry install` in `dir`
+when selected; plain Python needs no setup. These Python install commands require a project
+manifest in that folder, including when serving static files through a project environment.
+Plain Python adds no Python setup in any preset.
+
+`ready` paths are repository-relative evidence: uv uses `<folder>/.venv`, pnpm and npm use
+`<folder>/node_modules`. Poetry can put its environment outside the project, and Yarn can use
+Plug'n'Play, so their entries omit `ready`. Evidence checks do not verify installed versions
+or dependency freshness.
+
+`sk8r run` proposes a preset only when exactly one detection fully matches. Partial
+matches list their missing markers and are never selected automatically. A full match
+is proposed even when partial matches also exist. `django` detects root `manage.py`;
+`django-vite` detects the separate backend/frontend layout. All Python presets offer
+`venv` and the `requirements` parameter; FastAPI uses the venv Python with `-m uvicorn`.
+
+A missing venv produces `program-missing` with `sk8r setup <profile>` as its fix,
+and missing `.venv` evidence produces `setup-needed`. `run` can register setup scripts
+while only these setup-fixable programs block; `start` still blocks until setup succeeds.
+
+
+### Local application settings
+
+`[run.<profile>.env]` supports `file` (repository-relative, default `.env`),
+`example` (default `.env.example` when present), and `required` (extra key names).
+Setup considers the union of example keys and `required`; duplicate dotenv keys
+use the last occurrence. Example keys alone are advisory unless they have a default. `[run.<profile>.env.defaults]` maps key names to local
+values. A value can contain `{generate:secret}`; setup generates a fresh
+`secrets.token_urlsafe(50)` when writing it, never in the configuration.
+
+After dependency setup, approved `sk8r setup` fills empty last occurrences and
+appends missing keys with defaults. It never overwrites non-empty values. Other
+required keys are reported for manual entry. Plans and diagnostics show names
+only. Env changes are atomic and undoable if the file has not changed since.
+Doctor warns with `env-missing` for missing or empty keys that setup would fill
+with a default, and for keys explicitly listed in `required`. Start blocks all
+profile tabs for these cases (unless `--no-check` skips checks). Missing or empty
+example-only keys without defaults produce `env-unset`, a warning in both doctor
+and start: set them in `.env` if the app needs them. They never block start.
+
+Django presets declare DATABASE_URL, SECRET_KEY, DEBUG and ALLOWED_HOSTS. The env
+file defaults to the repository root. The backend command runs in its configured
+backend folder, so `sqlite:///db.sqlite3` resolves there, inside the backend
+folder. FastAPI has no assumed application-settings convention.

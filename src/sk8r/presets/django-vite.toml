@@ -1,0 +1,138 @@
+# Django backend with a Vite frontend in a second folder.
+preset_version = 1
+
+[preset]
+name = "django-vite"
+description = "Django backend and a Vite frontend, each in its own tab."
+tags = ["python", "django", "vite", "node"]
+maintainers = ["sk8r"]
+detect = ["{backend_dir}/manage.py", "{frontend_dir}/package.json", "{frontend_dir}/vite.config.*"]
+
+[preset.written_for]
+python = "3.13"
+django = "5.2"
+vite = "7"
+uv = "0.9"
+pnpm = "10"
+npm = "11"
+
+[params.backend_dir]
+kind = "path"
+default = "backend"
+description = "Folder that holds manage.py"
+
+[params.frontend_dir]
+kind = "path"
+default = "frontend"
+description = "Folder that holds the Vite app and its package.json"
+
+[params.port]
+kind = "port"
+default = "8000"
+description = "Port the Django server listens on"
+
+[params.python]
+infer = [{ choice = "poetry", exists = ["{backend_dir}/poetry.lock"] }, { choice = "uv", exists = ["{backend_dir}/uv.lock"] }, { choice = "venv", exists = ["{backend_dir}/requirements.txt"] }, { choice = "uv", exists = ["{backend_dir}/pyproject.toml"] }]
+kind = "prefix"
+default = "uv"
+description = "How Python commands are started"
+choices = { venv = ["{venv_python}"], uv = ["uv", "run", "python"], poetry = ["poetry", "run", "python"], plain = ["python"] }
+
+# npm needs "--" before the script name so that script arguments such as --host
+# reach Vite instead of npm; pnpm and yarn pass them through as written.
+[params.node]
+infer = [{ choice = "pnpm", exists = ["{frontend_dir}/pnpm-lock.yaml"] }, { choice = "yarn", exists = ["{frontend_dir}/yarn.lock"] }, { choice = "npm", exists = ["{frontend_dir}/package-lock.json"] }]
+kind = "prefix"
+default = "pnpm"
+description = "Package manager that runs the frontend scripts from package.json"
+choices = { pnpm = ["pnpm"], npm = ["npm", "run", "--"], yarn = ["yarn"] }
+
+[run.dev]
+description = "Django backend and the Vite frontend"
+requires = ["{backend_dir}/manage.py", "{frontend_dir}/package.json"]
+hint = "This profile expects {backend_dir}/manage.py and {frontend_dir}/package.json."
+
+[[run.dev.tabs]]
+title = "backend"
+check_url = "http://127.0.0.1:{port}/admin/login/"
+dir = "{backend_dir}"
+commands = [
+  ["{python}", "manage.py", "migrate"],
+  ["{python}", "manage.py", "runserver", "{port}"],
+]
+
+[[run.dev.tabs]]
+title = "frontend"
+check_url = "http://127.0.0.1:5173/"
+dir = "{frontend_dir}"
+commands = [["{node}", "dev"]]
+
+[run.dev.variants.lan]
+description = "Served on the network, for other devices"
+
+[run.dev.variants.lan.replace]
+backend = [
+  ["{python}", "manage.py", "migrate"],
+  ["{python}", "manage.py", "runserver", "0.0.0.0:{port}"],
+]
+frontend = [["{node}", "dev", "--host"]]
+
+[[run.dev.setup]]
+when = { python = "uv" }
+description = "Python dependencies"
+dir = "{backend_dir}"
+commands = [["uv", "sync"]]
+ready = ["{backend_dir}/.venv"]
+inputs = ["{backend_dir}/uv.lock", "{backend_dir}/pyproject.toml"]
+
+[[run.dev.setup]]
+when = { python = "poetry" }
+description = "Python dependencies"
+dir = "{backend_dir}"
+commands = [["poetry", "install"]]
+inputs = ["{backend_dir}/poetry.lock", "{backend_dir}/pyproject.toml"]
+
+[[run.dev.setup]]
+when = { node = "pnpm" }
+description = "Node dependencies"
+dir = "{frontend_dir}"
+commands = [["pnpm", "install"]]
+ready = ["{frontend_dir}/node_modules"]
+inputs = ["{frontend_dir}/pnpm-lock.yaml"]
+
+[[run.dev.setup]]
+when = { node = "npm" }
+description = "Node dependencies"
+dir = "{frontend_dir}"
+commands = [["npm", "install"]]
+ready = ["{frontend_dir}/node_modules"]
+inputs = ["{frontend_dir}/package-lock.json"]
+
+[[run.dev.setup]]
+when = { node = "yarn" }
+description = "Node dependencies"
+dir = "{frontend_dir}"
+commands = [["yarn", "install"]]
+inputs = ["{frontend_dir}/yarn.lock"]
+
+[params.requirements]
+kind = "path"
+default = "requirements.txt"
+description = "Requirements file relative to the Python folder (venv choice)"
+
+[[run.dev.setup]]
+when = { python = "venv" }
+description = "Python virtual environment and requirements"
+dir = "{backend_dir}"
+commands = [["python", "-m", "venv", ".venv"], ["{{venv_python}}", "-m", "pip", "install", "-r", "{requirements}"]]
+ready = ["{backend_dir}/.venv"]
+inputs = ["{backend_dir}/{requirements}"]
+
+[run.dev.env]
+required = ["DATABASE_URL", "SECRET_KEY", "DEBUG", "ALLOWED_HOSTS"]
+
+[run.dev.env.defaults]
+DATABASE_URL = "sqlite:///db.sqlite3"
+SECRET_KEY = "{generate:secret}"
+DEBUG = "True"
+ALLOWED_HOSTS = "localhost,127.0.0.1"

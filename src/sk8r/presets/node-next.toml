@@ -1,0 +1,68 @@
+# A Next.js app run through its package.json scripts.
+preset_version = 1
+
+[preset]
+name = "node-next"
+description = "Next.js app through its package.json scripts: dev, or build then start."
+tags = ["node", "next", "react"]
+maintainers = ["sk8r"]
+detect = ["{dir}/package.json", "{dir}/next.config.*"]
+
+[preset.written_for]
+node = "24"
+next = "16"
+pnpm = "10"
+
+[params.dir]
+kind = "path"
+default = "."
+description = "Folder that holds the app and its package.json"
+
+[params.node]
+infer = [{ choice = "pnpm", exists = ["{dir}/pnpm-lock.yaml"] }, { choice = "yarn", exists = ["{dir}/yarn.lock"] }, { choice = "npm", exists = ["{dir}/package-lock.json"] }]
+kind = "prefix"
+default = "pnpm"
+description = "Package manager that runs the scripts from package.json"
+choices = { pnpm = ["pnpm"], npm = ["npm", "run"], yarn = ["yarn"] }
+
+[run.dev]
+description = "Next.js development server"
+requires = ["{dir}/package.json"]
+hint = "This profile expects a package.json in its folder: {dir}"
+
+[[run.dev.tabs]]
+title = "app"
+dir = "{dir}"
+commands = [["{node}", "dev"]]
+
+[run.dev.variants.prod]
+description = "Production build, then the production server"
+
+[run.dev.variants.prod.replace]
+app = [
+  ["{node}", "build"],
+  ["{node}", "start"],
+]
+
+[[run.dev.setup]]
+when = { node = "pnpm" }
+description = "Node dependencies"
+dir = "{dir}"
+commands = [["pnpm", "install"]]
+ready = ["{dir}/node_modules"]
+inputs = ["{dir}/pnpm-lock.yaml"]
+
+[[run.dev.setup]]
+when = { node = "npm" }
+description = "Node dependencies"
+dir = "{dir}"
+commands = [["npm", "install"]]
+ready = ["{dir}/node_modules"]
+inputs = ["{dir}/package-lock.json"]
+
+[[run.dev.setup]]
+when = { node = "yarn" }
+description = "Node dependencies"
+dir = "{dir}"
+commands = [["yarn", "install"]]
+inputs = ["{dir}/yarn.lock"]

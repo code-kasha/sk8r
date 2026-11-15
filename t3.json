@@ -1,0 +1,18 @@
+{
+  "scripts": [
+    {
+      "id": "sk8r-test-tests",
+      "name": "tests",
+      "command": "sk8r start test --tab tests --here",
+      "icon": "play",
+      "runOnWorktreeCreate": false
+    },
+    {
+      "id": "sk8r-test-config",
+      "name": "config",
+      "command": "sk8r start test --tab config --here",
+      "icon": "play",
+      "runOnWorktreeCreate": false
+    }
+  ]
+}

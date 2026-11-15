@@ -1,0 +1,444 @@
+"""Identify, check and register a project, with explicit write confirmation."""
+
+import argparse
+import json
+import sys
+import tomllib
+from collections.abc import Callable
+from contextlib import redirect_stdout
+from dataclasses import replace
+from io import StringIO
+from pathlib import Path
+from typing import Any
+
+from sk8r.config import load_config, parse_config
+from sk8r.doctor import Report, diagnose
+from sk8r.git import find_root
+from sk8r.init import plan_init, write_plan
+from sk8r.presets import detect, load_preset, load_presets, preset_names
+from sk8r.safewrite import SafeWriteError
+from sk8r.start import build_plan
+from sk8r.t3 import build_scripts, merge_scripts, owned_scripts, read_t3
+
+
+def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
+    """Plan writes, confirm each, check readiness and emit a versioned result."""
+    from sk8r.defaults import load
+
+    user = load()
+    root = find_root(args.project or Path.cwd())
+    destination = sys.stderr if args.json else sys.stdout
+    preview_output = StringIO()
+    output = destination if args.json else preview_output
+    config = load_config(root) if (root / "sk8r.toml").exists() else None
+    identified: dict[str, Any] = {"preset": None, "written": False, "would_write": False}
+    data: dict[str, Any] = {
+        "run_version": 1,
+        "identified": identified,
+        "doctor": None,
+        "scripts": [],
+        "t3_import_needed": False,
+        "t3_mode": args.t3 or (config.t3_register if config else "both"),
+        "t3_file": {"path": str(root / "t3.json"), "status": "unchanged"},
+        "ready": False,
+        "t3_settings": {
+            "path": str(args.t3_settings) if args.t3_settings else None,
+            "project": args.t3_project,
+            "status": "skipped",
+            "backup": None,
+        },
+        "t3_reload_needed": False,
+    }
+
+    actions: list[Callable[[], None]] = []
+    data["plan"] = []
+    data["states"] = {}
+    data["verify"] = []
+
+    def finish(code: int) -> int:
+        if args.json:
+            print(json.dumps(data))
+        elif output is preview_output:
+            print(preview_output.getvalue(), end="", file=destination)
+        return code
+
+    def confirm() -> bool:
+        if args.dry_run or args.yes:
+            return True
+        if sys.stdin.isatty():
+            print("Carry out this whole plan? [y/N] ", end="", file=output, flush=True)
+            try:
+                if input().strip().lower() in ("y", "yes"):
+                    return True
+            except EOFError:
+                pass
+        print("sk8r: confirmation required; review the plan and use --yes.", file=sys.stderr)
+        return False
+
+    if config and config.run and (args.preset or values):
+        print("sk8r: existing profiles; use sk8r init --preset to add profiles.", file=sys.stderr)
+        return finish(2)
+    if config is None or not config.run:
+        name = args.preset
+        if name is None:
+            matches = detect(root, load_presets())
+            identified["candidates"] = [
+                {"preset": m.preset.name, "full": m.full, "missing": list(m.missing)} for m in matches
+            ]
+            partials = [m for m in matches if not m.full]
+            if partials:
+                print(
+                    "Partial candidates: "
+                    + "; ".join(m.preset.name + " (partial: missing " + ", ".join(m.missing) + ")" for m in partials),
+                    file=output,
+                )
+            full = [m for m in matches if m.full]
+            if len(full) != 1:
+                if matches:
+                    message = (
+                        ("Several presets match" if full else "No preset fully matches")
+                        + "; choose one with --preset. Candidates: "
+                        + ", ".join(m.preset.name for m in matches)
+                    )
+                else:
+                    message = "No preset matches this repository; choose one with --preset: " + ", ".join(
+                        preset_names()
+                    )
+                print(message, file=output)
+                return finish(1)
+            name = full[0].preset.name
+        preset = load_preset(name)
+        identified["choices"] = preset.identify(root, values)
+        print(preset.preview(root, values), file=output)
+        plan = plan_init(root, preset, values)
+        identified.update(preset=name, would_write=True)
+        preview = plan.addition
+        for profile_data in preset.run.values():
+            for value in profile_data.get("env", {}).get("defaults", {}).values():
+                preview = preview.replace('"' + value + '"', '"<local development default>"')
+        print(f"{plan.target}:\n{preview}", file=output)
+        config = parse_config(tomllib.loads(plan.new_bytes.decode("utf-8")), source=plan.target, root=root)
+        data["plan"].append({"action": "configuration", "path": str(plan.target)})
+
+        def configure() -> None:
+            write_plan(plan, command="sk8r run")
+            identified["written"] = True
+
+        actions.append(configure)
+    if getattr(args, "pack", False) or user.get("pack.adopt", False):
+        from sk8r.packinit import apply, plan_adoption
+
+        adoption, notes = plan_adoption(root, config_bytes=plan.new_bytes if identified["would_write"] else None)
+        for note in notes:
+            print(note, file=output)
+        data["plan"].extend({"action": "context pack", "path": str(write.path)} for write in adoption)
+        data["plan"].append({"action": "context pack", "path": "refresh on records branch (never stage)"})
+
+        def adopt() -> None:
+            for message in apply(root, adoption):
+                print(message, file=output)
+
+        actions.append(adopt)
+    elif not args.json:
+        print("Optional: sk8r pack init adopts the context pack", file=output)
+    from sk8r.appenv import inspect
+
+    data["env"] = {}
+    for name, profile in config.run.items():
+        if profile.env is not None:
+            _, _, missing, keys = inspect(root, profile.env)
+            data["env"][name] = {"would_add": keys, "missing": missing}
+            print(f"App settings setup ({name}): " + ", ".join(keys), file=output)
+    mode = args.t3 or config.t3_register
+    data["t3_mode"] = mode
+    report = diagnose(root, config_override=config)
+    data["doctor"] = report.data()
+    print(
+        (report if args.json else Report(tuple(f for f in report.findings if f.level != "ok"))).describe(), file=output
+    )
+    scripts = build_scripts(config)
+    data["scripts"] = scripts
+    registration_blocked = any(
+        f.level == "block"
+        and not (f.code == "program-missing" and f.fix.command and f.fix.command[:2] == ("sk8r", "setup"))
+        for f in report.findings
+    )
+    if registration_blocked:
+        return finish(0 if args.dry_run else 1)
+    if mode in ("file", "tool", "both"):
+        path = root / "t3.json"
+        try:
+            old, existing = read_t3(path)
+        except (ValueError, SafeWriteError) as exc:
+            if mode != "tool":
+                print(f"sk8r: {exc}", file=sys.stderr)
+                return finish(1)
+            print(f"t3.json is invalid: {exc}", file=output)
+            old, existing = None, {}
+
+        changed = old is None or owned_scripts(existing) != scripts
+        if changed and old is not None:
+            print("t3.json sk8r scripts differ from sk8r.toml.", file=output)
+        if args.json:
+            print(json.dumps(scripts, indent=2), file=output)
+        if mode in ("file", "both") and changed:
+            new = (json.dumps(merge_scripts(existing, scripts), indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+            data["t3_file"]["status"] = "would change"
+            data["t3_import_needed"] = True
+            if not args.t3_project:
+                print(
+                    f"In T3, import it: Settings → Projects → {config.project.name} → import repository actions.",
+                    file=output,
+                )
+            if args.json:
+                print(f"{path}:\n{new.decode('utf-8')}", file=output)
+            data["plan"].append({"action": "t3.json", "path": str(path)})
+
+            def write_t3(path=path, old=old, new=new) -> None:
+                try:
+                    from sk8r.journal import write_file
+
+                    write_file(root, path, old, new, command="sk8r run")
+                except (OSError, SafeWriteError) as exc:
+                    print(f"sk8r: {exc}", file=sys.stderr)
+                    raise
+                data["t3_file"]["status"] = "written"
+
+            actions.append(write_t3)
+    if mode == "tool":
+        print(
+            "Tool-only scripts are stored but buttons will not be visible; import t3.json or use settings mode.",
+            file=output,
+        )
+    from sk8r.journal import record
+    from sk8r.t3settings import plan as settings_plan
+    from sk8r.t3settings import settings_path
+    from sk8r.t3settings import write as settings_write
+
+    path = settings_path(args.t3_settings) if args.t3_project and mode in ("settings", "both") else args.t3_settings
+    data["t3_settings"] = {
+        "path": str(path) if path is not None else None,
+        "project": args.t3_project,
+        "status": "skipped",
+        "backup": None,
+    }
+    data["t3_reload_needed"] = False
+    if mode in ("settings", "both"):
+        if not args.t3_project:
+            print("T3 settings skipped: --t3-project <id> is required; import t3.json as a fallback.", file=output)
+        else:
+            assert path is not None
+            project_defaults = {}
+            if "t3.project.model" in user:
+                model = user["t3.project.model"]
+                project_defaults["defaultModelSelection"] = {"instanceId": model["instance"], "model": model["model"]}
+            if "t3.project.thread_env_mode" in user:
+                project_defaults["defaultThreadEnvMode"] = user["t3.project.thread_env_mode"]
+            old_settings, new_settings = settings_plan(
+                path, args.t3_project, scripts, project_defaults, args.t3_defaults_override
+            )
+            before = json.loads(old_settings or b"{}").get("projectSettingsOverrides", {}).get(args.t3_project, {})
+            for key, value in project_defaults.items():
+                kept = key in before and before[key] != value and not args.t3_defaults_override
+                label = (
+                    f"model {value['model']} ({value['instanceId']})" if isinstance(value, dict) else f"threads {value}"
+                )
+                description = ("Keep existing T3 project default: " if kept else "Set T3 project defaults: ") + label
+                if not kept and key in before and before[key] != value:
+                    description += " (will change existing value)"
+                print(description + " (from your defaults)", file=output)
+                data["plan"].append({"action": description, "kept": kept})
+            data["t3_settings"]["status"] = "unchanged"
+            if old_settings != new_settings:
+                data["t3_settings"]["status"] = "skipped"
+                print(f"Update sk8r buttons in {path} for project {args.t3_project}.", file=output)
+                data["plan"].append({"action": "T3 settings", "path": str(path), "project": args.t3_project})
+
+                def write_settings() -> None:
+                    saved = settings_write(path, old_settings, new_settings)
+                    record(
+                        root,
+                        path,
+                        "t3-entries",
+                        old_settings,
+                        new_settings,
+                        command="sk8r run",
+                        project=args.t3_project,
+                        scripts=scripts,
+                        backup=saved,
+                    )
+                    data["t3_settings"].update(status="written", backup=saved)
+                    data["t3_reload_needed"] = True
+                    data["t3_import_needed"] = False
+                    print("In T3, press Ctrl+R to show the buttons.", file=output)
+
+                actions.append(write_settings)
+    from sk8r.setup import setup_profile
+    from sk8r.setup_records import needed
+    from sk8r.verify import display, verify_tab
+
+    for name, profile in config.run.items():
+        if not args.no_setup:
+            for entry in profile.setup:
+                data["plan"].append(
+                    {"action": "setup", "profile": name, "dir": str(entry.dir), "commands": entry.commands}
+                )
+        if not args.no_env and profile.env is not None:
+            data["plan"].append({"action": "env", "profile": name, "keys": data["env"][name]["would_add"]})
+    for name, profile in config.run.items():
+        if not args.no_verify:
+            for tab in sorted(profile.tabs, key=lambda t: t.title != "backend"):
+                if tab.check_url or tab.preview_url:
+                    data["plan"].append(
+                        {
+                            "action": "verify",
+                            "profile": name,
+                            "tab": tab.title,
+                            "url": tab.check_url or tab.preview_url,
+                            "timeout": tab.check_timeout,
+                            "dir": str(tab.dir),
+                            "commands": next(t.commands for t in build_plan(config, name).tabs if t.title == tab.title),
+                        }
+                    )
+    if args.json:
+        print("Whole plan:\n" + json.dumps(data["plan"], indent=2), file=output)
+    else:
+        output = destination
+        print(describe_actions(data, tuple(config.run)), file=output)
+        print(preview_output.getvalue(), end="", file=output)
+    if data["plan"] and not confirm():
+        return finish(1)
+    if not args.dry_run:
+        for action in actions:
+            action()
+    failed = False
+    for name, profile in config.run.items():
+        setup_config = replace(
+            config,
+            run={
+                **config.run,
+                name: replace(
+                    profile, setup=() if args.no_setup else profile.setup, env=None if args.no_env else profile.env
+                ),
+            },
+        )
+        setup_failed = False
+        if not args.dry_run and (not args.no_setup or not args.no_env):
+            with redirect_stdout(output):
+                setup_failed = (
+                    setup_profile(setup_config, name, yes=True, command_output=output if args.json else None) != 0
+                )
+            failed |= setup_failed
+    setup_failed = failed
+    for name, profile in config.run.items():
+        reasons = [reason for i, entry in enumerate(profile.setup) if (reason := needed(root, name, i, entry))]
+        current = diagnose(root, config_override=config)
+        blocks = [f for f in current.findings if f.level == "block" and f.subject.startswith("profile:" + name)]
+        profile_ready = not blocks
+        codes = list(dict.fromkeys(f.code for f in blocks))
+        # Environment defaults are advisory in doctor, but still await setup in a preview.
+        env = profile.env or {}
+        missing_env = set(data["env"].get(name, {}).get("missing", ()))
+        blocking_env = missing_env & (set(env.get("required", ())) | set(env.get("defaults", {})))
+        pending_env = bool(blocking_env) and args.dry_run
+        if pending_env and "env-missing" not in codes:
+            codes.append("env-missing")
+        setup_clears = all(
+            f.code == "program-missing" and f.fix.command and f.fix.command[:2] == ("sk8r", "setup") for f in blocks
+        ) and (not pending_env or blocking_env <= set(env.get("defaults", {})))
+        blocked_reason = ("blocked until setup: " if setup_clears else "doctor blocked: ") + ", ".join(codes)
+        tabs = {}
+        for tab in sorted(profile.tabs, key=lambda t: t.title != "backend"):
+            reason = (
+                "dry run: nothing launched"
+                if args.dry_run
+                else "verification disabled"
+                if args.no_verify
+                else "setup failed"
+                if setup_failed
+                else "cannot verify: no check_url or preview_url"
+            )
+            if not args.dry_run and not args.no_verify and not setup_failed and (tab.check_url or tab.preview_url):
+                result = verify_tab(config, name, None, tab.title)
+                data["verify"].append(result)
+                reason = result["reason"]
+                tabs[tab.title] = {"value": result["launched"], "reason": reason}
+                if not args.json:
+                    display(result)
+                failed |= not result["launched"] or not result["port_free"]
+            else:
+                tabs[tab.title] = {"value": False, "reason": reason}
+        data["states"][name] = {
+            "configured": {
+                "value": (root / "sk8r.toml").exists(),
+                "reason": "configuration exists" if (root / "sk8r.toml").exists() else "preview only",
+            },
+            "dependencies installed": {
+                "value": bool(profile.setup) and not reasons,
+                "reason": "; ".join(reasons)
+                if reasons
+                else "setup recorded"
+                if profile.setup
+                else "no dependency setup declared",
+            },
+            "dry-run verified": {
+                "value": profile_ready if args.json else profile_ready and not pending_env,
+                "reason": ("doctor paths/programs passed" if profile_ready else "doctor blocked")
+                if args.json
+                else blocked_reason
+                if codes
+                else "doctor paths/programs passed",
+            },
+            "launched": tabs,
+        }
+    data["doctor"] = diagnose(root, config_override=config).data()
+    data["ready"] = data["doctor"]["ready"]
+    if args.json:
+        print("States:\n" + json.dumps(data["states"], indent=2), file=output)
+    else:
+        print(describe_states(data["states"]), file=output)
+    return finish(1 if failed else 0)
+
+
+def describe_actions(data: dict[str, Any], profiles: tuple[str, ...]) -> str:
+    """Describe the approval in one numbered line per action."""
+    lines = ["Whole plan:"]
+    for action in data["plan"]:
+        kind = action["action"]
+        if kind == "configuration":
+            choices = ", ".join(
+                f"{key}={info['value']} {info['source']}" for key, info in data["identified"].get("choices", {}).items()
+            )
+            text = f"Write sk8r.toml (profile {', '.join(profiles)}, preset {data['identified']['preset']}: {choices})"
+        elif kind == "t3.json":
+            text = f"Update t3.json ({len(data['scripts'])} buttons)"
+        elif kind == "T3 settings":
+            text = (
+                f"Write {len(data['scripts'])} buttons into T3 settings for project {action['project']} (backup first)"
+            )
+        elif kind.startswith(("Set T3 project defaults:", "Keep existing T3 project default:")):
+            text = kind
+        elif kind == "context pack":
+            text = f"Context pack: {action['path']}"
+        elif kind == "setup":
+            commands = "; ".join(" ".join(command) for command in action["commands"])
+            text = f"Setup {action['profile']} in {action['dir']}: {commands}"
+        elif kind == "env":
+            text = f"Add app settings for {action['profile']}: {', '.join(action['keys']) or 'none'} (names only)"
+        else:
+            text = f"Start check: {action['profile']}/{action['tab']} → {action['url']}"
+        lines.append(f"{len(lines)}. {text}")
+    return "\n".join(lines)
+
+
+def describe_states(states: dict[str, Any]) -> str:
+    """Render the four outcomes with a reason for each tab's launch."""
+    lines = ["States:", "Profile | State | Yes/No | Reason", "--- | --- | --- | ---"]
+    for profile, outcomes in states.items():
+        for state, result in outcomes.items():
+            rows = result.items() if state == "launched" else ((None, result),)
+            for tab, outcome in rows:
+                label = f"launched ({tab})" if tab else state
+                value = "yes" if outcome["value"] else "no"
+                lines.append(f"{profile} | {label} | {value} | {outcome['reason']}")
+    return "\n".join(lines)

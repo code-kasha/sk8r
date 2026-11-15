@@ -1,0 +1,27 @@
+name: Preset request
+description: Ask for (or offer) a preset for a stack sk8r does not know yet.
+labels: ["preset", "good first issue"]
+body:
+  - type: input
+    id: stack
+    attributes:
+      label: Stack
+      placeholder: Rails 8 with esbuild
+    validations:
+      required: true
+  - type: textarea
+    id: detect
+    attributes:
+      label: How to recognise it
+      description: Files that are always present, such as Gemfile and bin/rails.
+  - type: textarea
+    id: run
+    attributes:
+      label: How it runs locally
+      description: The setup commands, the start commands, the port and a URL that answers when it is up.
+  - type: checkboxes
+    id: offer
+    attributes:
+      label: Contribution
+      options:
+        - label: I would like to write this preset myself (see docs/contributing-presets.md)

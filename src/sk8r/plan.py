@@ -1,0 +1,183 @@
+"""Pure, deliberately limited Markdown plan dialect; no filesystem or Git access.
+
+All checklist bullets are supported. Only column-zero tasks count; indented
+checklists attach to the nearest less-indented task in the same section.
+Trailer fields require single backticks and a colon; surrounding whitespace is
+trimmed. Unknown fields survive, duplicate values retain their first occurrence.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from sk8r.config import Config, PackSettings
+
+
+@dataclass(frozen=True)
+class PlanWarning:
+    """A problem found in the plan, with its code (see DESIGN, "Plan dialect") and line."""
+
+    code: str
+    line: int
+    message: str
+
+
+@dataclass(frozen=True)
+class Task:
+    """One checklist item: its text without trailer fields, its fields and where it sits.
+
+    ``top_level`` tasks start in column zero and count for progress; ``phase_line`` is
+    ``None`` outside the counted phases.
+    """
+
+    text: str
+    completed: bool
+    line: int
+    fields: tuple[tuple[str, str], ...]
+    parent_line: int | None
+    phase_line: int | None
+    top_level: bool
+
+    def field(self, key: str) -> str | None:
+        """Return the first value of trailer field ``key``, or ``None`` when the task has none."""
+        return next((value for name, value in self.fields if name == key), None)
+
+    @property
+    def assignee(self) -> str | None:
+        """The ``assigned_to`` field, or ``None`` for an unassigned task."""
+        return self.field("assigned_to")
+
+
+@dataclass(frozen=True)
+class Phase:
+    """A counted ``##`` section and every task under it, nested ones included."""
+
+    title: str
+    line: int
+    tasks: tuple[Task, ...]
+
+    @property
+    def progress(self) -> tuple[int, int]:
+        """Completed and total top-level tasks of this phase."""
+        tasks = tuple(task for task in self.tasks if task.top_level)
+        return sum(task.completed for task in tasks), len(tasks)
+
+
+@dataclass(frozen=True)
+class Plan:
+    """A parsed plan: counted phases, every task in source order, and warnings by line."""
+
+    phases: tuple[Phase, ...]
+    tasks: tuple[Task, ...]
+    warnings: tuple[PlanWarning, ...]
+
+    @property
+    def progress(self) -> tuple[int, int]:
+        """Completed and total top-level tasks across all phases."""
+        counts = [phase.progress for phase in self.phases]
+        return sum(done for done, _ in counts), sum(total for _, total in counts)
+
+    @property
+    def current_phase(self) -> Phase | None:
+        """The first phase with unfinished tasks, or ``None`` when everything is done."""
+        return next((phase for phase in self.phases if phase.progress[0] < phase.progress[1]), None)
+
+
+def parse_plan(text: str, settings: Config) -> Plan:
+    r"""Parse plan text in the dialect described in the module docstring.
+
+    Args:
+        text: The plan's Markdown; lines split on ``\n`` only, so line numbers match editors and Git.
+        settings: Supplies the counted phase prefixes and the known teammates.
+
+    Returns:
+        The plan with its warnings sorted by line. Parsing never fails: lines
+        outside the dialect are skipped.
+    """
+    tasks, warnings, headings, stack = [], [], [], []
+    phase_line = None
+    fence = None
+    known = {mate.model or key for key, mate in settings.teammates.items()}
+
+    def warn(code, line, message):
+        warnings.append(PlanWarning(code, line, message))
+
+    for line, raw in enumerate(text.split("\n"), 1):
+        raw = raw.removesuffix("\r")
+        marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", raw)
+        if fence:
+            if marker and marker[1][0] == fence[0] and len(marker[1]) >= fence[1] and not marker[2].strip():
+                fence = None
+            continue
+        # Fences use line-relative indentation, including within lists.
+        if marker and (marker[1][0] != "`" or "`" not in marker[2]):
+            fence = (marker[1][0], len(marker[1]))
+            continue
+        if raw.startswith("## "):
+            title = raw[3:].strip()
+            phase_line = line if title.startswith(settings.pack.phase_prefixes) else None
+            if phase_line:
+                headings.append((title, line))
+            stack.clear()
+            continue
+        match = re.match(r"^([ \t]*)[-*+] \[([ xX])\] (.*)$", raw)
+        if not match:
+            continue
+        indent = len(match[1].expandtabs(4))
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
+        body = match[3]
+        fields = []
+        if " · " in body:
+            title, trailer = body.split(" · ", 1)
+            seen = set()
+            for field in re.finditer(r"`([^`:\s]+)\s*:\s*([^`]*)`", trailer):
+                key, value = field[1], field[2].strip()
+                if key in seen:
+                    warn("duplicate-field", line, f"duplicate field {key!r}; first value retained")
+                seen.add(key)
+                fields.append((key, value))
+            if fields:
+                remainder = re.sub(r"`([^`:\s]+)\s*:\s*([^`]*)`", "", trailer).strip(" ·")
+                body = title + (" · " + remainder if remainder else "")
+        task = Task(
+            body, match[2] != " ", line, tuple(fields), stack[-1][1] if stack else None, phase_line, indent == 0
+        )
+        tasks.append(task)
+        stack.append((indent, line))
+        assignee, branch = task.field("assigned_to"), task.field("branch")
+        if known and assignee and assignee not in known:
+            warn("unknown-teammate", line, f"unknown teammate {assignee!r}")
+        if branch and not assignee:
+            warn("lock-without-assignee", line, f"branch {branch!r} has no assignee")
+        if branch and task.completed:
+            warn("completed-lock", line, f"completed task retains branch {branch!r}")
+    branches = {}
+    for task in tasks:
+        branch = task.field("branch")
+        if branch and not task.completed:
+            branches.setdefault(branch, []).append(task)
+    for branch, claims in branches.items():
+        if len(claims) > 1:
+            for task in claims:
+                warn("duplicate-branch", task.line, f"multiple open tasks claim branch {branch!r}")
+    phases = tuple(
+        Phase(title, line, tuple(task for task in tasks if task.phase_line == line)) for title, line in headings
+    )
+    return Plan(phases, tuple(tasks), tuple(sorted(warnings, key=lambda item: item.line)))
+
+
+def next_tasks(plan: Plan, settings: PackSettings) -> tuple[Task, ...]:
+    """Select unfinished counted tasks in source order, across all phases."""
+    result, counts = [], {}
+    for task in plan.tasks:
+        if len(result) >= settings.next_tasks:
+            break
+        if task.phase_line is None or not task.top_level or task.completed:
+            continue
+        if counts.get(task.assignee, 0) >= settings.next_tasks_each:
+            continue
+        result.append(task)
+        counts[task.assignee] = counts.get(task.assignee, 0) + 1
+    return tuple(result)

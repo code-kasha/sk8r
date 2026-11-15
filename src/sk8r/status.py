@@ -1,0 +1,209 @@
+"""Read-only status gathering and pure presentation of plan facts."""
+
+import tomllib
+from dataclasses import asdict, dataclass
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from sk8r.config import Config, ProjectSettings, load_config, parse_config
+from sk8r.git import GitError, find_root, run_git, run_git_bytes
+from sk8r.paths import resolve_inside
+from sk8r.plan import Task, next_tasks, parse_plan
+
+# The status model is plain JSON-ready data: `sk8r status --json` prints it as it is.
+StatusData = dict[str, Any]
+
+
+def dirty_counts(raw: bytes) -> dict[str, int]:
+    """Count the entries of ``git status --porcelain=v1 -z`` output.
+
+    Conflicts are counted only as conflicts; one entry can be both staged and unstaged.
+    """
+    counts = {"staged": 0, "unstaged": 0, "untracked": 0, "conflicted": 0}
+    entries = iter(raw.split(b"\0"))
+    for entry in entries:
+        if not entry:
+            continue
+        xy = entry[:2]
+        if xy == b"??":
+            counts["untracked"] += 1
+        elif xy in (b"DD", b"AU", b"UD", b"UA", b"DU", b"AA", b"UU"):
+            counts["conflicted"] += 1
+        else:
+            counts["staged"] += xy[0:1] != b" "
+            counts["unstaged"] += xy[1:2] != b" "
+        if b"R" in xy or b"C" in xy:
+            next(entries, None)
+    return counts
+
+
+def plan_facts(text: str, config: Config) -> StatusData:
+    """Project a plan's text onto the facts both renderers show.
+
+    Pure: the same text and settings always give the same facts, whichever
+    source (working tree, committed revision, later the index) the text came from.
+    """
+    plan = parse_plan(text, config)
+
+    def task(t: Task) -> dict[str, Any]:
+        return {"task": t.text, "assignee": t.assignee, "branch": t.field("branch"), "line": t.line}
+
+    groups: dict[str | None, list[dict[str, Any]]] = {}
+    names = {m.model or key: m.display_name for key, m in config.teammates.items()}
+    for item in next_tasks(plan, config.pack):
+        groups.setdefault(item.assignee, []).append(task(item))
+    return {
+        "progress": {"completed": plan.progress[0], "total": plan.progress[1]},
+        "phases": [
+            {"title": p.title, "line": p.line, "completed": p.progress[0], "total": p.progress[1]} for p in plan.phases
+        ],
+        "current_phase": plan.current_phase.title if plan.current_phase else None,
+        "next_tasks": [
+            {"assignee": a, "display_name": names.get(a, a) if a else "unassigned", "tasks": tasks}
+            for a, tasks in groups.items()
+        ],
+        "locks": [task(t) for t in plan.tasks if not t.completed and t.field("branch")],
+        "warnings": [asdict(w) for w in plan.warnings],
+    }
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """One reading of the repository: the status facts and the settings that produced them."""
+
+    root: Path
+    config: Config
+    data: StatusData
+
+
+def gather_status(project: Path) -> StatusData:
+    """Return the status model for the repository containing ``project``; see :func:`gather_snapshot`."""
+    return gather_snapshot(project).data
+
+
+def gather_snapshot(project: Path) -> Snapshot:
+    """Gather the facts `sk8r status` prints; `sk8r pack` renders its block from the same reading.
+
+    On the records branch the working tree's settings and plan are read; anywhere
+    else the records branch's committed settings and plan are, without switching
+    the checkout. Nothing is written.
+
+    Raises:
+        GitError: Git failed, there are no commits, or the records branch is missing.
+        ConfigError: The local or the committed ``sk8r.toml`` is invalid.
+        ValueError: A committed file or the plan is missing or is not valid UTF-8 or TOML.
+    """
+    root = find_root(project)
+    try:
+        head = run_git(["rev-parse", "--verify", "HEAD"], root).strip()
+    except GitError as exc:
+        raise GitError(f"no commits yet or HEAD cannot be read: {exc}") from exc
+    branch = run_git(["rev-parse", "--abbrev-ref", "HEAD"], root).strip()
+    branch = None if branch == "HEAD" else branch
+    dirty = dirty_counts(
+        run_git_bytes(["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all"], root)
+    )
+    local = load_config(root) if (root / "sk8r.toml").exists() or (root / "sk8r.toml").is_symlink() else None
+    records = local.project.records_branch if local else ProjectSettings(name="").records_branch
+    try:
+        revision = run_git(["rev-parse", "--verify", f"refs/heads/{records}^{{commit}}"], root).strip()
+    except GitError as exc:
+        raise GitError(f"records branch {records!r} missing or unreadable: {exc}") from exc
+    warnings: list[dict[str, Any]] = []
+    if local is None:
+        warnings.append(
+            {
+                "code": "no-local-config",
+                "line": None,
+                "message": f"no local sk8r.toml; default records branch {records!r} was assumed",
+            }
+        )
+    config = local if branch == records else None  # the working tree's settings, when they are the source
+    working = config is not None
+    label = f"working tree ({records})" if working else f"{records}@{revision[:7]} (committed)"
+
+    def committed(path: PurePosixPath | str) -> str:
+        kind = "sk8r.toml" if str(path) == "sk8r.toml" else f"plan {path}"
+        entries = run_git_bytes(["ls-tree", "-r", "-z", "--name-only", revision], root).split(b"\0")
+        if str(path).encode("utf-8") not in entries:
+            raise ValueError(f"{kind} is missing on {label}")
+        try:
+            return run_git_bytes(["show", f"{revision}:{path}"], root).decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValueError(f"{kind} on {label} is not valid UTF-8") from exc
+
+    if config is None:
+        try:
+            config = parse_config(tomllib.loads(committed("sk8r.toml")), source=Path(f"{records}:sk8r.toml"))
+        except tomllib.TOMLDecodeError as exc:
+            raise ValueError(f"sk8r.toml on {label} is not valid TOML: {exc}") from exc
+        keys: list[str] = []
+        if local is not None:
+            keys += [
+                f"project.{k}"
+                for k in ("records_branch", "plan", "pack", "pack_rules")
+                if getattr(local.project, k) != getattr(config.project, k)
+            ]
+            keys += [f"pack.{k}" for k in asdict(config.pack) if getattr(local.pack, k) != getattr(config.pack, k)]
+            if local.teammates != config.teammates:
+                keys.append("teammates")
+        if keys:
+            warnings.append(
+                {
+                    "code": "config-disagreement",
+                    "line": None,
+                    "message": "local and recorded configuration disagree: " + ", ".join(keys),
+                }
+            )
+    plan_path = config.project.plan
+    try:
+        text = resolve_inside(root, plan_path).read_bytes().decode("utf-8") if working else committed(plan_path)
+    except FileNotFoundError as exc:
+        raise ValueError(f"plan file missing on {label}: {plan_path}") from exc
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"plan {plan_path} is not valid UTF-8") from exc
+    facts = plan_facts(text, config)
+    facts["warnings"] = warnings + facts["warnings"]
+    data: StatusData = {
+        "status_version": 1,
+        "checkout": {"branch": branch, "head": head, "detached": branch is None, "dirty": dirty},
+        "source": {
+            "label": label,
+            "branch": records,
+            "revision": None if working else revision,
+            "kind": "working-tree" if working else "committed",
+            "plan": str(plan_path),
+        },
+        **facts,
+    }
+    return Snapshot(root, config, data)
+
+
+def render_status(data: StatusData) -> str:
+    """Render the status model as the text `sk8r status` prints, without a final newline."""
+    checkout = data["checkout"]
+    identity = (
+        f"{checkout['branch']} ({checkout['head'][:7]})"
+        if checkout["branch"]
+        else f"detached HEAD at {checkout['head'][:7]}"
+    )
+    lines = [
+        f"Checkout: {identity}",
+        "Dirty: " + ", ".join(f"{k}={v}" for k, v in checkout["dirty"].items()),
+        "Source: " + data["source"]["label"],
+        f"Progress: {data['progress']['completed']}/{data['progress']['total']}",
+    ]
+    lines += [f"  {p['title']}: {p['completed']}/{p['total']}" for p in data["phases"]]
+    lines += ["Current phase: " + (data["current_phase"] or "none"), "Next tasks:"]
+    for group in data["next_tasks"]:
+        lines.append("  " + group["display_name"] + ":")
+        lines += [f"    L{t['line']}: {t['task']}" for t in group["tasks"]]
+    lines.append("Locks:")
+    lines += [
+        f"  L{t['line']}: {t['task']} | {t['assignee'] or 'unassigned'} | {t['branch']}" for t in data["locks"]
+    ] or ["  none"]
+    lines.append("Warnings:")
+    lines += [
+        f"  {w['code']}" + (f" L{w['line']}" if w["line"] else "") + ": " + w["message"] for w in data["warnings"]
+    ] or ["  none"]
+    return "\n".join(lines)

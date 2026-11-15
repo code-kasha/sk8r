@@ -1,0 +1,483 @@
+"""Read-only readiness checks and stable version-one findings.
+
+Codes are defined at each finding below. Git 2.15 is the supported floor: the
+existing status command needs --no-optional-locks, introduced in Git 2.15.
+Only Git is executed here: version and the per-worktree setup record path. Repository checks read files, including
+packed refs and linked-worktree commondir; object integrity is not verified.
+PATH identity uses the invoked launcher or its directory beside this interpreter as evidence;
+it cannot authenticate a wrapper's contents. Missing or different PATH entries
+are advisory because the running installation is already usable.
+
+Stable codes: python-ready/python-too-old, sk8r-version, sk8r-not-on-path,
+sk8r-other-installation/sk8r-path-ready, git-missing/git-version-invalid/git-ready,
+repository-invalid/repository-no-commit/repository-ready/repository-unverified, config-missing/config-invalid/config-ready,
+records-branch-missing, plan-missing/pack-missing, launcher-fallback/launcher-ready,
+requires-missing/dir-missing/program-missing/profile-ready, setup-needed, python-deps-unmanaged, t3-file-stale/t3-file-invalid.
+env-missing warns in doctor and blocks start for absent/empty defaulted or explicitly required keys.
+env-unset warns in both for absent/empty example-only keys without defaults.
+The two t3-file codes warn; a missing t3.json has no finding.
+The records-branch-missing, missing-document, launcher-fallback and repository-unverified codes warn;
+failed prerequisites block. The records branch is needed only for status and the context pack.
+Missing ready paths or absent/stale setup records produce setup-needed warnings; start adds tab-specific blocks. Reftable refs cannot be verified and warn for
+both HEAD and the records branch. Environment-overridden Git locations are not
+interpreted by this file-based diagnostic.
+"""
+
+import os
+import re
+import subprocess
+import sys
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from sk8r import __version__
+from sk8r.config import Config, ConfigError, load_config
+from sk8r.launchers import select_launcher
+from sk8r.paths import PathError, resolve_inside
+from sk8r.programs import program_name, which
+from sk8r.start import build_plan
+
+
+@dataclass(frozen=True)
+class Fix:
+    """An actionable hint; commands are suggestions and are never executed."""
+
+    text: str
+    command: tuple[str, ...] | None = None
+    dir: str | None = None
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One stable readiness result."""
+
+    code: str
+    level: str
+    subject: str
+    message: str
+    fix: Fix
+
+
+@dataclass(frozen=True)
+class Report:
+    """Ordered findings and their versioned wire representation."""
+
+    findings: tuple[Finding, ...]
+
+    @property
+    def ready(self) -> bool:
+        """Whether no check blocks launching."""
+        return all(f.level != "block" for f in self.findings)
+
+    def data(self) -> dict[str, object]:
+        """Return JSON-ready version-one data."""
+        return {"doctor_version": 1, "ready": self.ready, "findings": [asdict(f) for f in self.findings]}
+
+    def describe(self) -> str:
+        """Group by subject, showing blocks before warnings and successes."""
+        subjects = dict.fromkeys(f.subject for f in self.findings)
+        lines = []
+        for subject in subjects:
+            lines.append(subject + ":")
+            for f in sorted(
+                (f for f in self.findings if f.subject == subject),
+                key=lambda f: {"block": 0, "warn": 1, "ok": 2}[f.level],
+            ):
+                lines.extend((f"  {f.level} [{f.code}] {f.message}", f"    Fix: {f.fix.text}"))
+        return "\n".join(lines)
+
+
+def repository(start: Path) -> tuple[Path, Path, Path]:
+    """Locate a working tree without starting Git."""
+    start = start.resolve()
+    if not start.is_dir():
+        raise ValueError(f"not a folder: {start}")
+    for root in (start, *start.parents):
+        marker = root / ".git"
+        if marker.is_dir():
+            gitdir = marker
+        elif marker.is_file():
+            value = marker.read_text(encoding="utf-8").strip()
+            if not value.startswith("gitdir: "):
+                raise ValueError("invalid .git file")
+            gitdir = (root / value[8:]).resolve()
+        else:
+            continue
+        common = gitdir / "commondir"
+        shared = (gitdir / common.read_text(encoding="utf-8").strip()).resolve() if common.is_file() else gitdir
+        if not (gitdir / "HEAD").is_file():
+            raise ValueError("repository HEAD is missing")
+        return root, gitdir, shared
+    raise ValueError(f"not inside a Git repository: {start}")
+
+
+def ref_value(shared: Path, name: str) -> str | None:
+    """Read a loose or packed ref, refusing paths outside Git metadata."""
+    if not name.startswith("refs/") or ".." in name.split("/") or "\\" in name:
+        return None
+    target = shared / name
+    if target.is_file():
+        return target.read_text(encoding="utf-8").strip()
+    packed = shared / "packed-refs"
+    if packed.is_file():
+        for line in packed.read_text(encoding="utf-8").splitlines():
+            fields = line.split(" ")
+            if len(fields) == 2 and fields[1] == name:
+                return fields[0]
+    return None
+
+
+def path_program_resolved(root: Path, candidate: Path, platform: str, pathext: str | None) -> Path | None:
+    """Check a program path, including Windows extensions, within the repository."""
+    candidates = [candidate]
+    if platform == "win32" and not candidate.is_file():
+        extensions = (pathext if pathext is not None else ".COM;.EXE;.BAT;.CMD").split(";")
+        candidates.extend(Path(str(candidate) + ext) for ext in extensions if ext)
+    for path in candidates:
+        resolved = path.resolve()
+        if resolved.is_relative_to(root) and resolved.is_file() and os.access(resolved, os.X_OK):
+            return resolved
+    return None
+
+
+def path_program_available(root: Path, candidate: Path, platform: str, pathext: str | None) -> bool:
+    """Check whether a repository program path resolves."""
+    return path_program_resolved(root, candidate, platform, pathext) is not None
+
+
+def resolve_program(root: Path, folder: Path, program: str) -> Path | None:
+    """Resolve PATH names or repository-contained paths to an absolute program."""
+    program = program_name(folder, program)
+    if Path(program).is_absolute():
+        # Preserve a venv interpreter symlink: resolving it loses pyvenv.cfg discovery.
+        candidate = Path(program).absolute()
+        return candidate if candidate.is_file() and os.access(candidate, os.X_OK) else None
+    if "/" in program or "\\" in program:
+        return path_program_resolved(root, folder / program, sys.platform, os.environ.get("PATHEXT"))
+    found = which(program)
+    return Path(found).resolve() if found else None
+
+
+def profile_findings(
+    config: Config, profile: str, variant: str | None = None, *, tab_titles: set[str] | None = None
+) -> list[Finding]:
+    """Check selected commands and paths without executing project tools."""
+    plan = build_plan(config, profile, variant)
+    root = config.source.parent
+    subject = "profile:" + profile
+    result = []
+    selected = config.run[profile]
+    if selected.env is not None:
+        from sk8r.appenv import inspect
+        from sk8r.safewrite import SafeWriteError
+
+        try:
+            _, _, missing, covered = inspect(root, selected.env)
+            required = selected.env.get("required", [])
+            unset = [key for key in missing if key not in covered and key not in required]
+            missing = [key for key in missing if key not in unset]
+            filename = selected.env.get("file", ".env")
+            if unset:
+                result.append(
+                    Finding(
+                        "env-unset",
+                        "warn",
+                        subject,
+                        "not set: " + ", ".join(unset) + f"; set them in {filename} if the app needs them",
+                        Fix(f"Set optional keys in {filename} if the app needs them.", dir=str(root)),
+                    )
+                )
+            if missing:
+                filename = selected.env.get("file", ".env")
+                fix = (
+                    Fix(f"Run sk8r setup {profile}.", ("sk8r", "setup", profile), str(root))
+                    if missing == covered
+                    else Fix("; ".join(f"set {key} in {filename}" for key in missing), dir=str(root))
+                )
+                result.append(
+                    Finding("env-missing", "warn", subject, "Missing or empty app settings: " + ", ".join(missing), fix)
+                )
+        except (OSError, ValueError, SafeWriteError):
+            result.append(
+                Finding(
+                    "env-missing",
+                    "warn",
+                    subject,
+                    "Cannot safely read app settings.",
+                    Fix("Check env file paths and UTF-8 encoding.", dir=str(root)),
+                )
+            )
+    for path in selected.requires:
+        try:
+            exists = resolve_inside(root, path).exists()
+            message = f"requires {str(path)!r}"
+        except (PathError, OSError) as exc:
+            exists, message = False, str(exc)
+        if not exists:
+            result.append(
+                Finding(
+                    "requires-missing",
+                    "block",
+                    subject,
+                    message,
+                    Fix(selected.hint or f"Restore required path {path}.", dir=str(root)),
+                )
+            )
+    for tab in plan.tabs:
+        if tab_titles is not None and tab.title not in tab_titles:
+            continue
+        try:
+            folder = resolve_inside(root, tab.relative_dir)
+            valid = folder.is_dir()
+            detail = f"tab {tab.title!r} dir {str(tab.relative_dir)!r}"
+        except (PathError, OSError) as exc:
+            folder, valid, detail = tab.folder, False, str(exc)
+        if not valid:
+            result.append(
+                Finding("dir-missing", "block", subject, detail, Fix("Restore a folder inside the repository."))
+            )
+        for command in tab.commands:
+            program = command[0]
+            found = resolve_program(root, folder, program)
+            if not found:
+                result.append(
+                    Finding(
+                        "program-missing",
+                        "block",
+                        subject,
+                        f"tab {tab.title!r}: {program!r} unavailable",
+                        Fix(
+                            f"Run sk8r setup {profile} after reviewing its commands.",
+                            ("sk8r", "setup", profile),
+                            str(root),
+                        )
+                        if program == program_name(folder, "{venv_python}") and selected.setup
+                        else Fix(f"Install {program} or correct its path for this terminal.", dir=str(folder)),
+                    )
+                )
+    from sk8r.setup_records import needed
+
+    for index, entry in enumerate(selected.setup):
+        reason = needed(root, profile, index, entry)
+        if reason:
+            result.append(
+                Finding(
+                    "setup-needed",
+                    "warn",
+                    subject,
+                    f"{entry.description}: {reason}",
+                    Fix(
+                        f"Run sk8r setup {profile} after reviewing its commands.", ("sk8r", "setup", profile), str(root)
+                    ),
+                )
+            )
+    for tab in selected.tabs:
+        manifests = [
+            str(tab.dir / f)
+            for f in ("requirements.txt", "pyproject.toml", "poetry.lock", "uv.lock")
+            if resolve_inside(root, tab.dir / f).is_file()
+        ]
+        if (
+            manifests
+            and any(c[0] == "python" for c in tab.commands)
+            and not any(
+                tab.dir.is_relative_to(e.dir)
+                and any("python" in arg.lower() or arg in ("uv", "poetry") for c in e.commands for arg in c)
+                for e in selected.setup
+            )
+        ):
+            preset = "django-vite" if (root / "frontend/package.json").exists() else "django"
+            command = ("sk8r", "init", "--preset", preset, "--set", "python=venv", "--replace", profile)
+            result.append(
+                Finding(
+                    "python-deps-unmanaged",
+                    "warn",
+                    subject,
+                    f"{tab.title}: bare Python leaves dependencies unmanaged ({', '.join(manifests)}).",
+                    Fix("Review a managed Python configuration with --replace.", command, str(root)),
+                )
+            )
+    if not result:
+        result.append(
+            Finding(
+                "profile-ready", "ok", subject, "Paths and command programs are available.", Fix("No action needed.")
+            )
+        )
+    return result
+
+
+def same_installation(executable: str) -> bool:
+    """Recognize PATH launchers, including uv tool launchers and Windows suffixes."""
+    target = Path(executable).resolve()
+    invoked = Path(sys.argv[0]).resolve()
+    if invoked == target or (sys.platform == "win32" and invoked.with_suffix(".exe") == target):
+        return True
+    return target.parent == Path(sys.executable).resolve().parent
+
+
+def diagnose(
+    project: Path, profile: str | None = None, variant: str | None = None, *, config_override: Config | None = None
+) -> Report:
+    """Check installation, repository, terminal and selected profiles in order."""
+    findings: list[Finding] = []
+
+    def add(
+        code: str, level: str, subject: str, message: str, fix: str, command: tuple[str, ...] | None = None
+    ) -> None:
+        findings.append(Finding(code, level, subject, message, Fix(fix, command)))
+
+    add(
+        "python-ready" if sys.version_info >= (3, 11) else "python-too-old",
+        "ok" if sys.version_info >= (3, 11) else "block",
+        "sk8r",
+        sys.version.split()[0],
+        "Use Python 3.11 or later.",
+    )
+    add("sk8r-version", "ok", "sk8r", __version__, "No action needed.")
+    executable = which("sk8r")
+    if not executable:
+        add(
+            "sk8r-not-on-path",
+            "warn",
+            "sk8r",
+            "sk8r is absent from PATH.",
+            "Expose the tool directory on PATH.",
+            ("uv", "tool", "update-shell"),
+        )
+    elif not same_installation(executable):
+        add(
+            "sk8r-other-installation",
+            "warn",
+            "sk8r",
+            f"PATH selects {executable}.",
+            "Install sk8r with the intended interpreter.",
+            ("uv", "tool", "install", "sk8r"),
+        )
+    else:
+        add("sk8r-path-ready", "ok", "sk8r", executable, "No action needed.")
+    git = which("git")
+    if not git:
+        add("git-missing", "block", "sk8r", "Git is absent from PATH.", "Install Git 2.15 or later.")
+    else:
+        try:
+            output = subprocess.run(
+                [git, "--version"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+                timeout=10,
+            )
+            match = re.search(r"git version (\d+)\.(\d+)", output.stdout)
+            valid = output.returncode == 0 and match is not None and tuple(map(int, match.groups())) >= (2, 15)
+            add(
+                "git-ready" if valid else "git-version-invalid",
+                "ok" if valid else "block",
+                "sk8r",
+                output.stdout.strip() or output.stderr.strip(),
+                "Use Git 2.15 or later.",
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            add("git-version-invalid", "block", "sk8r", str(exc), "Repair the Git installation.")
+    try:
+        root, gitdir, shared = repository(project)
+        head = (gitdir / "HEAD").read_text(encoding="utf-8").strip()
+        oid = ref_value(shared, head[5:]) if head.startswith("ref: ") else head
+        committed = bool(oid and re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", oid))
+        reftable = (shared / "reftable").is_dir()
+        if reftable:
+            add(
+                "repository-unverified",
+                "warn",
+                "repository",
+                "Reftable storage prevents file-based verification of HEAD and the records branch.",
+                "Verify the current commit and records branch with Git.",
+            )
+        else:
+            add(
+                "repository-ready" if committed else "repository-no-commit",
+                "ok" if committed else "block",
+                "repository",
+                str(root),
+                "Create the repository's first commit.",
+            )
+    except (OSError, ValueError) as exc:
+        add("repository-invalid", "block", "repository", str(exc), "Select a Git working tree with --project.")
+        return Report(tuple(findings))
+    if config_override is None and not (root / "sk8r.toml").exists() and not (root / "sk8r.toml").is_symlink():
+        add(
+            "config-missing",
+            "warn",
+            "repository",
+            "sk8r.toml is missing.",
+            "Run sk8r run to identify the project and write it.",
+            ("sk8r", "run", "--dry-run"),
+        )
+        return Report(tuple(findings))
+    try:
+        config = config_override or load_config(root)
+    except ConfigError as exc:
+        add(
+            "config-invalid",
+            "block",
+            "repository",
+            exc.describe(),
+            "Create or correct sk8r.toml; inspect sk8r presets list.",
+        )
+        return Report(tuple(findings))
+    add("config-ready", "ok", "repository", str(config.source), "No action needed.")
+    if not reftable and not ref_value(shared, "refs/heads/" + config.project.records_branch):
+        add(
+            "records-branch-missing",
+            "warn",
+            "repository",
+            config.project.records_branch,
+            "Restore the local records branch.",
+        )
+    for code, path in (("plan-missing", config.project.plan), ("pack-missing", config.project.pack)):
+        try:
+            present = resolve_inside(root, path).is_file()
+        except (PathError, OSError):
+            present = False
+        if not present:
+            add(
+                code, "warn", "repository", str(path), "Restore the configured document when adopting the context pack."
+            )
+    launcher = select_launcher("auto", sys.platform, which)
+    fix = "No action needed."
+    if launcher == "print":
+        fix = (
+            "Install missing wt/pwsh: winget install Microsoft.WindowsTerminal; winget install Microsoft.PowerShell"
+            if sys.platform == "win32"
+            else "brew install tmux"
+            if sys.platform == "darwin"
+            else "Install your distribution's tmux package."
+        )
+    add(
+        "launcher-fallback" if launcher == "print" else "launcher-ready",
+        "warn" if launcher == "print" else "ok",
+        "terminal",
+        f"auto selects {launcher} on {sys.platform}: "
+        + ("no supported terminal tools found." if launcher == "print" else "required tools found on PATH."),
+        fix,
+    )
+    from sk8r.safewrite import SafeWriteError
+    from sk8r.t3 import build_scripts, owned_scripts, read_t3
+
+    try:
+        old, t3_data = read_t3(root / "t3.json")
+        if old is not None and owned_scripts(t3_data) != build_scripts(config):
+            add(
+                "t3-file-stale",
+                "warn",
+                "repository",
+                "t3.json scripts differ from sk8r.toml.",
+                "Refresh the shared scripts.",
+                ("sk8r", "run", "--t3", "file"),
+            )
+    except (OSError, ValueError, SafeWriteError) as exc:
+        add("t3-file-invalid", "warn", "repository", str(exc), "Correct t3.json before registration.")
+    for name in [profile] if profile else config.run:
+        findings.extend(profile_findings(config, name, variant))
+    return Report(tuple(findings))

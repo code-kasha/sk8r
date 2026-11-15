@@ -1,0 +1,76 @@
+# Django development server in one Python folder.
+preset_version = 1
+
+[preset]
+name = "django"
+description = "Django development server."
+tags = ["python", "django"]
+maintainers = ["sk8r"]
+detect = ["{dir}/manage.py"]
+
+[preset.written_for]
+python = "3.13"
+
+[params.dir]
+kind = "path"
+default = "."
+description = "Folder that holds manage.py"
+
+[params.port]
+kind = "port"
+default = "8000"
+description = "Port the server listens on"
+
+[params.python]
+infer = [{ choice = "poetry", exists = ["{dir}/poetry.lock"] }, { choice = "uv", exists = ["{dir}/uv.lock"] }, { choice = "venv", exists = ["{dir}/requirements.txt"] }, { choice = "uv", exists = ["{dir}/pyproject.toml"] }]
+kind = "prefix"
+default = "plain"
+description = "How Python is started; plain needs a python command on PATH"
+choices = { venv = ["{venv_python}"], plain = ["python"], uv = ["uv", "run", "python"], poetry = ["poetry", "run", "python"] }
+
+[run.dev]
+description = "Django development server"
+requires = ["{dir}/manage.py"]
+
+[[run.dev.tabs]]
+title = "server"
+check_url = "http://127.0.0.1:{port}/admin/login/"
+dir = "{dir}"
+commands = [["{python}", "manage.py", "runserver", "0.0.0.0:{port}"]]
+
+[[run.dev.setup]]
+when = { python = "uv" }
+description = "Python dependencies"
+dir = "{dir}"
+commands = [["uv", "sync"]]
+ready = ["{dir}/.venv"]
+inputs = ["{dir}/uv.lock", "{dir}/pyproject.toml"]
+
+[[run.dev.setup]]
+when = { python = "poetry" }
+description = "Python dependencies"
+dir = "{dir}"
+commands = [["poetry", "install"]]
+inputs = ["{dir}/poetry.lock", "{dir}/pyproject.toml"]
+
+[params.requirements]
+kind = "path"
+default = "requirements.txt"
+description = "Requirements file relative to the Python folder (venv choice)"
+
+[[run.dev.setup]]
+when = { python = "venv" }
+description = "Python virtual environment and requirements"
+dir = "{dir}"
+commands = [["python", "-m", "venv", ".venv"], ["{{venv_python}}", "-m", "pip", "install", "-r", "{requirements}"]]
+ready = ["{dir}/.venv"]
+inputs = ["{dir}/{requirements}"]
+
+[run.dev.env]
+required = ["DATABASE_URL", "SECRET_KEY", "DEBUG", "ALLOWED_HOSTS"]
+
+[run.dev.env.defaults]
+DATABASE_URL = "sqlite:///db.sqlite3"
+SECRET_KEY = "{generate:secret}"
+DEBUG = "True"
+ALLOWED_HOSTS = "localhost,127.0.0.1"

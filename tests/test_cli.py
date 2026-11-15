@@ -1,0 +1,97 @@
+import contextlib
+import io
+import os
+import subprocess
+import sys
+import unittest
+from unittest import mock
+
+from support import SAMPLE_CONFIG, TempDirTestCase, init_repo, write_config
+
+from sk8r import __version__
+from sk8r.cli import main
+
+
+def run_cli(*argv: str) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            code = main(list(argv))
+        except SystemExit as exc:  # argparse exits for --version, --help and usage errors
+            code = exc.code if isinstance(exc.code, int) else 1
+    return code, out.getvalue(), err.getvalue()
+
+
+class CliTests(TempDirTestCase):
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": str(self.tmp)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_version(self):
+        code, out, _ = run_cli("--version")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), f"sk8r {__version__}")
+
+    def test_usage_errors_exit_2(self):
+        self.assertEqual(run_cli()[0], 2)
+        self.assertEqual(run_cli("config")[0], 2)
+        self.assertEqual(run_cli("bogus")[0], 2)
+
+    def test_config_check_valid(self):
+        root = init_repo(self.tmp / "repo")
+        write_config(root, SAMPLE_CONFIG)
+        (root / "backend").mkdir()
+        code, out, err = run_cli("config", "check", "--project", str(root / "backend"))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
+        self.assertIn("is valid (schema 1)", out)
+        self.assertIn("project: sample (records branch: main)", out)
+        self.assertIn("  dev: Backend, worker and the app", out)
+        self.assertIn(
+            "tabs: backend (backend, 2 commands), worker (backend, 1 command), app (frontend, 1 command)", out
+        )
+        self.assertIn("requires: frontend/package.json", out)
+        self.assertIn("variants: phone", out)
+        self.assertIn("  web\n    tabs: server (., 1 command)", out)
+
+    def test_config_check_uses_current_folder(self):
+        root = init_repo(self.tmp / "repo")
+        write_config(root, 'schema_version = 1\n[project]\nname = "here"\n')
+        previous = os.getcwd()
+        os.chdir(root)
+        self.addCleanup(os.chdir, previous)
+        code, out, _ = run_cli("config", "check")
+        self.assertEqual(code, 0)
+        self.assertIn("run profiles: none", out)
+
+    def test_config_check_invalid_exits_1(self):
+        root = init_repo(self.tmp / "repo")
+        write_config(root, 'schema_version = 1\n[project]\nnmae = "p"\n')
+        code, out, err = run_cli("config", "check", "--project", str(root))
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertIn("has 2 problems:", err)
+        self.assertIn("project.nmae: unknown key; did you mean 'name'?", err)
+        self.assertIn("project.name: is required", err)
+
+    def test_config_check_outside_repository_exits_1(self):
+        code, _, err = run_cli("config", "check", "--project", str(self.tmp))
+        self.assertEqual(code, 1)
+        self.assertIn("not inside a Git repository", err)
+
+    def test_module_entry_point(self):
+        completed = subprocess.run(
+            [sys.executable, "-m", "sk8r", "--version"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("sk8r", completed.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

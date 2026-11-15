@@ -1,0 +1,140 @@
+# Django backend with a background worker and an Expo app: the setup the run kit was modelled on.
+preset_version = 1
+
+[preset]
+name = "django-expo"
+description = "Django backend, background worker and an Expo app. Needs django-extensions (runserver_plus) and a run_worker management command in the project."
+tags = ["python", "django", "expo", "react-native"]
+maintainers = ["sk8r"]
+detect = ["{backend_dir}/manage.py", "{frontend_dir}/package.json", "{frontend_dir}/app.*"]
+
+[preset.written_for]
+python = "3.13"
+django = "5.2"
+django-extensions = "4.1"
+expo = "54"
+poetry = "2.2"
+pnpm = "10"
+
+[params.backend_dir]
+kind = "path"
+default = "backend"
+description = "Folder that holds manage.py"
+
+[params.frontend_dir]
+kind = "path"
+default = "frontend"
+description = "Folder that holds the Expo app and its package.json"
+
+[params.port]
+kind = "port"
+default = "8000"
+description = "Port the Django server listens on"
+
+[params.python]
+infer = [{ choice = "poetry", exists = ["{backend_dir}/poetry.lock"] }, { choice = "uv", exists = ["{backend_dir}/uv.lock"] }, { choice = "venv", exists = ["{backend_dir}/requirements.txt"] }, { choice = "uv", exists = ["{backend_dir}/pyproject.toml"] }]
+kind = "prefix"
+default = "poetry"
+description = "How Python commands are started"
+choices = { venv = ["{venv_python}"], uv = ["uv", "run", "python"], poetry = ["poetry", "run", "python"], plain = ["python"] }
+
+[params.node]
+infer = [{ choice = "pnpm", exists = ["{frontend_dir}/pnpm-lock.yaml"] }, { choice = "yarn", exists = ["{frontend_dir}/yarn.lock"] }, { choice = "npm", exists = ["{frontend_dir}/package-lock.json"] }]
+kind = "prefix"
+default = "pnpm"
+description = "Package manager that runs the app scripts from package.json"
+choices = { pnpm = ["pnpm"], npm = ["npm", "run"], yarn = ["yarn"] }
+
+[run.dev]
+description = "Backend, worker and the Expo app"
+requires = ["{frontend_dir}/package.json"]
+hint = "The Expo app is missing: no {frontend_dir}/package.json on this branch."
+
+[[run.dev.tabs]]
+title = "backend"
+check_url = "http://127.0.0.1:{port}/admin/login/"
+dir = "{backend_dir}"
+commands = [
+  ["{python}", "manage.py", "migrate"],
+  ["{python}", "manage.py", "runserver_plus", "{port}"],
+]
+
+[[run.dev.tabs]]
+title = "worker"
+dir = "{backend_dir}"
+commands = [["{python}", "manage.py", "run_worker"]]
+
+[[run.dev.tabs]]
+title = "app"
+dir = "{frontend_dir}"
+commands = [["{node}", "web"]]
+
+[run.dev.variants.phone]
+description = "Served on the network, with the Expo QR code"
+
+[run.dev.variants.phone.replace]
+backend = [
+  ["{python}", "manage.py", "migrate"],
+  ["{python}", "manage.py", "runserver_plus", "0.0.0.0:{port}"],
+]
+app = [["{node}", "app"]]
+
+[[run.dev.setup]]
+when = { python = "uv" }
+description = "Python dependencies"
+dir = "{backend_dir}"
+commands = [["uv", "sync"]]
+ready = ["{backend_dir}/.venv"]
+inputs = ["{backend_dir}/uv.lock", "{backend_dir}/pyproject.toml"]
+
+[[run.dev.setup]]
+when = { python = "poetry" }
+description = "Python dependencies"
+dir = "{backend_dir}"
+commands = [["poetry", "install"]]
+inputs = ["{backend_dir}/poetry.lock", "{backend_dir}/pyproject.toml"]
+
+[[run.dev.setup]]
+when = { node = "pnpm" }
+description = "Node dependencies"
+dir = "{frontend_dir}"
+commands = [["pnpm", "install"]]
+ready = ["{frontend_dir}/node_modules"]
+inputs = ["{frontend_dir}/pnpm-lock.yaml"]
+
+[[run.dev.setup]]
+when = { node = "npm" }
+description = "Node dependencies"
+dir = "{frontend_dir}"
+commands = [["npm", "install"]]
+ready = ["{frontend_dir}/node_modules"]
+inputs = ["{frontend_dir}/package-lock.json"]
+
+[[run.dev.setup]]
+when = { node = "yarn" }
+description = "Node dependencies"
+dir = "{frontend_dir}"
+commands = [["yarn", "install"]]
+inputs = ["{frontend_dir}/yarn.lock"]
+
+[params.requirements]
+kind = "path"
+default = "requirements.txt"
+description = "Requirements file relative to the Python folder (venv choice)"
+
+[[run.dev.setup]]
+when = { python = "venv" }
+description = "Python virtual environment and requirements"
+dir = "{backend_dir}"
+commands = [["python", "-m", "venv", ".venv"], ["{{venv_python}}", "-m", "pip", "install", "-r", "{requirements}"]]
+ready = ["{backend_dir}/.venv"]
+inputs = ["{backend_dir}/{requirements}"]
+
+[run.dev.env]
+required = ["DATABASE_URL", "SECRET_KEY", "DEBUG", "ALLOWED_HOSTS"]
+
+[run.dev.env.defaults]
+DATABASE_URL = "sqlite:///db.sqlite3"
+SECRET_KEY = "{generate:secret}"
+DEBUG = "True"
+ALLOWED_HOSTS = "localhost,127.0.0.1"

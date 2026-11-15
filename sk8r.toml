@@ -1,0 +1,16 @@
+schema_version = 1
+[project]
+name = "sk8r"
+plan = "TODO.md"
+pack = "docs/context-pack.md"
+[run.test]
+description = "Run the test suite and validate project settings"
+[[run.test.tabs]]
+title = "tests"
+commands = [["uv", "run", "python", "-m", "unittest", "discover", "-s", "tests"]]
+[[run.test.tabs]]
+title = "config"
+commands = [["uv", "run", "sk8r", "config", "check"]]
+
+[pack]
+phase_prefixes = ["Before Phase", "Phase ", "Product research"]

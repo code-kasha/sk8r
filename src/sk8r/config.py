@@ -1,0 +1,636 @@
+"""Loading and validating a repository's ``sk8r.toml``.
+
+Every value is type-checked and unknown keys are rejected, so typos surface as
+errors instead of silently doing nothing. All problems are collected and
+reported together, each with the exact location of the offending key. Tabs are
+counted from 1 in locations, matching the order of ``[[run.<profile>.tabs]]``.
+
+Nothing here runs commands: ``[run]`` commands are validated and stored only.
+"""
+
+from __future__ import annotations
+
+import difflib
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from sk8r.paths import PathError, resolve_inside, validate_relative
+
+CONFIG_FILE = "sk8r.toml"
+SCHEMA_VERSION = 1
+
+_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+_NAME_RULE = "use letters, digits, '-' and '_', starting with a letter or digit"
+
+Command = tuple[str, ...]
+Commands = tuple[Command, ...]
+
+_DEFAULT_PLAN = PurePosixPath("TODO.md")
+_DEFAULT_PACK = PurePosixPath("docs/context-pack.md")
+_DEFAULT_PACK_RULES = PurePosixPath("docs/context-pack-rules.md")
+
+
+@dataclass(frozen=True)
+class Issue:
+    """One problem in a settings file: the dotted location of the key and what is wrong with it."""
+
+    location: str
+    message: str
+
+    def __str__(self) -> str:
+        return f"{self.location}: {self.message}" if self.location else self.message
+
+
+class ConfigError(Exception):
+    """``sk8r.toml`` is missing, unreadable or invalid."""
+
+    def __init__(self, source: Path | str, issues: list[Issue]) -> None:
+        """Record every problem found in ``source``; the message lists them all."""
+        self.source = source
+        self.issues = list(issues)
+        super().__init__(self.describe())
+
+    def describe(self) -> str:
+        """Return the message for the user: one line for one problem, a list for several."""
+        if len(self.issues) == 1:
+            return f"{self.source}: {self.issues[0]}"
+        lines = [f"{self.source} has {len(self.issues)} problems:"]
+        lines += [f"  {issue}" for issue in self.issues]
+        return "\n".join(lines)
+
+
+@dataclass(frozen=True)
+class ProjectSettings:
+    """The ``[project]`` table: the name, the records branch and the repository-relative record paths."""
+
+    name: str
+    records_branch: str = "main"
+    plan: PurePosixPath = _DEFAULT_PLAN
+    pack: PurePosixPath = _DEFAULT_PACK
+    pack_rules: PurePosixPath = _DEFAULT_PACK_RULES
+
+
+@dataclass(frozen=True)
+class PackSettings:
+    """The ``[pack]`` table: the size limit, the two marker lines and how much the block lists."""
+
+    max_bytes: int = 10000
+    start_marker: str = "<!-- context-pack:auto:start -->"
+    end_marker: str = "<!-- context-pack:auto:end -->"
+    # Off by default: a commit list changes with every commit, so enabling it puts a pack change in every commit.
+    recent_commits: int = 0
+    next_tasks: int = 5
+    next_tasks_each: int = 3
+    phase_prefixes: tuple[str, ...] = ("Before Phase", "Phase ")
+
+
+@dataclass(frozen=True)
+class Teammate:
+    """A ``[teammates.<key>]`` entry; plan assignees match ``model`` when set, otherwise the key."""
+
+    display_name: str
+    maker: str
+    model: str | None = None
+
+
+@dataclass(frozen=True)
+class Tab:
+    """One tab of a run profile: its title, repository-relative folder and commands in order."""
+
+    title: str
+    dir: PurePosixPath
+    commands: Commands
+    preview_url: str | None = None
+    check_url: str | None = None
+    check_timeout: float = 60
+
+
+@dataclass(frozen=True)
+class Setup:
+    """One explicitly confirmed dependency setup, with optional readiness evidence."""
+
+    description: str
+    dir: PurePosixPath
+    commands: Commands
+    ready: tuple[PurePosixPath, ...] = ()
+    inputs: tuple[PurePosixPath, ...] = ()
+
+
+@dataclass(frozen=True)
+class Variant:
+    """A named variation of a profile that replaces the commands of some tabs, keyed by tab title."""
+
+    name: str
+    description: str
+    replace: dict[str, Commands]
+
+
+@dataclass(frozen=True)
+class RunProfile:
+    """A ``[run.<name>]`` profile: tabs to start, paths it requires (with a hint when missing) and variants."""
+
+    name: str
+    description: str
+    requires: tuple[PurePosixPath, ...]
+    hint: str
+    tabs: tuple[Tab, ...]
+    variants: dict[str, Variant]
+    setup: tuple[Setup, ...] = ()
+    setup_on_worktree: bool = False
+    env: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class Config:
+    """A validated ``sk8r.toml``; ``source`` is the file it was read from (or a label for a committed one)."""
+
+    source: Path
+    schema_version: int
+    project: ProjectSettings
+    run: dict[str, RunProfile]
+    pack: PackSettings = PackSettings()
+    teammates: dict[str, Teammate] = field(default_factory=dict)
+    t3_register: str = "both"
+
+
+def load_config(root: Path) -> Config:
+    """Read and validate ``sk8r.toml`` at the repository root ``root``."""
+    source = root / CONFIG_FILE
+    try:
+        resolve_inside(root, PurePosixPath(CONFIG_FILE))
+    except PathError as exc:
+        raise ConfigError(source, [Issue("", str(exc))]) from exc
+    if not source.is_file():
+        raise ConfigError(source, [Issue("", f"no {CONFIG_FILE} found at the repository root")])
+    try:
+        text = source.read_bytes().decode("utf-8")
+    except OSError as exc:
+        raise ConfigError(source, [Issue("", f"cannot be read: {exc}")]) from exc
+    except UnicodeDecodeError as exc:
+        raise ConfigError(source, [Issue("", f"is not valid UTF-8: {exc}")]) from exc
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(source, [Issue("", f"is not valid TOML: {exc}")]) from exc
+    return parse_config(data, source=source, root=root)
+
+
+def parse_config(data: dict[str, Any], *, source: Path, root: Path | None = None) -> Config:
+    """Validate already-parsed TOML data.
+
+    When ``root`` is given, configured paths are also resolved on disk and
+    rejected if a link leads outside the repository.
+    """
+    import copy
+
+    from sk8r.defaults import load
+
+    user = load()
+    data = copy.deepcopy(data)
+    if isinstance(data.get("t3", {}), dict):
+        data.setdefault("t3", {}).setdefault("register", user.get("t3.register", "both"))
+    for profile in (data.get("run", {}) if isinstance(data.get("run", {}), dict) else {}).values():
+        if not isinstance(profile, dict):
+            continue
+        for tab in profile.get("tabs", []):
+            if isinstance(tab, dict):
+                tab.setdefault("check_timeout", user.get("run.check_timeout", 60))
+        if isinstance(profile.get("env"), dict):
+            extra = {k.removeprefix("env.defaults."): v for k, v in user.items() if k.startswith("env.defaults.")}
+            if isinstance(profile["env"].get("defaults", {}), dict):
+                profile["env"]["defaults"] = {**extra, **profile["env"].get("defaults", {})}
+            if extra and isinstance(profile["env"].get("required", []), list):
+                profile["env"]["required"] = list(dict.fromkeys([*profile["env"].get("required", []), *extra]))
+    validator = _Validator(root)
+    config = validator.config(data, source)
+    if validator.issues or config is None:
+        raise ConfigError(source, validator.issues)
+    return config
+
+
+def _join(location: str, key: str) -> str:
+    return f"{location}.{key}" if location else key
+
+
+def _type_name(value: Any) -> str:
+    if isinstance(value, bool):
+        return "a boolean"
+    if isinstance(value, int):
+        return "an integer"
+    if isinstance(value, float):
+        return "a number"
+    if isinstance(value, str):
+        return "a string"
+    if isinstance(value, list):
+        return "an array"
+    if isinstance(value, dict):
+        return "a table"
+    return type(value).__name__
+
+
+class _Validator:
+    def __init__(self, root: Path | None) -> None:
+        self.root = root
+        self.issues: list[Issue] = []
+
+    def problem(self, location: str, message: str) -> None:
+        self.issues.append(Issue(location, message))
+
+    # Generic checks -----------------------------------------------------
+
+    def table(self, value: Any, location: str) -> dict[str, Any] | None:
+        if not isinstance(value, dict):
+            self.problem(location, f"must be a table, not {_type_name(value)}")
+            return None
+        return value
+
+    def keys(
+        self, table: dict[str, Any], location: str, allowed: tuple[str, ...], required: tuple[str, ...] = ()
+    ) -> None:
+        for key in table:
+            if key not in allowed:
+                close = difflib.get_close_matches(key, allowed, n=1)
+                hint = f"; did you mean '{close[0]}'?" if close else f"; expected one of: {', '.join(allowed)}"
+                self.problem(_join(location, key), f"unknown key{hint}")
+        for key in required:
+            if key not in table:
+                self.problem(_join(location, key), "is required")
+
+    def string(self, value: Any, location: str, *, allow_empty: bool = True) -> str | None:
+        if not isinstance(value, str):
+            self.problem(location, f"must be a string, not {_type_name(value)}")
+            return None
+        if not allow_empty and not value.strip():
+            self.problem(location, "must not be empty")
+            return None
+        return value
+
+    def name(self, value: Any, location: str) -> str | None:
+        text = self.string(value, location, allow_empty=False)
+        if text is not None and not _NAME.match(text):
+            self.problem(location, f"'{text}' is not a valid name; {_NAME_RULE}")
+            return None
+        return text
+
+    def path(self, value: Any, location: str) -> PurePosixPath | None:
+        text = self.string(value, location)
+        if text is None:
+            return None
+        try:
+            relative = validate_relative(text)
+            if self.root is not None:
+                resolve_inside(self.root, relative)
+        except PathError as exc:
+            self.problem(location, f"'{text}' {exc}")
+            return None
+        return relative
+
+    def commands(self, value: Any, location: str) -> Commands | None:
+        example = 'e.g. [["pnpm", "web"]]'
+        if not isinstance(value, list) or not value:
+            self.problem(location, f"must be a non-empty array of commands, {example}")
+            return None
+        if all(isinstance(item, str) for item in value):
+            self.problem(location, f"must be an array of commands, each an array of arguments, {example}")
+            return None
+        result: list[Command] = []
+        for index, command in enumerate(value, start=1):
+            where = f"{location}[{index}]"
+            if not isinstance(command, list) or not command:
+                self.problem(where, f"must be a non-empty array of arguments, {example}")
+                continue
+            if not all(isinstance(argument, str) for argument in command):
+                self.problem(where, "every argument must be a string")
+                continue
+            if not command[0].strip():
+                self.problem(where, "the program name must not be empty")
+                continue
+            result.append(tuple(command))
+        return tuple(result) if len(result) == len(value) else None
+
+    # The schema ---------------------------------------------------------
+
+    def config(self, data: dict[str, Any], source: Path) -> Config | None:
+        version = data.get("schema_version")
+        if isinstance(version, int) and not isinstance(version, bool) and version != SCHEMA_VERSION:
+            self.problem("schema_version", f"unsupported version {version}; this sk8r reads version {SCHEMA_VERSION}")
+            return None  # other checks would describe a schema we do not know
+        self.keys(
+            data, "", ("schema_version", "project", "run", "pack", "teammates", "t3"), ("schema_version", "project")
+        )
+        if "schema_version" in data and (isinstance(version, bool) or not isinstance(version, int)):
+            self.problem("schema_version", f"must be an integer, not {_type_name(version)}")
+        project = self.project(data["project"]) if "project" in data else None
+        run: dict[str, RunProfile] = {}
+        if "run" in data:
+            run_table = self.table(data["run"], "run")
+            if run_table is not None:
+                for name, value in run_table.items():
+                    profile = self.profile(name, value)
+                    if profile is not None:
+                        run[name] = profile
+        pack = self.pack_settings(data.get("pack", {}))
+        teammates = self.teammates(data.get("teammates", {}))
+        t3 = self.table(data.get("t3", {}), "t3")
+        mode = "both"
+        if t3 is not None:
+            self.keys(t3, "t3", ("register",), ())
+            mode = t3.get("register", "both")
+            if mode not in ("file", "settings", "tool", "both", "off"):
+                self.problem("t3.register", "must be file, settings, tool, both or off")
+        if self.issues or project is None:
+            return None
+        return Config(
+            source=source,
+            schema_version=SCHEMA_VERSION,
+            project=project,
+            run=run,
+            pack=pack,
+            teammates=teammates,
+            t3_register=mode,
+        )
+
+    def project(self, value: Any) -> ProjectSettings | None:
+        table = self.table(value, "project")
+        if table is None:
+            return None
+        self.keys(table, "project", ("name", "records_branch", "plan", "pack", "pack_rules"), ("name",))
+        name = self.string(table["name"], "project.name", allow_empty=False) if "name" in table else None
+        branch: str | None = "main"
+        if "records_branch" in table:
+            branch = self.string(table["records_branch"], "project.records_branch", allow_empty=False)
+        if name is None or branch is None:
+            return None
+        plan = self.path(table.get("plan", str(_DEFAULT_PLAN)), "project.plan")
+        pack = self.path(table.get("pack", str(_DEFAULT_PACK)), "project.pack")
+        pack_rules = self.path(table.get("pack_rules", str(_DEFAULT_PACK_RULES)), "project.pack_rules")
+        if plan is None or pack is None or pack_rules is None:
+            return None  # each problem is already recorded
+        return ProjectSettings(name=name, records_branch=branch, plan=plan, pack=pack, pack_rules=pack_rules)
+
+    def pack_settings(self, value: Any) -> PackSettings:
+        table = self.table(value, "pack")
+        defaults = PackSettings()
+        if table is None:
+            return defaults
+        self.keys(table, "pack", tuple(PackSettings.__dataclass_fields__))
+        values = {}
+        for key in ("max_bytes", "recent_commits", "next_tasks", "next_tasks_each"):
+            item = table.get(key, getattr(defaults, key))
+            minimum = 1 if key == "max_bytes" else 0
+            if type(item) is not int or item < minimum:
+                self.problem(f"pack.{key}", f"must be an integer >= {minimum}")
+            else:
+                values[key] = item
+        for key in ("start_marker", "end_marker"):
+            item = self.string(table.get(key, getattr(defaults, key)), f"pack.{key}", allow_empty=False)
+            if item is not None:
+                values[key] = item
+        if values.get("start_marker") == values.get("end_marker") and "start_marker" in values:
+            self.problem("pack.end_marker", "must differ from start_marker")
+        prefixes = table.get("phase_prefixes", list(defaults.phase_prefixes))
+        if not isinstance(prefixes, list) or not prefixes:
+            self.problem("pack.phase_prefixes", "must be a non-empty array of strings")
+        else:
+            for index, item in enumerate(prefixes, 1):
+                self.string(item, f"pack.phase_prefixes[{index}]", allow_empty=False)
+            values["phase_prefixes"] = tuple(prefixes)
+        return PackSettings(**values)
+
+    def teammates(self, value: Any) -> dict[str, Teammate]:
+        table = self.table(value, "teammates")
+        result = {}
+        for key, raw in (table or {}).items():
+            location = f"teammates.{key}"
+            self.name(key, location)
+            item = self.table(raw, location)
+            if item is None:
+                continue
+            self.keys(item, location, ("display_name", "model", "maker"), ("display_name", "maker"))
+            values = {}
+            for name in ("display_name", "maker", "model"):
+                if name in item:
+                    values[name] = self.string(item[name], f"{location}.{name}", allow_empty=False)
+            if "display_name" in values and "maker" in values:
+                result[key] = Teammate(**values)
+        return result
+
+    def profile(self, name: str, value: Any) -> RunProfile | None:
+        location = _join("run", name)
+        valid_name = _NAME.match(name) is not None
+        if not valid_name:
+            self.problem(location, f"'{name}' is not a valid profile name; {_NAME_RULE}")
+        table = self.table(value, location)
+        if table is None:
+            return None
+        self.keys(
+            table,
+            location,
+            ("description", "requires", "hint", "tabs", "variants", "setup", "setup_on_worktree", "env"),
+            ("tabs",),
+        )
+        env = table.get("env")
+        if env is not None:
+            from sk8r.appenv import validate
+
+            for issue in validate(env):
+                self.problem(location + ".env", issue)
+        worktree = table.get("setup_on_worktree", False)
+        if not isinstance(worktree, bool):
+            self.problem(location + ".setup_on_worktree", "must be a boolean")
+        ok = valid_name
+
+        description = self.string(table.get("description", ""), _join(location, "description"))
+        hint = self.string(table.get("hint", ""), _join(location, "hint"))
+        ok = ok and description is not None and hint is not None
+
+        requires: list[PurePosixPath] = []
+        if "requires" in table:
+            raw = table["requires"]
+            if not isinstance(raw, list):
+                self.problem(_join(location, "requires"), f"must be an array of paths, not {_type_name(raw)}")
+                ok = False
+            else:
+                for index, item in enumerate(raw, start=1):
+                    path = self.path(item, f"{location}.requires[{index}]")
+                    if path is None:
+                        ok = False
+                    else:
+                        requires.append(path)
+
+        tabs = self.tabs(table["tabs"], _join(location, "tabs")) if "tabs" in table else None
+        ok = ok and tabs is not None
+
+        variants: dict[str, Variant] = {}
+        if "variants" in table:
+            titles = [tab.title for tab in tabs] if tabs is not None else None
+            parsed = self.variants(table["variants"], _join(location, "variants"), titles)
+            if parsed is None:
+                ok = False
+            else:
+                variants = parsed
+
+        if not ok or tabs is None or description is None or hint is None:
+            return None
+        return RunProfile(
+            name=name,
+            description=description,
+            requires=tuple(requires),
+            hint=hint,
+            tabs=tabs,
+            variants=variants,
+            setup_on_worktree=worktree,
+            env=env,
+            setup=self.setup_entries(table.get("setup", []), _join(location, "setup")),
+        )
+
+    def setup_entries(self, value: Any, location: str) -> tuple[Setup, ...]:
+        if not isinstance(value, list):
+            self.problem(location, "must be an array of setup tables")
+            return ()
+        result = []
+        for index, item in enumerate(value, 1):
+            where = f"{location}[{index}]"
+            table = self.table(item, where)
+            if table is None:
+                continue
+            self.keys(table, where, ("description", "dir", "commands", "ready", "inputs"), ("description", "commands"))
+            description = self.string(table.get("description"), where + ".description", allow_empty=False)
+            directory = self.path(table.get("dir", "."), where + ".dir")
+            commands = self.commands(table.get("commands"), where + ".commands")
+            ready = []
+            raw = table.get("ready", [])
+            if not isinstance(raw, list):
+                self.problem(where + ".ready", "must be an array of paths")
+            else:
+                for number, path in enumerate(raw, 1):
+                    parsed = self.path(path, f"{where}.ready[{number}]")
+                    if parsed is not None:
+                        ready.append(parsed)
+            if description is not None and directory is not None and commands is not None:
+                inputs = []
+                raw_inputs = table.get("inputs", [])
+                if not isinstance(raw_inputs, list):
+                    self.problem(where + ".inputs", "must be an array of paths")
+                else:
+                    for number, path in enumerate(raw_inputs, 1):
+                        parsed = self.path(path, f"{where}.inputs[{number}]")
+                        if parsed is not None:
+                            inputs.append(parsed)
+                result.append(Setup(description, directory, commands, tuple(ready), tuple(inputs)))
+        return tuple(result)
+
+    def tabs(self, value: Any, location: str) -> tuple[Tab, ...] | None:
+        if not isinstance(value, list) or not value:
+            self.problem(location, f"must contain at least one [[{location}]] table")
+            return None
+        result: list[Tab] = []
+        seen: set[str] = set()
+        for index, item in enumerate(value, start=1):
+            where = f"{location}[{index}]"
+            table = self.table(item, where)
+            if table is None:
+                continue
+            self.keys(
+                table,
+                where,
+                ("title", "dir", "commands", "preview_url", "check_url", "check_timeout"),
+                ("title", "commands"),
+            )
+            title = self.string(table["title"], _join(where, "title"), allow_empty=False) if "title" in table else None
+            if title is not None and title in seen:
+                self.problem(_join(where, "title"), f"duplicate tab title '{title}'")
+                title = None
+            if title is not None:
+                seen.add(title)
+            preview = table.get("preview_url")
+            if preview is not None and (not isinstance(preview, str) or not re.match(r"^https?://[^/\s]+", preview)):
+                self.problem(where + ".preview_url", "must be an http:// or https:// URL")
+            check = table.get("check_url")
+            if check is not None:
+                from urllib.parse import urlsplit
+
+                try:
+                    url = urlsplit(check)
+                    if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password:
+                        raise ValueError
+                    _ = url.port
+                except (TypeError, ValueError, AttributeError):
+                    self.problem(where + ".check_url", "must be an http:// or https:// URL without credentials")
+            timeout = table.get("check_timeout", 60)
+            import math
+
+            if (
+                isinstance(timeout, bool)
+                or not isinstance(timeout, (int, float))
+                or not math.isfinite(timeout)
+                or timeout <= 0
+            ):
+                self.problem(where + ".check_timeout", "must be a finite positive number of seconds")
+            directory = self.path(table.get("dir", "."), _join(where, "dir"))
+            commands = self.commands(table["commands"], _join(where, "commands")) if "commands" in table else None
+            if title is not None and directory is not None and commands is not None:
+                result.append(
+                    Tab(
+                        title=title,
+                        dir=directory,
+                        commands=commands,
+                        preview_url=preview,
+                        check_url=check,
+                        check_timeout=timeout,
+                    )
+                )
+        return tuple(result) if len(result) == len(value) else None
+
+    def variants(self, value: Any, location: str, titles: list[str] | None) -> dict[str, Variant] | None:
+        table = self.table(value, location)
+        if table is None:
+            return None
+        result: dict[str, Variant] = {}
+        ok = True
+        for name, item in table.items():
+            where = _join(location, name)
+            if not _NAME.match(name):
+                self.problem(where, f"'{name}' is not a valid variant name; {_NAME_RULE}")
+                ok = False
+            variant_table = self.table(item, where)
+            if variant_table is None:
+                ok = False
+                continue
+            self.keys(variant_table, where, ("description", "replace"), ("replace",))
+            description = self.string(variant_table.get("description", ""), _join(where, "description"))
+            replace = (
+                self.replace(variant_table["replace"], _join(where, "replace"), titles)
+                if "replace" in variant_table
+                else None
+            )
+            if description is None or replace is None or not _NAME.match(name):
+                ok = False
+                continue
+            result[name] = Variant(name=name, description=description, replace=replace)
+        return result if ok else None
+
+    def replace(self, value: Any, location: str, titles: list[str] | None) -> dict[str, Commands] | None:
+        table = self.table(value, location)
+        if table is None:
+            return None
+        if not table:
+            self.problem(location, "must replace the commands of at least one tab")
+            return None
+        result: dict[str, Commands] = {}
+        ok = True
+        for title, commands_value in table.items():
+            where = _join(location, title)
+            if titles is not None and title not in titles:
+                self.problem(where, f"no tab titled '{title}' in this profile (tabs: {', '.join(titles)})")
+                ok = False
+                continue
+            commands = self.commands(commands_value, where)
+            if commands is None:
+                ok = False
+                continue
+            result[title] = commands
+        return result if ok else None

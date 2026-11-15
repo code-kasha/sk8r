@@ -1,0 +1,67 @@
+"""Minimal Git access: argument lists only, explicit UTF-8, failures are errors."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+from sk8r.programs import tool
+
+
+class GitError(RuntimeError):
+    """Git is unavailable, or a Git command failed."""
+
+
+def run_git(args: list[str], cwd: Path) -> str:
+    """Run ``git <args>`` in ``cwd`` and return its standard output.
+
+    A missing Git executable or a non-zero exit is raised as :class:`GitError`;
+    a failed command is never treated as empty output.
+    """
+    try:
+        completed = subprocess.run(
+            [tool("git"), *args],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise GitError("Git is not installed or not on PATH") from exc
+    except NotADirectoryError as exc:
+        raise GitError(f"not a folder: {cwd}") from exc
+    if completed.returncode != 0:
+        detail = completed.stderr.strip() or f"exit code {completed.returncode}"
+        raise GitError(f"git {' '.join(args)} failed: {detail}")
+    return completed.stdout
+
+
+def find_root(start: Path) -> Path:
+    """Return the root of the Git working tree that contains ``start``."""
+    if not start.exists():
+        raise GitError(f"folder does not exist: {start}")
+    if not start.is_dir():
+        raise GitError(f"not a folder: {start}")
+    try:
+        output = run_git(["rev-parse", "--show-toplevel"], start)
+    except GitError as exc:
+        if "not a git repository" in str(exc).lower():
+            raise GitError(f"not inside a Git repository: {start}") from exc
+        raise
+    top = output.strip()
+    if not top:
+        raise GitError(f"Git reported no working tree for {start} (is it a bare repository?)")
+    return Path(top).resolve()
+
+
+def run_git_bytes(args: list[str], cwd: Path) -> bytes:
+    """Read Git output without lossy text decoding."""
+    try:
+        result = subprocess.run([tool("git"), *args], cwd=cwd, capture_output=True, check=False)
+    except OSError as exc:
+        raise GitError(f"cannot run Git: {exc}") from exc
+    if result.returncode:
+        raise GitError(f"git {' '.join(args)} failed: {result.stderr.decode('utf-8', errors='replace').strip()}")
+    return result.stdout

@@ -1,0 +1,39 @@
+name: Bug report
+description: Something sk8r did, or failed to do, that it should not have.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting. Please remove any secrets (such as .env values) from what you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The command you ran, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The command's output; `--json` output is ideal.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: sk8r version
+      placeholder: sk8r --version
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform and Python
+      placeholder: Windows 11, Python 3.13 / Ubuntu 24.04, Python 3.12 / macOS 15, Python 3.11
+    validations:
+      required: true
+  - type: input
+    id: project
+    attributes:
+      label: Kind of project
+      placeholder: Django + Vite, uv, pnpm

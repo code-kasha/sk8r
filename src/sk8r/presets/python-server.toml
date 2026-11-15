@@ -1,0 +1,65 @@
+# The static file server built into Python.
+preset_version = 1
+
+[preset]
+name = "python-server"
+description = "Static files served by the http.server module built into Python."
+tags = ["python", "static"]
+maintainers = ["sk8r"]
+detect = ["{dir}/index.html"]
+
+[preset.written_for]
+python = "3.13"
+
+[params.dir]
+kind = "path"
+default = "."
+description = "Folder to serve"
+
+[params.port]
+kind = "port"
+default = "8000"
+description = "Port the server listens on"
+
+[params.python]
+infer = [{ choice = "poetry", exists = ["{dir}/poetry.lock"] }, { choice = "uv", exists = ["{dir}/uv.lock"] }, { choice = "venv", exists = ["{dir}/requirements.txt"] }, { choice = "uv", exists = ["{dir}/pyproject.toml"] }]
+kind = "prefix"
+default = "plain"
+description = "How Python is started; plain needs a python command on PATH"
+choices = { venv = ["{venv_python}"], plain = ["python"], uv = ["uv", "run", "python"], poetry = ["poetry", "run", "python"] }
+
+[run.serve]
+description = "Serve a folder over HTTP"
+
+[[run.serve.tabs]]
+title = "server"
+dir = "{dir}"
+commands = [["{python}", "-m", "http.server", "{port}"]]
+
+[[run.serve.setup]]
+when = { python = "uv" }
+description = "Python dependencies"
+dir = "{dir}"
+commands = [["uv", "sync"]]
+ready = ["{dir}/.venv"]
+inputs = ["{dir}/uv.lock", "{dir}/pyproject.toml"]
+
+[[run.serve.setup]]
+when = { python = "poetry" }
+description = "Python dependencies"
+dir = "{dir}"
+commands = [["poetry", "install"]]
+inputs = ["{dir}/poetry.lock", "{dir}/pyproject.toml"]
+
+[params.requirements]
+kind = "path"
+default = "requirements.txt"
+description = "Requirements file relative to the Python folder (venv choice)"
+
+[[run.serve.setup]]
+when = { python = "venv" }
+description = "Python virtual environment and requirements"
+dir = "{dir}"
+commands = [["python", "-m", "venv", ".venv"], ["{{venv_python}}", "-m", "pip", "install", "-r", "{requirements}"]]
+ready = ["{dir}/.venv"]
+inputs = ["{dir}/{requirements}"]

@@ -1,0 +1,67 @@
+[project]
+name = "sk8r"
+version = "0.1.0"
+description = "Set a project up so it runs: identify it, install it, fill local settings, add editor run buttons and verify it starts, after one approval."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Akash Damle" }]
+requires-python = ">=3.11"
+dependencies = []
+keywords = ["developer-tools", "project-setup", "ai-agents", "dev-environment", "django", "t3code", "cli"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Software Development",
+    "Topic :: Software Development :: Build Tools",
+    "Topic :: Utilities",
+]
+
+[project.urls]
+Homepage = "https://github.com/code-kasha/sk8r"
+Repository = "https://github.com/code-kasha/sk8r"
+Issues = "https://github.com/code-kasha/sk8r/issues"
+Changelog = "https://github.com/code-kasha/sk8r/blob/main/CHANGELOG.md"
+
+[project.scripts]
+sk8r = "sk8r.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "basedpyright>=1.40.2",
+    "ruff>=0.17.5",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+extend-select = ["D", "I", "C4", "RUF", "ISC", "PLW1510"]
+ignore = ["D100", "D104", "D105"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+
+[tool.pyright]
+typeCheckingMode = "basic"
+pythonVersion = "3.11"
+include = ["src", "tests"]
