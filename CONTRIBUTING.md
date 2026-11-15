@@ -38,7 +38,10 @@ uv run python -m unittest discover -s tests
 ```
 
 CI runs the same commands on Linux, macOS and Windows with Python 3.11 (the oldest supported)
-and 3.15 (the newest). Fix findings
+and 3.15 (the newest).
+
+**Trying sk8r on a Mac is a contribution in itself.** sk8r has not been run on a real Mac yet; if you
+have one, set up a project with it and file a [platform report](https://github.com/code-kasha/sk8r/issues/new?template=platform_report.yml). Fix findings
 rather than silencing them; a `noqa` or `type: ignore` needs a reason beside it.
 
 ## Engineering rules

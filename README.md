@@ -381,14 +381,19 @@ Commands that write offer `--dry-run`; those that report offer `--json`. Every c
 |---|---|
 | Windows | Tested in CI and by hand; Windows Terminal launcher |
 | Linux | Tested in CI and by hand, including a real tmux launch |
-| macOS | Tested in CI; not yet tried by hand |
+| macOS | Tested in CI; **not yet tried on a real Mac** — your report is welcome |
+
+**Have a Mac? Please try sk8r and tell us how it went.** The test suite passes on macOS in CI,
+but nobody has run it on a real Mac yet, so the Terminal.app and tmux launchers, `sk8r run` and the
+start check are unconfirmed there. A [platform report](https://github.com/code-kasha/sk8r/issues/new?template=platform_report.yml) takes a few minutes, and
+problems you hit become fixes.
 
 Windows limit: npm-style `.cmd` shims such as `pnpm.cmd` go through batch-file parsing, so quotes
 and `%` inside their arguments can't be passed reliably; ordinary arguments are fine.
 
 ## Status
 
-sk8r is young (0.1). The test suite (427 tests) runs in CI on Linux, macOS and Windows with
+sk8r is young (0.1). The test suite (444 tests) runs in CI on Linux, macOS and Windows with
 Python 3.11 and 3.15. Field results from real projects are in [results](results/README.md).
 Changes are listed in the [changelog](CHANGELOG.md).
 

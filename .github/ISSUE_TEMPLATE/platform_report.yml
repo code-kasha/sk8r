@@ -1,0 +1,47 @@
+name: Platform report
+description: You tried sk8r on your machine (macOS especially); tell us how it went, good or bad.
+labels: ["platform report"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Thank you for trying sk8r. Reports from macOS are especially welcome: sk8r's tests run on
+        macOS in CI, but nobody has tried it on a real Mac yet. Please remove any secrets (such as
+        .env values) from what you paste.
+  - type: input
+    id: platform
+    attributes:
+      label: Platform, Python and terminal
+      placeholder: macOS 15 on Apple silicon, Python 3.13, Terminal.app (or tmux, iTerm2)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: sk8r version
+      placeholder: sk8r --version
+    validations:
+      required: true
+  - type: input
+    id: project
+    attributes:
+      label: Kind of project
+      placeholder: Django + Vite, uv, pnpm
+  - type: checkboxes
+    id: tried
+    attributes:
+      label: What you tried
+      options:
+        - label: "`sk8r run` (set a project up)"
+        - label: "`sk8r start` (terminal tabs or windows opened)"
+        - label: "`sk8r verify` (start check answered)"
+        - label: "`sk8r setup`"
+        - label: "`sk8r pack init` / `sk8r status`"
+        - label: "`sk8r undo`"
+  - type: textarea
+    id: how
+    attributes:
+      label: How it went
+      description: What worked, what didn't, and anything that confused you. Output (`--json` is ideal) helps.
+    validations:
+      required: true
