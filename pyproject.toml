@@ -1,6 +1,6 @@
 [project]
 name = "sk8r"
-version = "0.1.0"
+version = "1.0.0rc1"
 description = "Set a project up so it runs: identify it, install it, fill local settings, add editor run buttons and verify it starts, after one approval."
 readme = "README.md"
 license = "MIT"
