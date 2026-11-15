@@ -185,3 +185,37 @@ def _guard_defaults_path(path=None):
 
 
 _defaults.defaults_path = _guard_defaults_path
+
+
+# Repository trust: tests that are not about trust see every project as approved, so they keep
+# testing what they test. Trust tests set AUTO_TRUST = False (see TrustTestCase) and use their own
+# trust store. The store always lives beside the isolated defaults file above.
+from dataclasses import replace as _replace
+
+from sk8r import trust as _trust
+
+AUTO_TRUST = True
+_original_trust_status = _trust.status
+
+
+def _trust_status(config):
+    current = _original_trust_status(config)
+    if AUTO_TRUST and not current.trusted:
+        return _replace(current, state="trusted", added=(), removed=())
+    return current
+
+
+_trust.status = _trust_status
+
+
+class TrustTestCase(TempDirTestCase):
+    """Real trust checks with a trust store of the test's own."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        global AUTO_TRUST
+        AUTO_TRUST = False
+        self.addCleanup(globals().__setitem__, "AUTO_TRUST", True)
+        old = os.environ.get("SK8R_DEFAULTS")
+        os.environ["SK8R_DEFAULTS"] = str(self.tmp / "user" / "defaults.toml")
+        self.addCleanup(os.environ.__setitem__, "SK8R_DEFAULTS", old or "")

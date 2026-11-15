@@ -183,3 +183,17 @@ and launched per tab (an HTTP response observed). JSON adds `plan`, `states` and
 JSON contains `log_path` instead. Logs persist under Git's `sk8r/verify/` directory;
 verification writes no journal or other project files. App output may contain
 secrets printed by the app itself.
+
+Start checks only fetch loopback URLs: `localhost` (case-insensitive, optional trailing dot),
+`127.0.0.0/8`, or `[::1]`, with optional ports. Other `check_url` hosts are configuration
+errors. `preview_url` may name any host and is passed to the editor; it is used as a
+check fallback only when loopback. External-only previews get no check button or start-check step.
+
+When a project's commands are new or changed on this machine, the plan also lists them, each with
+the program it runs, under "Approve the commands this project runs"; approving the plan approves
+them (see `sk8r trust` in the reference). Configuration `sk8r run` writes itself is approved
+automatically.
+
+Automatic worktree setup waits for command approval (`sk8r trust`). The single
+`sk8r run` plan approval covers this surface too; generated buttons reflect the
+approval that run records, including when sk8r writes the configuration itself.

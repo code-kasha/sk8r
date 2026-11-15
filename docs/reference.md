@@ -94,7 +94,18 @@ exist, nothing more), and *launched* (the application actually started).
 
 Every write is shown first and needs a yes or `--yes`; without a terminal it exits 1
 ("confirmation required"). Settings: optional per-tab `preview_url`, per-profile
-`setup_on_worktree`, and `[t3] register`. Doctor adds `t3-file-stale` and `t3-file-invalid`.
+`setup_on_worktree` (requires command approval), and `[t3] register`. Doctor adds
+`t3-file-stale`, `t3-file-invalid` and `t3-worktree-untrusted`.
+
+Automatic worktree setup (`setup_on_worktree`) is enabled only after command approval.
+Doctor reports `t3-worktree-untrusted` for automatic setup in an unapproved repository;
+review with `sk8r trust` or rewrite with `sk8r run --t3 file`. Freshness compares
+against the current approval, so revoking approval requires refreshing enabled buttons.
+
+sk8r disables Git core.fsmonitor for every Git invocation. Clone untrusted projects
+rather than opening copied folders: other configuration in a copied `.git` remains
+Git's responsibility.
+
 Details: [docs/run.md](docs/run.md).
 
 Profiles can declare setup (`[[run.<profile>.setup]]`: `description`, `dir`, `commands`,
@@ -241,6 +252,39 @@ by hand; it reminds the model when the pack is stale after a commit and never re
 itself. Other agents can follow the portable post-commit routine. Details: [docs/hooks.md](docs/hooks.md).
 
 
+## Repository trust: `sk8r trust`
+
+A repository's `sk8r.toml` decides what sk8r runs. Before `sk8r start` (including the T3 run
+buttons), `sk8r setup` and `sk8r verify` run a project's commands, you approve them once on
+this machine; any later change to them asks again and shows what changed.
+
+```text
+sk8r trust                 show the commands, each with the program it runs, and their state
+sk8r trust --yes           approve them on this machine
+sk8r trust --revoke        remove the approval
+sk8r trust --json          the same facts as one versioned object (trust_version 1)
+```
+
+What counts: every tab and setup command with its folder, variants, `requires`, automatic
+worktree setup, start-check URLs, and app-setting files and default names (values are shown
+only as a short tag, never printed). Their SHA-256 is the fingerprint you approve.
+
+- Approvals are stored per user in `trust.json` beside `defaults.toml`, keyed by the
+  repository's folder, never inside a repository: a copied repository cannot arrive approved.
+- Without approval, `start`, `setup` and `verify` show the commands and ask; without a terminal
+  they refuse and point to `sk8r trust`. `setup --yes` (what the T3 setup button runs) confirms
+  the setup only; it never approves commands you have not seen.
+- `sk8r run`'s plan includes the commands whenever they are new or changed, so its one approval
+  (or `--yes` after you approved the plan in chat) covers them.
+- Configuration that sk8r writes itself (`sk8r run` from a preset, `sk8r init`) is approved
+  automatically, unless the file already held commands you had not approved.
+- `sk8r doctor` reports `trust-needed`, `trust-changed` or `trust-ready`; `start --dry-run`
+  shows the state without asking. Commands that only read (`status`, `pack`, `doctor`) need no
+  approval.
+
+Trust covers what sk8r runs, not what the project's own code does once it runs: approving
+`python manage.py runserver` trusts that project's code, as running it by hand would.
+
 ## Your defaults
 
 `sk8r defaults` (or `--json`) shows user preferences and their sources; `defaults path`
@@ -271,3 +315,8 @@ Both fields are required; unset the whole model with `defaults unset t3.project.
 Choice defaults are checked against the union of each parameter's choices in the shipped
 presets when set. Settings replace commented template lines in place, and unset restores
 the template in files created by `defaults init`.
+
+Start checks only fetch loopback URLs: `localhost` (case-insensitive, optional trailing dot),
+`127.0.0.0/8`, or `[::1]`, with optional ports. Other `check_url` hosts are configuration
+errors. `preview_url` may name any host and is passed to the editor; it is used as a
+check fallback only when loopback. External-only previews get no check button or start-check step.

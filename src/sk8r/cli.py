@@ -14,6 +14,7 @@ from pathlib import Path
 from sk8r import __version__
 from sk8r.config import Config, ConfigError, load_config
 from sk8r.git import GitError, find_root
+from sk8r.trust import TrustError
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -204,6 +205,16 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--t3-defaults-override", action="store_true")
     run.add_argument("--t3-project")
     run.add_argument("--t3-settings", type=Path)
+    trust_parser = commands.add_parser(
+        "trust",
+        help="show or approve the commands a project may run",
+        description="Show the commands sk8r.toml can make sk8r run, and approve or revoke them on this machine.",
+    )
+    trust_parser.add_argument("--project", type=Path, metavar="PATH")
+    trust_choice = trust_parser.add_mutually_exclusive_group()
+    trust_choice.add_argument("--yes", action="store_true", help="approve the current commands")
+    trust_choice.add_argument("--revoke", action="store_true", help="remove this project's approval")
+    trust_parser.add_argument("--json", action="store_true")
     undo_parser = commands.add_parser("undo", help="reverse journaled project changes")
     undo_parser.add_argument("--project", type=Path)
     undo_parser.add_argument("--t3-settings", type=Path)
@@ -373,6 +384,12 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
 
         try:
             config = load_config(find_root(args.project or Path.cwd()))
+            from sk8r import trust
+
+            # --yes confirms the setup (the T3 setup button passes it); it never approves commands
+            # the user has not seen, so new or changed commands still need `sk8r trust`.
+            if not args.dry_run and not trust.ensure(config, how="sk8r setup"):
+                return EXIT_ERROR
             return setup_profile(config, args.profile, dry_run=args.dry_run, yes=args.yes)
         except (GitError, ConfigError, PlanError, PathError, OSError, ValueError) as exc:
             print(f"sk8r: {exc}", file=sys.stderr)
@@ -381,14 +398,19 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         from sk8r.verify import display, verify_tab
 
         try:
-            result = verify_tab(
-                load_config(find_root(args.project or Path.cwd())), args.profile, args.variant, args.tab
-            )
+            from sk8r import trust
+
+            config = load_config(find_root(args.project or Path.cwd()))
+            if not trust.ensure(config, how="sk8r verify"):
+                return 1
+            result = verify_tab(config, args.profile, args.variant, args.tab)
             display(result, json_mode=args.json)
             return 0 if result["launched"] and result["port_free"] else 1
         except (ValueError, OSError, ConfigError, GitError) as exc:
             print(f"sk8r: {exc}", file=sys.stderr)
             return 1
+    if args.command == "trust":
+        return trust_command(args)
     if args.command == "run":
         if args.profile:
             print(
@@ -474,14 +496,22 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             for tab in plan.tabs:
                 resolve_inside(config.source.parent, tab.relative_dir)
             print(describe_plan(plan, config.source.parent))
-            if not args.dry_run:
+            from sk8r import trust
+
+            if args.dry_run:
+                state = trust.status(config).state
+                if state != "trusted":
+                    print(f"trust: {state}; sk8r start shows these commands and asks before running them.")
+            else:
+                if not trust.ensure(config, how="sk8r start"):
+                    return EXIT_ERROR
                 if selected_tab is not None and args.here:
                     return run_here(config, selected_tab)
                 from sk8r.defaults import load
 
                 print(launch(plan, config.project.name, args.launcher or load().get("run.launcher", "auto")))
             return EXIT_OK
-        except (GitError, ConfigError, PlanError, PathError, LauncherError, OSError) as exc:
+        except (GitError, ConfigError, PlanError, PathError, LauncherError, OSError, TrustError) as exc:
             print(f"sk8r: {exc}", file=sys.stderr)
             return EXIT_ERROR
     if args.command in ("presets", "init"):
@@ -548,6 +578,45 @@ def presets_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -
     return EXIT_OK
 
 
+def trust_command(args: argparse.Namespace) -> int:
+    """Show, approve or revoke this machine's approval of a project's commands."""
+    import json
+
+    from sk8r import trust
+
+    try:
+        root = find_root(args.project or Path.cwd())
+        if args.revoke:
+            removed = trust.revoke(root)
+            if args.json:
+                print(json.dumps({"trust_version": trust.TRUST_VERSION, "revoked": removed}))
+            else:
+                print("Approval removed." if removed else "Nothing to revoke: this project was not approved.")
+            return EXIT_OK
+        config = load_config(root)
+        current = trust.status(config)
+        if args.yes and not current.trusted:
+            trust.record(config, "sk8r trust --yes")
+            approved = trust.status(config)
+            if args.json:
+                print(json.dumps(approved.data()))
+            else:
+                print(trust.describe(current, config))
+                count = len(approved.lines)
+                print(f"Approved {count} line{'' if count == 1 else 's'} for {approved.name}.")
+            return EXIT_OK
+        if args.json:
+            print(json.dumps(current.data()))
+        else:
+            print(trust.describe(current, config))
+            if not current.trusted:
+                print("Approve with `sk8r trust --yes`; sk8r start, setup and verify also ask before running.")
+        return EXIT_OK
+    except (GitError, ConfigError, OSError, TrustError) as exc:
+        print(f"sk8r: {exc.describe() if isinstance(exc, ConfigError) else exc}", file=sys.stderr)
+        return EXIT_ERROR
+
+
 def init_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     """Handle ``sk8r init --preset``: plan the addition, then print it (``--dry-run``) or write it."""
     from sk8r.init import plan_init, write_plan
@@ -586,7 +655,15 @@ def init_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> i
         print("-" * 60)
         print("Dry run: nothing written.")
         return EXIT_OK
+    old_config = load_config(root) if not plan.creating else None
     write_plan(plan)
+    from sk8r import trust
+
+    try:
+        if not trust.after_sk8r_write(old_config, load_config(root), "sk8r init"):
+            print("Existing commands in sk8r.toml are not approved on this machine; see `sk8r trust`.")
+    except trust.TrustError as exc:
+        print(f"sk8r: {exc}", file=sys.stderr)
     verb = "Created" if plan.creating else "Updated"
     print(f"{verb} {plan.target}: added {noun} {names} from preset {preset.name}.")
     if args.replace:

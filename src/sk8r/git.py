@@ -20,7 +20,7 @@ def run_git(args: list[str], cwd: Path) -> str:
     """
     try:
         completed = subprocess.run(
-            [tool("git"), *args],
+            [tool("git"), "-c", "core.fsmonitor=false", *args],
             cwd=cwd,
             capture_output=True,
             text=True,
@@ -59,7 +59,9 @@ def find_root(start: Path) -> Path:
 def run_git_bytes(args: list[str], cwd: Path) -> bytes:
     """Read Git output without lossy text decoding."""
     try:
-        result = subprocess.run([tool("git"), *args], cwd=cwd, capture_output=True, check=False)
+        result = subprocess.run(
+            [tool("git"), "-c", "core.fsmonitor=false", *args], cwd=cwd, capture_output=True, check=False
+        )
     except OSError as exc:
         raise GitError(f"cannot run Git: {exc}") from exc
     if result.returncode:

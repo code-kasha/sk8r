@@ -15,7 +15,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
-from sk8r.config import Config
+from sk8r.config import Config, is_loopback_url
 from sk8r.git import run_git
 from sk8r.programs import tool
 from sk8r.start import LaunchPlan, prepare_plan, select_tab, start_findings
@@ -78,6 +78,10 @@ def verify_tab(config: Config, profile: str, variant: str | None, ref: str) -> d
     }
     if not url:
         result["reason"] = "cannot verify: no check_url or preview_url"
+        return result
+    if not is_loopback_url(url):
+        field = "check_url" if spec.check_url else "preview_url"
+        result["reason"] = f"cannot verify: {field} is not on this machine; set check_url to a loopback URL"
         return result
     blocked = [f.message for f in start_findings(config, LaunchPlan(profile, variant, (tab,))) if f.level == "block"]
     if blocked:

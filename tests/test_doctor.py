@@ -24,7 +24,7 @@ class DoctorTests(TempDirTestCase):
             report = diagnose(self.root)
         self.assertFalse(report.ready)
         self.assertEqual(len(run.call_args_list), 1)
-        self.assertEqual(run.call_args.args[0][1:], ["--version"])
+        self.assertEqual(run.call_args.args[0][1:], ["-c", "core.fsmonitor=false", "--version"])
         self.assertEqual(before, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
         self.assertIn("repository-no-commit", [f.code for f in report.findings])
 

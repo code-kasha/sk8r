@@ -7,7 +7,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from sk8r.config import Config
+from sk8r.config import Config, is_loopback_url
 from sk8r.safewrite import read_regular
 
 
@@ -15,7 +15,7 @@ class T3FileError(ValueError):
     """The shared script file is malformed."""
 
 
-def build_scripts(config: Config) -> list[dict[str, Any]]:
+def build_scripts(config: Config, *, trusted: bool = False) -> list[dict[str, Any]]:
     """Build deterministic scripts without accessing files or running commands."""
     result: list[dict[str, Any]] = []
     used: set[str] = set()
@@ -26,7 +26,7 @@ def build_scripts(config: Config) -> list[dict[str, Any]]:
             for tab in profile.tabs:
                 slug = re.sub(r"[^a-z0-9._-]+", "-", tab.title.lower()).strip("-") or "tab"
                 bases.append(f"sk8r-{prefix}-{slug}")
-                if tab.check_url or tab.preview_url:
+                if is_loopback_url(tab.check_url or tab.preview_url):
                     bases.append(f"sk8r-{prefix}-{slug}-check")
         if profile.setup or profile.env is not None:
             bases.append(f"sk8r-{name}-setup")
@@ -63,7 +63,7 @@ def build_scripts(config: Config) -> list[dict[str, Any]]:
                 if tab.preview_url:
                     script["previewUrl"] = tab.preview_url
                 result.append(script)
-                if tab.check_url or tab.preview_url:
+                if is_loopback_url(tab.check_url or tab.preview_url):
                     result.append(
                         {
                             "id": unique(f"sk8r-{prefix}-{slug}-check", f"{name}/{variant}/{tab.title}/check"),
@@ -80,7 +80,7 @@ def build_scripts(config: Config) -> list[dict[str, Any]]:
                     "name": f"{name} setup",
                     "command": f"sk8r setup {name} --yes",
                     "icon": "configure",
-                    "runOnWorktreeCreate": profile.setup_on_worktree,
+                    "runOnWorktreeCreate": profile.setup_on_worktree and trusted,
                 }
             )
     return result

@@ -11,7 +11,7 @@ from io import StringIO
 from pathlib import Path
 from typing import Any
 
-from sk8r.config import load_config, parse_config
+from sk8r.config import is_loopback_url, load_config, parse_config
 from sk8r.doctor import Report, diagnose
 from sk8r.git import find_root
 from sk8r.init import plan_init, write_plan
@@ -156,7 +156,18 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
     print(
         (report if args.json else Report(tuple(f for f in report.findings if f.level != "ok"))).describe(), file=output
     )
-    scripts = build_scripts(config)
+    from sk8r import trust
+
+    try:
+        approved = trust.status(config).trusted
+    except trust.TrustError as exc:
+        print(f"sk8r: {exc}", file=sys.stderr)
+        return finish(1)
+    # The single plan approval records this same surface before setup executes.
+    # Generate buttons for that prospective approval, including sk8r-written config.
+    scripts = build_scripts(config, trusted=True)
+    if not approved and any(p.setup_on_worktree for p in config.run.values()):
+        print("Automatic worktree setup waits for approval (sk8r trust); this plan approves it.", file=output)
     data["scripts"] = scripts
     registration_blocked = any(
         f.level == "block"
@@ -288,7 +299,7 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
     for name, profile in config.run.items():
         if not args.no_verify:
             for tab in sorted(profile.tabs, key=lambda t: t.title != "backend"):
-                if tab.check_url or tab.preview_url:
+                if is_loopback_url(tab.check_url or tab.preview_url):
                     data["plan"].append(
                         {
                             "action": "verify",
@@ -300,6 +311,24 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
                             "commands": next(t.commands for t in build_plan(config, name).tabs if t.title == tab.title),
                         }
                     )
+    from sk8r import trust
+
+    executes = any(action["action"] in ("setup", "verify") for action in data["plan"])
+    approve_commands = False
+    if identified["would_write"]:
+        data["trust"] = {"trust_version": trust.TRUST_VERSION, "state": "written by sk8r run"}
+    else:
+        try:
+            current = trust.status(config)
+        except trust.TrustError as exc:
+            print(f"sk8r: {exc}", file=sys.stderr)
+            return finish(1)
+        data["trust"] = current.data()
+        if (executes or any(p.setup_on_worktree for p in config.run.values())) and not current.trusted:
+            approve_commands = True
+            data["plan"].append(
+                {"action": "trust", "state": current.state, "description": trust.describe(current, config)}
+            )
     if args.json:
         print("Whole plan:\n" + json.dumps(data["plan"], indent=2), file=output)
     else:
@@ -311,6 +340,16 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
     if not args.dry_run:
         for action in actions:
             action()
+        try:
+            if identified["written"]:
+                trust.record(load_config(root), "written by sk8r run")
+            elif approve_commands:
+                trust.record(config, "sk8r run plan approval")
+            if (root / "sk8r.toml").exists():
+                data["trust"] = trust.status(load_config(root)).data()
+        except trust.TrustError as exc:
+            print(f"sk8r: {exc}", file=sys.stderr)
+            return finish(1)
     failed = False
     for name, profile in config.run.items():
         setup_config = replace(
@@ -356,9 +395,16 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
                 if args.no_verify
                 else "setup failed"
                 if setup_failed
+                else "cannot verify: preview_url is not on this machine; set check_url"
+                if tab.preview_url and not tab.check_url
                 else "cannot verify: no check_url or preview_url"
             )
-            if not args.dry_run and not args.no_verify and not setup_failed and (tab.check_url or tab.preview_url):
+            if (
+                not args.dry_run
+                and not args.no_verify
+                and not setup_failed
+                and is_loopback_url(tab.check_url or tab.preview_url)
+            ):
                 result = verify_tab(config, name, None, tab.title)
                 data["verify"].append(result)
                 reason = result["reason"]
@@ -425,6 +471,10 @@ def describe_actions(data: dict[str, Any], profiles: tuple[str, ...]) -> str:
             text = f"Setup {action['profile']} in {action['dir']}: {commands}"
         elif kind == "env":
             text = f"Add app settings for {action['profile']}: {', '.join(action['keys']) or 'none'} (names only)"
+        elif kind == "trust":
+            what = "first time" if action["state"] == "needed" else "changed since you approved them"
+            body = "\n".join("   " + line for line in action["description"].splitlines())
+            text = f"Approve the commands this project runs ({what}; stored outside the repository):\n{body}"
         else:
             text = f"Start check: {action['profile']}/{action['tab']} → {action['url']}"
         lines.append(f"{len(lines)}. {text}")

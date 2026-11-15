@@ -59,13 +59,13 @@ class RegistrationTests(TempDirTestCase):
             extra='[run.dev.variants.fast]\nreplace={"App Server"=[["git"]]}\n'
             '[[run.dev.setup]]\ndescription="install"\ncommands=[["git","--version"]]\n'
         )
-        scripts = build_scripts(load_config(self.root))
-        self.assertEqual(len(scripts), 5)
+        scripts = build_scripts(load_config(self.root), trusted=True)
+        self.assertEqual(len(scripts), 3)
         self.assertEqual(scripts[0]["id"], "sk8r-dev-app-server")
         self.assertIn("--tab 1 --here", scripts[0]["command"])
         self.assertEqual(scripts[0]["previewUrl"], "https://example.test")
-        self.assertIn("dev fast", scripts[2]["command"])
-        self.assertTrue(scripts[4]["runOnWorktreeCreate"])
+        self.assertIn("dev fast", scripts[1]["command"])
+        self.assertTrue(scripts[2]["runOnWorktreeCreate"])
         self.assertFalse(scripts[0]["runOnWorktreeCreate"])
         self.assertNotIn("stopOnSettle", scripts[0])
         self.write(
@@ -73,9 +73,9 @@ class RegistrationTests(TempDirTestCase):
             extra='[[run.dev.setup]]\ndescription="install"\ncommands=[["git"]]\n'
             '[[run.dev.tabs]]\ntitle="SETUP"\ncommands=[["git"]]\n',
         )
-        scripts = build_scripts(load_config(self.root))
+        scripts = build_scripts(load_config(self.root), trusted=True)
         self.assertEqual(len({s["id"] for s in scripts}), len(scripts))
-        self.assertEqual(scripts, build_scripts(load_config(self.root)))
+        self.assertEqual(scripts, build_scripts(load_config(self.root), trusted=True))
 
     def test_schema_rejects_invalid_fields(self):
         for old, new in [
@@ -209,6 +209,14 @@ class RegistrationTests(TempDirTestCase):
             + json.dumps([[sys.executable, "-c", "print('CHILD OUTPUT')"]])
             + "\n",
         )
+        # A separate process sees real trust checks: approve the commands first, as a user would.
+        approval = subprocess.run(
+            [sys.executable, "-m", "sk8r", "trust", "--yes", "--project", str(self.root)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(approval.returncode, 0, approval.stderr)
         for args, marker in [
             (["start", "dev", "--tab", "1", "--here", "--no-check"], "profile: dev"),
             (["setup", "dev", "--yes"], "setup profile: dev"),

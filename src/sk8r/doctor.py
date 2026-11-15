@@ -361,7 +361,7 @@ def diagnose(
     else:
         try:
             output = subprocess.run(
-                [git, "--version"],
+                [git, "-c", "core.fsmonitor=false", "--version"],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -444,6 +444,36 @@ def diagnose(
             add(
                 code, "warn", "repository", str(path), "Restore the configured document when adopting the context pack."
             )
+    if config_override is None and config.run:
+        from sk8r import trust
+
+        try:
+            current = trust.status(config)
+        except trust.TrustError as exc:
+            add("trust-invalid", "warn", "trust", str(exc), "Fix or remove the trust file; nothing is approved.")
+        else:
+            if current.state == "needed":
+                add(
+                    "trust-needed",
+                    "warn",
+                    "trust",
+                    f"{len(current.lines)} line{'' if len(current.lines) == 1 else 's'} of sk8r.toml decide{'s' if len(current.lines) == 1 else ''} "
+                    "what sk8r runs; not approved on this machine.",
+                    "Review and approve them; sk8r start, setup and verify ask before running.",
+                    ("sk8r", "trust"),
+                )
+            elif current.state == "changed":
+                add(
+                    "trust-changed",
+                    "warn",
+                    "trust",
+                    f"sk8r.toml's commands changed since you approved them "
+                    f"({len(current.added)} added, {len(current.removed)} removed).",
+                    "Review the changes and approve them; sk8r start, setup and verify ask before running.",
+                    ("sk8r", "trust"),
+                )
+            else:
+                add("trust-ready", "ok", "trust", "Commands approved on this machine.", "No action needed.")
     launcher = select_launcher("auto", sys.platform, which)
     fix = "No action needed."
     if launcher == "print":
@@ -462,12 +492,28 @@ def diagnose(
         + ("no supported terminal tools found." if launcher == "print" else "required tools found on PATH."),
         fix,
     )
+    from sk8r import trust
     from sk8r.safewrite import SafeWriteError
     from sk8r.t3 import build_scripts, owned_scripts, read_t3
 
     try:
+        approved = trust.status(config).trusted
+    except trust.TrustError:
+        approved = False
+    try:
         old, t3_data = read_t3(root / "t3.json")
-        if old is not None and owned_scripts(t3_data) != build_scripts(config):
+        if not approved and any(
+            s.get("id", "").endswith("-setup") and s.get("runOnWorktreeCreate") is True for s in owned_scripts(t3_data)
+        ):
+            add(
+                "t3-worktree-untrusted",
+                "warn",
+                "repository",
+                "t3.json enables automatic setup without approval.",
+                "Review with sk8r trust, or rewrite with sk8r run --t3 file.",
+                ("sk8r", "trust"),
+            )
+        if old is not None and owned_scripts(t3_data) != build_scripts(config, trusted=approved):
             add(
                 "t3-file-stale",
                 "warn",

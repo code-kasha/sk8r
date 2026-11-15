@@ -25,14 +25,14 @@ class GuideTests(unittest.TestCase):
         data = json.loads(out)
         self.assertEqual(set(data), {"guide_version", "sk8r_version", "steps", "rules", "text"})
         self.assertEqual(data, load_guide())
-        self.assertEqual(data["guide_version"], 6)
+        self.assertEqual(data["guide_version"], 7)
         self.assertEqual(data["sk8r_version"], __version__)
-        self.assertIn("(version 6)", data["text"])
+        self.assertIn("(version 7)", data["text"])
         sections = data["text"].split("## Steps\n")[1].split("## Rules\n")
         self.assertEqual([f"{i}. {step}" for i, step in enumerate(data["steps"], 1)], sections[0].strip().splitlines())
         self.assertEqual([f"- {rule}" for rule in data["rules"]], sections[1].strip().splitlines())
         self.assertEqual(len(data["steps"]), 6)
-        self.assertEqual(len(data["rules"]), 7)
+        self.assertEqual(len(data["rules"]), 8)
 
     def test_help_and_usage(self):
         self.assertIn("guide", run_cli("--help")[1])

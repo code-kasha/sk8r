@@ -555,11 +555,19 @@ class _Validator:
 
                 try:
                     url = urlsplit(check)
-                    if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password:
+                    if (
+                        url.scheme not in ("http", "https")
+                        or not url.hostname
+                        or url.username is not None
+                        or url.password is not None
+                    ):
                         raise ValueError
                     _ = url.port
                 except (TypeError, ValueError, AttributeError):
                     self.problem(where + ".check_url", "must be an http:// or https:// URL without credentials")
+                else:
+                    if not is_loopback_url(check):
+                        self.problem(where + ".check_url", "must point at this machine: localhost, 127.0.0.1 or [::1]")
             timeout = table.get("check_timeout", 60)
             import math
 
@@ -634,3 +642,29 @@ class _Validator:
                 continue
             result[title] = commands
         return result if ok else None
+
+
+def is_loopback_url(url: str | None) -> bool:
+    """Recognize safe HTTP check targets without resolving names or connecting."""
+    if not url:
+        return False
+    from ipaddress import ip_address
+    from urllib.parse import urlsplit
+
+    try:
+        parsed = urlsplit(url)
+        host = parsed.hostname
+        _ = parsed.port
+        if (
+            parsed.scheme not in ("http", "https")
+            or not host
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            return False
+        if host.lower() in ("localhost", "localhost."):
+            return True
+        address = ip_address(host)
+        return address.is_loopback and "%" not in host
+    except ValueError:
+        return False

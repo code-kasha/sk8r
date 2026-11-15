@@ -21,9 +21,25 @@ these matter most:
 
 ## A note on trust
 
-Running `sk8r setup`, `sk8r start` or `sk8r run --yes` executes the commands declared in that
-project's `sk8r.toml`, just as running a project's own scripts would. Review the plan sk8r shows
-before approving it in a repository you do not trust.
+`sk8r start`, `sk8r setup`, `sk8r verify` and `sk8r run` execute the commands declared in a
+project's `sk8r.toml`. sk8r shows those commands, each with the full path of the program it runs,
+and runs them only after you approve them on your machine (`sk8r trust`); any change to them asks
+again. Approvals are stored outside the repository. Programs are found only in the absolute folders
+on `PATH`, never in the project or current folder, and the start check only connects to this machine.
+
+Approving a project's commands trusts that project's code, as running it by hand would: sk8r cannot
+inspect or sandbox `manage.py`, `package.json` scripts or the install scripts of dependencies. Review
+the commands before approving them in a repository you do not trust.
+
+T3 can run a project's setup automatically whenever it creates a worktree
+(`setup_on_worktree`). sk8r turns that on only for projects whose commands you have approved.
+If a committed `t3.json` turns it on for a project you have not approved, `sk8r doctor` warns
+(`t3-worktree-untrusted`); review it with `sk8r trust`, or rewrite the buttons with
+`sk8r run --t3 file`. After revoking an approval, rewrite the buttons the same way.
+
+Every Git command sk8r runs has Git's `core.fsmonitor` turned off, so a repository's own Git
+settings cannot start a program through it. Other settings in a copied `.git` folder are Git's
+responsibility: clone a project you do not trust rather than opening a copied folder.
 
 ## Supported versions
 

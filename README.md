@@ -269,14 +269,26 @@ sk8r status                                       # progress, next tasks, warnin
 - Validates `sk8r.toml` (versioned schema, unknown keys rejected, repository-relative paths
   only) without running anything.
 
+#### 16. Repository trust — `sk8r trust`
+
+- **You approve a project's commands once.** Before `sk8r start` (and the editor's run buttons),
+  `sk8r setup` and `sk8r verify` run anything a project's `sk8r.toml` declares, sk8r shows every
+  command with the full path of the program it runs, and asks.
+- **Any change asks again,** with the added and removed lines, so a `git pull` can't slip in new
+  commands.
+- **Approvals live on your machine,** outside every repository, so a cloned or copied project
+  never arrives pre-approved. `sk8r trust --revoke` removes one.
+- **One plan, still one yes.** `sk8r run` lists the commands in its plan when they are new or
+  changed; configuration sk8r writes itself is approved automatically.
+- **Programs are what they say.** Bare names like `git` are found only on `PATH`, never in the
+  project or current folder, and the start check only connects to this machine.
+
 ### Upcoming
 
 Planned, in roughly this order. None of these ship yet.
 
 - **PyPI release.** `uv tool install sk8r` instead of installing from GitHub.
 - **More presets.** More stacks, mostly from contributors; each is a small data file plus a test.
-- **Repository trust.** Clear rules for what sk8r may run from a freshly cloned repository's
-  `sk8r.toml` and `t3.json`, before trusting someone else's project.
 - **Verification profiles and portable handoffs.** Richer, declared checks beyond "the server
   answers", and handoffs that move between machines and assistants.
 - **Backup and move — the backup tool.** Move a project between machines: Git history and
@@ -318,6 +330,8 @@ always win.
   it, restoring editor buttons it replaced; anything you changed since is left alone.
 - **Secrets stay secret.** `.env` values are never printed, logged or stored by sk8r.
 - **Your processes are yours.** sk8r never kills, reuses or frees a port it did not open.
+- **A project's commands run only after you approve them,** once per version, with the full
+  path of every program shown (`sk8r trust`).
 - **Your hooks are yours.** Nothing is installed implicitly; an existing hook is extended, never
   overwritten, and sk8r's hook never blocks a commit.
 - **Atomic writes.** Files are written through a temporary file and one replace; links and
@@ -335,6 +349,7 @@ always win.
 | `sk8r verify <profile> --tab <t>` | Start one tab, wait for an HTTP answer, stop it |
 | `sk8r doctor [profile]` | Read-only readiness check with fixes (`--json` for tools) |
 | `sk8r undo` | Reverse every change sk8r made in this project |
+| `sk8r trust` | Show, approve (`--yes`) or revoke the commands a project may run |
 | `sk8r presets list\|show\|detect` | The preset catalogue, a preset's exact profiles, matching presets |
 | `sk8r init --preset <name>` | Add a preset's profiles to `sk8r.toml` (append-only, atomic) |
 | `sk8r config check` | Validate `sk8r.toml` without running anything |
@@ -373,7 +388,7 @@ and `%` inside their arguments can't be passed reliably; ordinary arguments are 
 
 ## Status
 
-sk8r is young (0.1). The test suite (398 tests) runs in CI on Linux, macOS and Windows with
+sk8r is young (0.1). The test suite (427 tests) runs in CI on Linux, macOS and Windows with
 Python 3.11 and 3.15. Field results from real projects are in [results](results/README.md).
 Changes are listed in the [changelog](CHANGELOG.md).
 

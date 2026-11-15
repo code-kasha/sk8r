@@ -4,6 +4,21 @@ All notable changes to sk8r are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and sk8r uses
 [semantic versioning](https://semver.org/) from 1.0 onwards.
 
+## [Unreleased]
+
+### Added
+
+- **Repository trust** (`sk8r trust`): sk8r runs a project's declared commands only after you
+  approve them once on your machine; any change to them asks again and shows what changed.
+  Approvals live outside the repository. `sk8r run`'s plan includes the commands when they are
+  new or changed; configuration sk8r writes itself is approved automatically. Doctor reports the
+  trust state, and the agent guide (version 7) tells assistants to show the commands in full.
+
+### Changed
+
+- The start check only connects to this machine (`localhost`, `127.0.0.0/8`, `[::1]`); other
+  `check_url` hosts are configuration errors and external preview URLs are never fetched.
+
 ## [0.1.0] — 2026-11-15
 
 The first public version.

@@ -75,6 +75,65 @@ class VerifyTests(TempDirTestCase):
         self.assertFalse((self.root / ".git/sk8r/journal.json").exists())
         return result
 
+    def test_loopback_config_and_unvalidated_defence(self):
+        from dataclasses import replace
+
+        for host in ("localhost", "LOCALHOST.", "127.0.0.1", "127.5.6.7", "[::1]"):
+            for port in ("", ":8765"):
+                self.url = "http://" + host + port
+                self.write()
+                load_config(self.root)
+        for host in (
+            "example.com",
+            "10.0.0.1",
+            "0.0.0.0",
+            "[::2]",
+            "192.168.1.1",
+            "localhost.evil.test",
+            "user@localhost",
+            "@localhost",
+        ):
+            self.url = "http://" + host
+            self.write()
+            with self.assertRaises(ConfigError):
+                load_config(self.root)
+        self.write(url=False, extra='preview_url="https://example.com"\n')
+        config = load_config(self.root)
+        scripts = build_scripts(config)
+        self.assertEqual(len(scripts), 1)
+        self.assertEqual(scripts[0]["previewUrl"], "https://example.com")
+        code, out, _ = run_cli("run", "--dry-run", "--json", "--project", str(self.root))
+        self.assertEqual(code, 0)
+        self.assertNotIn('"action": "verify"', out)
+        for explicit in (False, True):
+            if explicit:
+                profile = config.run["dev"]
+                config = replace(
+                    config, run={"dev": replace(profile, tabs=(replace(profile.tabs[0], check_url="http://10.0.0.1"),))}
+                )
+            with (
+                patch("sk8r.verify.socket.create_connection") as socket_call,
+                patch("sk8r.verify.build_opener") as opener,
+            ):
+                result = verify_tab(config, "dev", None, "backend")
+            self.assertIn("not on this machine", result["reason"])
+            socket_call.assert_not_called()
+            opener.assert_not_called()
+
+    def test_loopback_preview_fallback(self):
+        self.write(url=False, extra=f"preview_url={json.dumps(self.url)}\n")
+        self.assertTrue(self.verify()["launched"])
+
+    def test_all_preset_checks_are_loopback(self):
+        from sk8r.config import is_loopback_url
+        from sk8r.presets import load_presets
+
+        for preset in load_presets():
+            for profile in preset.render().values():
+                for tab in profile["tabs"]:
+                    if tab.get("check_url"):
+                        self.assertTrue(is_loopback_url(tab["check_url"]), preset.name)
+
     def test_http_error_is_answer_and_tree_stopped(self):
         # A grandchild server exercises process-tree cleanup on both OS families.
         code = "import subprocess,time; subprocess.Popen(" + repr(self.server) + "); time.sleep(60)"

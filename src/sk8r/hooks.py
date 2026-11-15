@@ -73,7 +73,11 @@ def _refresh(project: Path) -> None:
     # No filters or working-tree reads enter the blob being staged.
     blob = (
         subprocess.run(
-            [tool("git"), "hash-object", "-w", "--stdin"], cwd=root, input=new, capture_output=True, check=True
+            [tool("git"), "-c", "core.fsmonitor=false", "hash-object", "-w", "--stdin"],
+            cwd=root,
+            input=new,
+            capture_output=True,
+            check=True,
         )
         .stdout.decode("ascii")
         .strip()
@@ -92,7 +96,7 @@ def _refresh(project: Path) -> None:
     if index_path.read_bytes() != original or read_regular(target) != new:
         raise ValueError("inputs changed before staging; pack left unstaged")
     subprocess.run(
-        [tool("git"), "update-index", "--cacheinfo", f"{mode},{blob},{label}"],
+        [tool("git"), "-c", "core.fsmonitor=false", "update-index", "--cacheinfo", f"{mode},{blob},{label}"],
         cwd=root,
         capture_output=True,
         check=True,
