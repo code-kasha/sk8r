@@ -9,9 +9,12 @@ trimmed. Unknown fields survive, duplicate values retain their first occurrence.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from sk8r.config import Config, PackSettings
+from sk8r.patterns import PatternError, validate_pattern
+
+_TASK = re.compile(r"^([ \t]*)[-*+] \[([ xX])\] (.*)$")
 
 
 @dataclass(frozen=True)
@@ -38,6 +41,7 @@ class Task:
     parent_line: int | None
     phase_line: int | None
     top_level: bool
+    notes: tuple[str, ...] = ()  # indented plain lines right after the task, stripped (Step 4.4)
 
     def field(self, key: str) -> str | None:
         """Return the first value of trailer field ``key``, or ``None`` when the task has none."""
@@ -47,6 +51,24 @@ class Task:
     def assignee(self) -> str | None:
         """The ``assigned_to`` field, or ``None`` for an unassigned task."""
         return self.field("assigned_to")
+
+    @property
+    def may_create(self) -> tuple[str, ...]:
+        """The task's own ``may_create`` patterns (comma-separated); invalid ones are left out."""
+        return task_patterns(self.field("may_create") or "")[0]
+
+
+def task_patterns(value: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Split a ``may_create`` field into its valid patterns and the problems of the invalid ones."""
+    valid, problems = [], []
+    for item in (part.strip() for part in value.split(",")):
+        if not item:
+            continue
+        try:
+            valid.append(validate_pattern(item))
+        except PatternError as exc:
+            problems.append(f"{item!r} {exc}")
+    return tuple(valid), tuple(problems)
 
 
 @dataclass(frozen=True)
@@ -96,9 +118,12 @@ def parse_plan(text: str, settings: Config) -> Plan:
         outside the dialect are skipped.
     """
     tasks, warnings, headings, stack = [], [], [], []
+    notes: dict[int, list[str]] = {}
+    open_notes: int | None = None  # the task whose note lines are being collected
     phase_line = None
     fence = None
-    known = {mate.model or key for key, mate in settings.teammates.items()}
+    known = {mate.identifier(key) for key, mate in settings.teammates.items()}
+    inactive = {mate.identifier(key) for key, mate in settings.teammates.items() if not mate.active}
 
     def warn(code, line, message):
         warnings.append(PlanWarning(code, line, message))
@@ -114,6 +139,11 @@ def parse_plan(text: str, settings: Config) -> Plan:
         if marker and (marker[1][0] != "`" or "`" not in marker[2]):
             fence = (marker[1][0], len(marker[1]))
             continue
+        # A task's notes: indented plain lines right after it; a blank or unindented line ends them.
+        if open_notes is not None and raw[:1] in (" ", "\t") and raw.strip() and not _TASK.match(raw):
+            notes.setdefault(open_notes, []).append(raw.strip())
+            continue
+        open_notes = None
         if raw.startswith("## "):
             title = raw[3:].strip()
             phase_line = line if title.startswith(settings.pack.phase_prefixes) else None
@@ -121,7 +151,7 @@ def parse_plan(text: str, settings: Config) -> Plan:
                 headings.append((title, line))
             stack.clear()
             continue
-        match = re.match(r"^([ \t]*)[-*+] \[([ xX])\] (.*)$", raw)
+        match = _TASK.match(raw)
         if not match:
             continue
         indent = len(match[1].expandtabs(4))
@@ -146,6 +176,7 @@ def parse_plan(text: str, settings: Config) -> Plan:
         )
         tasks.append(task)
         stack.append((indent, line))
+        open_notes = line
         assignee, branch = task.field("assigned_to"), task.field("branch")
         if known and assignee and assignee not in known:
             warn("unknown-teammate", line, f"unknown teammate {assignee!r}")
@@ -153,6 +184,11 @@ def parse_plan(text: str, settings: Config) -> Plan:
             warn("lock-without-assignee", line, f"branch {branch!r} has no assignee")
         if branch and task.completed:
             warn("completed-lock", line, f"completed task retains branch {branch!r}")
+        if assignee in inactive and not task.completed:
+            warn("assignee-inactive", line, f"open task assigned to inactive teammate {assignee!r}")
+        for problem in task_patterns(task.field("may_create") or "")[1]:
+            warn("may-create-invalid", line, f"may_create pattern {problem}")
+    tasks = [replace(task, notes=tuple(notes[task.line])) if task.line in notes else task for task in tasks]
     branches = {}
     for task in tasks:
         branch = task.field("branch")

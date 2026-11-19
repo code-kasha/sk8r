@@ -78,6 +78,76 @@ def build_parser() -> argparse.ArgumentParser:
     status.add_argument(
         "--project", type=Path, metavar="PATH", help="a folder inside the repository (default: the current folder)"
     )
+    team = commands.add_parser(
+        "team",
+        help="show the teammate registry and each teammate's open work",
+        description="Show the lead, records, permissions and checks from [agents], then each teammate "
+        "from [teammates] with its open tasks. Read-only; off the records branch the records branch's "
+        "committed sk8r.toml and plan are read, as sk8r status does.",
+    )
+    team.add_argument(
+        "team_action",
+        nargs="?",
+        choices=["init", "refresh"],
+        help="init: add [agents], the agreement block and entry files after one approval; "
+        "refresh: regenerate the agreement block on the records branch",
+    )
+    team.add_argument("--json", action="store_true", help="print the team (or init's plan) as JSON")
+    team.add_argument("--lead", metavar="IDENTIFIER", help="init: set [agents] lead to this teammate")
+    team.add_argument("--dry-run", action="store_true", help="init: show the plan; write nothing")
+    team.add_argument("--yes", action="store_true", help="init: carry out the plan without asking")
+    team.add_argument("--check", action="store_true", help="refresh: write nothing; exit 3 when stale")
+    team.add_argument(
+        "--project", type=Path, metavar="PATH", help="a folder inside the repository (default: the current folder)"
+    )
+    step = commands.add_parser("step", help="start a claimed step on its own branch")
+    step_actions = step.add_subparsers(dest="step_action", metavar="<action>", required=True)
+    step_new = step_actions.add_parser(
+        "new",
+        help="check the recorded claim, then create the step branch and switch to it",
+        description="Check, in order: the records branch's committed plan, no unfinished Git operation, no "
+        "uncommitted changes, an open task claiming BRANCH with one (active) assignee, BRANCH not existing, "
+        "and the base. Then show the plan and ask once. sk8r never merges, stashes or writes the claim. "
+        "Exit codes: 0 done or dry run; 1 refused, cancelled or failed; 2 usage.",
+    )
+    step_new.add_argument("branch", help="the step branch a task claims with `branch: <name>`")
+    step_new.add_argument("--from", dest="base", required=True, metavar="BASE", help="the branch to start from")
+    step_new.add_argument(
+        "--create-base", action="store_true", help="create a missing BASE at the records branch's tip first"
+    )
+    step_new.add_argument("--dry-run", action="store_true", help="show the plan; change nothing")
+    step_new.add_argument("--yes", action="store_true", help="carry out the plan without asking")
+    step_new.add_argument("--json", action="store_true", help="print the plan or refusal as JSON")
+    step_new.add_argument(
+        "--project", type=Path, metavar="PATH", help="a folder inside the repository (default: the current folder)"
+    )
+    step_check = step_actions.add_parser(
+        "check",
+        help="review a step branch's own work against the recorded permissions",
+        description="Read-only. Looks only at commits on BRANCH that are in neither BASE nor the records branch, "
+        "and reports files added outside may_create (create-not-permitted), files matching never_create "
+        "(create-forbidden), records changed off the records branch (record-changed) and commits without the "
+        "assignee's Co-Authored-By trailer (trailer-missing). Exit codes: 0 clean; 1 findings or refused; 2 usage.",
+    )
+    step_check.add_argument("branch", help="the step branch to review")
+    step_check.add_argument("--from", dest="base", required=True, metavar="BASE", help="the branch it started from")
+    step_check.add_argument("--json", action="store_true", help="print the result as JSON")
+    step_check.add_argument(
+        "--project", type=Path, metavar="PATH", help="a folder inside the repository (default: the current folder)"
+    )
+    brief = commands.add_parser(
+        "brief",
+        help="print a task's brief, filled from the records",
+        description="Print the fixed task brief for TASK (<plan>:<line>, a line number or a claimed branch), "
+        "every fact taken from the records branch's committed plan and sk8r.toml. A missing fact is shown as "
+        "<to fill: ...> and warned about on standard error, never invented. Read-only.",
+    )
+    brief.add_argument("task", help="<plan>:<line>, a line number, or a branch a task claims")
+    brief.add_argument("--from", dest="base", metavar="BASE", help="the branch the step starts from")
+    brief.add_argument("--json", action="store_true", help="print the facts and the text as JSON")
+    brief.add_argument(
+        "--project", type=Path, metavar="PATH", help="a folder inside the repository (default: the current folder)"
+    )
     pack = commands.add_parser(
         "pack",
         help="refresh the generated block of the context pack",
@@ -332,6 +402,45 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         try:
             data = gather_status(args.project or Path.cwd())
             print(json.dumps(data, ensure_ascii=False) if args.json else render_status(data))
+            return EXIT_OK
+        except (GitError, ConfigError, PathError, OSError, ValueError) as exc:
+            print(f"sk8r: {exc}", file=sys.stderr)
+            return EXIT_ERROR
+    if args.command == "step":
+        if args.step_action == "check":
+            from sk8r.stepcheck import command as check_command
+
+            return check_command(args)
+        from sk8r.step import command as step_command
+
+        return step_command(args)
+    if args.command == "brief":
+        from sk8r.brief import command as brief_command
+
+        return brief_command(args)
+    if args.command == "team" and args.team_action is None and (args.lead or args.dry_run or args.yes or args.check):
+        parser.error("--lead, --dry-run, --yes and --check belong to sk8r team init or sk8r team refresh")
+    if args.command == "team" and args.team_action == "init":
+        if args.check:
+            parser.error("--check belongs to sk8r team refresh")
+        from sk8r.agreement import init_command as team_init
+
+        return team_init(args)
+    if args.command == "team" and args.team_action == "refresh":
+        if args.lead or args.dry_run or args.yes or args.json:
+            parser.error("sk8r team refresh takes only --check and --project")
+        from sk8r.agreement import refresh_command
+
+        return refresh_command(args)
+    if args.command == "team":
+        import json
+
+        from sk8r.paths import PathError
+        from sk8r.team import gather_team, render_team
+
+        try:
+            data = gather_team(args.project or Path.cwd())
+            print(json.dumps(data, ensure_ascii=False) if args.json else render_team(data))
             return EXIT_OK
         except (GitError, ConfigError, PathError, OSError, ValueError) as exc:
             print(f"sk8r: {exc}", file=sys.stderr)

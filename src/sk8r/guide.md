@@ -1,4 +1,4 @@
-# sk8r agent guide (version 10)
+# sk8r agent guide (version 11)
 
 For a model in a T3 Code thread. These are instructions only.
 
@@ -12,6 +12,7 @@ Use `sk8r defaults` to inspect user preferences. Previews label their choices `f
 4. Report the result's four states separately: configured, dependencies installed, dry-run verified, and launched per tab, with exact reasons. Only a real HTTP response proves launched; verification stops its own process tree afterwards. Explain failures and what was not tested. `sk8r verify <profile> --tab <tab> --json` repeats a check after approval.
 5. Tell the user the buttons appear in T3; if they don’t, press Ctrl+R. sk8r remembers the project id on this machine, so later runs need no `--t3-project`. Without a project id settings are skipped and sk8r writes `t3.json` instead; T3 has no import for it, so find the id and rerun rather than sending the user to look for one. Your T3 project defaults (model, threads) are written only when the user asks: `sk8r run --yes --t3-project <id> --t3-defaults`. When doctor reports `t3-leftovers`, show `sk8r t3 clean --dry-run` and run `sk8r t3 clean --yes` only after approval. In `tool`-only mode, warn that the buttons will not be visible. Preserve the whole list including scripts without an id in any separately approved tool update; Skip the update if unchanged. `sk8r undo --dry-run` previews reversal; `sk8r undo --yes` runs it after approval.
 6. Offer the run buttons or `sk8r start <profile> --dry-run`. A persistent launch is outside the temporary start check and needs approval. `sk8r status` reports project progress; ask before refreshing an existing context pack with `sk8r pack`.
+7. When the user works with more than one AI teammate, offer the agents kit. Show `sk8r team`, then preview `sk8r team init --lead <identifier> --dry-run` and run `sk8r team init --lead <identifier> --yes` only after approval; the user adds teammates to `sk8r.toml`. For a claimed task, `sk8r brief <task> --from <base>` prints its brief, `sk8r step new <branch> --from <base> --dry-run` previews starting it, and `sk8r step check <branch> --from <base>` reviews it afterwards.
 
 ## Rules
 
@@ -23,3 +24,4 @@ Use `sk8r defaults` to inspect user preferences. Previews label their choices `f
 - Prefer JSON for decisions. Failure logs may contain app-printed secrets; show them only on human stderr, never inside JSON.
 - Use `sk8r undo` for reversal; changed files are left alone.
 - Never run `sk8r trust --yes` unless the user approved the exact commands `sk8r trust` showed. `sk8r start`, `setup` and `verify` refuse unapproved commands without a terminal; show the user `sk8r trust` instead of working around it.
+- Claims and the registry belong to the lead: never add teammates or claims yourself, and run `sk8r step new <branch> --from <base> --yes` only after the user approved its plan.

@@ -25,14 +25,14 @@ class GuideTests(unittest.TestCase):
         data = json.loads(out)
         self.assertEqual(set(data), {"guide_version", "sk8r_version", "steps", "rules", "text"})
         self.assertEqual(data, load_guide())
-        self.assertEqual(data["guide_version"], 10)
+        self.assertEqual(data["guide_version"], 11)
         self.assertEqual(data["sk8r_version"], __version__)
-        self.assertIn("(version 10)", data["text"])
+        self.assertIn("(version 11)", data["text"])
         sections = data["text"].split("## Steps\n")[1].split("## Rules\n")
         self.assertEqual([f"{i}. {step}" for i, step in enumerate(data["steps"], 1)], sections[0].strip().splitlines())
         self.assertEqual([f"- {rule}" for rule in data["rules"]], sections[1].strip().splitlines())
-        self.assertEqual(len(data["steps"]), 6)
-        self.assertEqual(len(data["rules"]), 8)
+        self.assertEqual(len(data["steps"]), 7)
+        self.assertEqual(len(data["rules"]), 9)
 
     def test_help_and_usage(self):
         self.assertIn("guide", run_cli("--help")[1])
@@ -78,6 +78,18 @@ class GuideTests(unittest.TestCase):
         self.assertIn("after approval", data["steps"][4])
         self.assertIn("whole list", data["steps"][4])
         self.assertIn("Never stop, kill or reuse", " ".join(data["rules"]))
+
+    def test_agents_kit_instructions(self):
+        data = load_guide()
+        step = data["steps"][6]
+        for text in (
+            "sk8r team init --lead <identifier> --dry-run",
+            "only after approval",
+            "sk8r brief",
+            "sk8r step check",
+        ):
+            self.assertIn(text, step)
+        self.assertIn("never add teammates or claims yourself", " ".join(data["rules"]))
 
 
 if __name__ == "__main__":

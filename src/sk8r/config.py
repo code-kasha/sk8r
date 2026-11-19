@@ -18,6 +18,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from sk8r.paths import PathError, resolve_inside, validate_relative
+from sk8r.patterns import PatternError, validate_pattern
 
 CONFIG_FILE = "sk8r.toml"
 SCHEMA_VERSION = 1
@@ -31,6 +32,20 @@ Commands = tuple[Command, ...]
 _DEFAULT_PLAN = PurePosixPath("TODO.md")
 _DEFAULT_PACK = PurePosixPath("docs/context-pack.md")
 _DEFAULT_PACK_RULES = PurePosixPath("docs/context-pack-rules.md")
+_DEFAULT_AGREEMENT = PurePosixPath("AGENTS.md")
+_DEFAULT_ENTRY_FILES = (PurePosixPath("CLAUDE.md"),)  # D27: Codex reads AGENTS.md itself
+_TEAMMATE_KEYS = (
+    "display_name",
+    "model",
+    "maker",
+    "role",
+    "strengths",
+    "delivery",
+    "email",
+    "trailer",
+    "may_create",
+    "active",
+)
 
 
 @dataclass(frozen=True)
@@ -98,11 +113,48 @@ class PackSettings:
 
 @dataclass(frozen=True)
 class Teammate:
-    """A ``[teammates.<key>]`` entry; plan assignees match ``model`` when set, otherwise the key."""
+    """A ``[teammates.<key>]`` entry; plan assignees match ``model`` when set, otherwise the key.
+
+    The keys after ``model`` belong to the agents kit (Step 4.2) and are all optional.
+    """
 
     display_name: str
     maker: str
     model: str | None = None
+    role: str = ""
+    strengths: tuple[str, ...] = ()
+    delivery: str = ""
+    email: str | None = None
+    trailer: str | None = None
+    may_create: tuple[str, ...] = ()
+    active: bool = True
+
+    def identifier(self, key: str) -> str:
+        """The name the plan uses for this teammate: ``model`` when set, otherwise its key."""
+        return self.model or key
+
+    def trailer_text(self, key: str) -> str:
+        """The ``Co-Authored-By`` value: ``trailer`` when set, else name, identifier and email."""
+        if self.trailer:
+            return self.trailer
+        return f"{self.display_name} ({self.identifier(key)}) <{self.email or 'email'}>"
+
+
+@dataclass(frozen=True)
+class AgentsSettings:
+    """The ``[agents]`` table: the lead, the agreement and entry files, records and shared rules.
+
+    ``lead`` is a teammate identifier. ``records`` and ``never_create`` are patterns
+    (see :mod:`sk8r.patterns`); ``checks`` are shown to people and agents, never run.
+    """
+
+    lead: str | None = None
+    agreement: PurePosixPath = _DEFAULT_AGREEMENT
+    entry_files: tuple[PurePosixPath, ...] = _DEFAULT_ENTRY_FILES
+    log: PurePosixPath | None = None
+    records: tuple[str, ...] = ()
+    never_create: tuple[str, ...] = ()
+    checks: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -163,6 +215,27 @@ class Config:
     pack: PackSettings = PackSettings()
     teammates: dict[str, Teammate] = field(default_factory=dict)
     t3_register: str = "auto"
+    agents: AgentsSettings | None = None  # None when sk8r.toml has no [agents] table
+
+    def teammate(self, identifier: str) -> tuple[str, Teammate] | None:
+        """The ``(key, teammate)`` whose identifier is ``identifier``, or ``None``."""
+        return next(((k, m) for k, m in self.teammates.items() if m.identifier(k) == identifier), None)
+
+    def records(self) -> tuple[str, ...]:
+        """Every record pattern: the automatic records, then ``[agents] records``.
+
+        Automatic: the plan, the pack and its rules, and with ``[agents]`` the agreement,
+        the entry files and the log. ``sk8r.toml``'s ``[agents]`` and ``[teammates]``
+        tables are records too, but only those tables, so they are not listed as a path.
+        """
+        project = self.project
+        paths = [project.plan, project.pack, project.pack_rules]
+        if self.agents is not None:
+            paths += [self.agents.agreement, *self.agents.entry_files]
+            paths += [self.agents.log] if self.agents.log else []
+        names = [str(path) for path in paths]
+        names += list(self.agents.records) if self.agents else []
+        return tuple(dict.fromkeys(names))
 
 
 def load_config(root: Path) -> Config:
@@ -328,7 +401,10 @@ class _Validator:
             self.problem("schema_version", f"unsupported version {version}; this sk8r reads version {SCHEMA_VERSION}")
             return None  # other checks would describe a schema we do not know
         self.keys(
-            data, "", ("schema_version", "project", "run", "pack", "teammates", "t3"), ("schema_version", "project")
+            data,
+            "",
+            ("schema_version", "project", "run", "pack", "teammates", "t3", "agents"),
+            ("schema_version", "project"),
         )
         if "schema_version" in data and (isinstance(version, bool) or not isinstance(version, int)):
             self.problem("schema_version", f"must be an integer, not {_type_name(version)}")
@@ -343,6 +419,7 @@ class _Validator:
                         run[name] = profile
         pack = self.pack_settings(data.get("pack", {}))
         teammates = self.teammates(data.get("teammates", {}))
+        agents = self.agents(data["agents"], teammates) if "agents" in data else None
         t3 = self.table(data.get("t3", {}), "t3")
         mode = "auto"
         if t3 is not None:
@@ -360,6 +437,7 @@ class _Validator:
             pack=pack,
             teammates=teammates,
             t3_register=mode,
+            agents=agents,
         )
 
     def project(self, value: Any) -> ProjectSettings | None:
@@ -427,14 +505,92 @@ class _Validator:
             item = self.table(raw, location)
             if item is None:
                 continue
-            self.keys(item, location, ("display_name", "model", "maker"), ("display_name", "maker"))
-            values = {}
-            for name in ("display_name", "maker", "model"):
+            self.keys(item, location, _TEAMMATE_KEYS, ("display_name", "maker"))
+            values: dict[str, Any] = {}
+            for name in ("display_name", "maker", "model", "role", "delivery", "email", "trailer"):
                 if name in item:
-                    values[name] = self.string(item[name], f"{location}.{name}", allow_empty=False)
+                    text = self.string(item[name], f"{location}.{name}", allow_empty=False)
+                    if text is not None and ("\n" in text or "\r" in text):
+                        self.problem(f"{location}.{name}", "must be one line")
+                    elif text is not None:
+                        values[name] = text
+            if "strengths" in item:
+                values["strengths"] = self.strings(item["strengths"], f"{location}.strengths")
+            if "may_create" in item:
+                values["may_create"] = self.patterns(item["may_create"], f"{location}.may_create")
+            if "active" in item:
+                if isinstance(item["active"], bool):
+                    values["active"] = item["active"]
+                else:
+                    self.problem(f"{location}.active", f"must be true or false, not {_type_name(item['active'])}")
             if "display_name" in values and "maker" in values:
                 result[key] = Teammate(**values)
+        seen: dict[str, str] = {}
+        for key, mate in result.items():
+            identifier = mate.identifier(key)
+            if identifier in seen:
+                self.problem(
+                    f"teammates.{key}",
+                    f"identifier '{identifier}' is also used by teammates.{seen[identifier]}; each must be unique",
+                )
+            seen.setdefault(identifier, key)
         return result
+
+    def strings(self, value: Any, location: str) -> tuple[str, ...]:
+        if not isinstance(value, list):
+            self.problem(location, f"must be an array of strings, not {_type_name(value)}")
+            return ()
+        result = []
+        for index, item in enumerate(value, 1):
+            text = self.string(item, f"{location}[{index}]", allow_empty=False)
+            if text is not None:
+                result.append(text)
+        return tuple(result)
+
+    def patterns(self, value: Any, location: str) -> tuple[str, ...]:
+        result = []
+        for index, item in enumerate(self.strings(value, location), 1):
+            try:
+                result.append(validate_pattern(item))
+            except PatternError as exc:
+                self.problem(f"{location}[{index}]", f"'{item}' {exc}")
+        return tuple(result)
+
+    def agents(self, value: Any, teammates: dict[str, Teammate]) -> AgentsSettings | None:
+        table = self.table(value, "agents")
+        if table is None:
+            return None
+        self.keys(table, "agents", tuple(AgentsSettings.__dataclass_fields__))
+        values: dict[str, Any] = {}
+        if "lead" in table:
+            lead = self.string(table["lead"], "agents.lead", allow_empty=False)
+            if lead is not None:
+                found = next((m for k, m in teammates.items() if m.identifier(k) == lead), None)
+                if found is None:
+                    known = ", ".join(m.identifier(k) for k, m in teammates.items()) or "none configured"
+                    self.problem("agents.lead", f"'{lead}' is not a teammate identifier (known: {known})")
+                elif not found.active:
+                    self.problem("agents.lead", f"'{lead}' is marked active = false; the lead must be active")
+                else:
+                    values["lead"] = lead
+        for name in ("agreement", "log"):
+            if name in table:
+                path = self.path(table[name], f"agents.{name}")
+                if path is not None:
+                    values[name] = path
+        if "entry_files" in table:
+            entries = []
+            for index, item in enumerate(self.strings(table["entry_files"], "agents.entry_files"), 1):
+                path = self.path(item, f"agents.entry_files[{index}]")
+                if path is not None:
+                    entries.append(path)
+            values["entry_files"] = tuple(entries)
+        for name in ("records", "never_create"):
+            if name in table:
+                values[name] = self.patterns(table[name], f"agents.{name}")
+        if "checks" in table:
+            values["checks"] = self.strings(table["checks"], "agents.checks")
+        return AgentsSettings(**values)
 
     def profile(self, name: str, value: Any) -> RunProfile | None:
         location = _join("run", name)

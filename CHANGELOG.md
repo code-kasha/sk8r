@@ -4,6 +4,39 @@ All notable changes to sk8r are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and sk8r uses
 [semantic versioning](https://semver.org/) from 1.0 onwards.
 
+## [1.1.0] — 2026-11-19
+
+The agents kit: run a team of AI agents with a registry, a generated agreement, task briefs and
+a step helper. See [running a team of AI agents](docs/agents.md).
+
+### Added
+
+- The teammate registry (agents kit, Phase 4): an `[agents]` table in `sk8r.toml` names the lead,
+  the agreement and entry files, the records, what nobody may commit and the checks to show;
+  teammates gain `role`, `strengths`, `delivery`, `email`, `trailer`, `may_create` and `active`.
+  Tasks may carry their own `may_create` patterns. Files using these keys need this version.
+- `sk8r team` shows the registry with each teammate's open tasks, read like `sk8r status`.
+- `sk8r step new <branch> --from <base>` starts a claimed step: it checks the committed claim, a
+  clean checkout and the base, shows the plan, asks once, then creates the branch and switches to it.
+  It never writes the claim, merges or stashes; `--create-base` starts a new phase branch.
+- `sk8r brief <task>` prints a task's brief filled from the records; missing facts are marked
+  `<to fill: ...>` and warned about, never guessed. The plan reader keeps each task's note lines.
+- `sk8r step check <branch> --from <base>` reviews a step branch's own commits: files created
+  outside permissions or matching `never_create`, records changed off the records branch, and
+  missing `Co-Authored-By` trailers.
+- `sk8r team init` adds `[agents]`, a generated team agreement in `AGENTS.md` and a `CLAUDE.md`
+  pointer after one approval, journalled for `sk8r undo`; `sk8r team refresh [--check]` keeps the
+  agreement current. Doctor adds `agents-block-stale` and `entry-file-missing`.
+- `docs/agents.md`: running a team of AI agents with sk8r, from setup to the loop for one step.
+- Plan warnings `assignee-inactive` and `may-create-invalid`; with `[agents]`, doctor's
+  `agents-lead-missing` and `claim-branch-missing`. `sk8r status` reports a disagreeing `[agents]`
+  table as it does for teammates.
+
+### Changed
+
+- The agent guide is version 11: a seventh step offers the agents kit, and a new rule leaves claims
+  and the registry to the lead.
+
 ## [1.0.2] — 2026-11-19
 
 Fixes found by the first real project to adopt sk8r.

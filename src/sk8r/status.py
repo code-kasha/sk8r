@@ -75,6 +75,7 @@ class Snapshot:
     root: Path
     config: Config
     data: StatusData
+    plan_text: str = ""
 
 
 def gather_status(project: Path) -> StatusData:
@@ -82,12 +83,13 @@ def gather_status(project: Path) -> StatusData:
     return gather_snapshot(project).data
 
 
-def gather_snapshot(project: Path) -> Snapshot:
+def gather_snapshot(project: Path, *, committed_only: bool = False) -> Snapshot:
     """Gather the facts `sk8r status` prints; `sk8r pack` renders its block from the same reading.
 
     On the records branch the working tree's settings and plan are read; anywhere
     else the records branch's committed settings and plan are, without switching
-    the checkout. Nothing is written.
+    the checkout. With ``committed_only`` the committed ones are read on the records
+    branch too, so only recorded claims count (`sk8r step`). Nothing is written.
 
     Raises:
         GitError: Git failed, there are no commits, or the records branch is missing.
@@ -119,7 +121,8 @@ def gather_snapshot(project: Path) -> Snapshot:
                 "message": f"no local sk8r.toml; default records branch {records!r} was assumed",
             }
         )
-    config = local if branch == records else None  # the working tree's settings, when they are the source
+    # The working tree's settings, when they are the source.
+    config = local if branch == records and not committed_only else None
     working = config is not None
     label = f"working tree ({records})" if working else f"{records}@{revision[:7]} (committed)"
 
@@ -148,6 +151,8 @@ def gather_snapshot(project: Path) -> Snapshot:
             keys += [f"pack.{k}" for k in asdict(config.pack) if getattr(local.pack, k) != getattr(config.pack, k)]
             if local.teammates != config.teammates:
                 keys.append("teammates")
+            if local.agents != config.agents:
+                keys.append("agents")
         if keys:
             warnings.append(
                 {
@@ -191,7 +196,7 @@ def gather_snapshot(project: Path) -> Snapshot:
         },
         **facts,
     }
-    return Snapshot(root, config, data)
+    return Snapshot(root, config, data, text)
 
 
 def render_status(data: StatusData) -> str:

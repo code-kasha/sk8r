@@ -291,6 +291,24 @@ sk8r status                                       # progress, next tasks, warnin
 - **Programs are what they say.** Bare names like `git` are found only on `PATH`, never in the
   project or current folder, and the start check only connects to this machine.
 
+#### 17. A team of AI agents — `sk8r team`, `sk8r step`, `sk8r brief`
+
+- **A registry, not prose.** `[teammates]` in `sk8r.toml` lists each model by its identifier, with
+  its role and where it may create files; `[agents]` names the lead, the records only the lead
+  changes, what nobody commits and the checks to run. `sk8r team` shows it with each teammate's
+  open tasks.
+- **A shared agreement, generated.** `sk8r team init` writes the team agreement into `AGENTS.md`
+  (your own text kept) and a `CLAUDE.md` that imports it, after one approval and undoable;
+  `sk8r team refresh --check` fails in CI when it is stale.
+- **Steps start from a recorded claim.** `sk8r step new <branch> --from <base>` checks the claim
+  committed on `main`, a clean checkout and the base, then creates the branch. It never writes the
+  claim, merges or stashes.
+- **Briefs from the records.** `sk8r brief <task>` prints a builder's first message: scope,
+  permissions, checks, handoff and trailer, with `<to fill: ...>` where a fact is missing.
+- **Reviews that look only at the builder's work.** `sk8r step check` reports files created outside
+  permissions, records changed off `main` and commits without the builder's trailer; work merged in
+  from `main` is not counted. See [running a team of AI agents](docs/agents.md).
+
 ### Upcoming
 
 Planned, in roughly this order. None of these ship yet.
@@ -302,8 +320,6 @@ Planned, in roughly this order. None of these ship yet.
   uncommitted work, folders that live outside the repository, optional data, and project-filtered
   AI chat history, with an archive manifest, ownership filters, upload to a committed backend and
   restore validation.
-- **Agents kit.** A reusable setup for teams of AI agents: a shared agreement, teammate
-  permissions, task briefs, record and claim rules, and a helper for working one step at a time.
 - **Workflow playbook.** A `WORKFLOW.md` written from the tested routines: approval, pauses, tests,
   commits, the pack, status and handoff.
 - **Docs export (optional).** Export project records to Word and Excel.
@@ -370,6 +386,10 @@ always win.
 | `sk8r hook show` | The optional pre-commit hook and how to integrate it by hand |
 | `sk8r remind claude` | The optional Claude Code post-commit reminder |
 | `sk8r shortcut <shell>` | Print an opt-in `start` shell function |
+| `sk8r team` | The teammate registry with each teammate's open tasks (`init`, `refresh`) |
+| `sk8r step new <branch> --from <base>` | Start a claimed step on its own branch, after checks |
+| `sk8r step check <branch> --from <base>` | Review a step branch's own work against the records |
+| `sk8r brief <task>` | A task's brief for its builder, filled from the records |
 
 Commands that write offer `--dry-run`; those that report offer `--json`. Every command and setting is in the
 [reference](https://github.com/code-kasha/sk8r/blob/main/docs/reference.md); `sk8r run` in depth is in [docs/run.md](https://github.com/code-kasha/sk8r/blob/main/docs/run.md).
@@ -378,9 +398,10 @@ Commands that write offer `--dry-run`; those that report offer `--json`. Every c
 
 | File | Where | What it holds |
 |---|---|---|
-| `sk8r.toml` | Repository root, committed | Project name, records branch, plan and pack paths, run profiles, setup and app-settings rules |
+| `sk8r.toml` | Repository root, committed | Project name, records branch, plan and pack paths, run profiles, setup and app-settings rules, the team (`[agents]`, `[teammates]`) |
 | `t3.json` | Repository root, committed | Shared T3 Code run buttons (only `sk8r-` entries are sk8r's) |
 | `docs/context-pack.md` | Repository, committed | The AI briefing; sk8r owns only its generated block |
+| `AGENTS.md`, `CLAUDE.md` | Repository root, committed | Agent instructions; sk8r owns only the team agreement block and the `CLAUDE.md` pointer |
 | `defaults.toml` | `%APPDATA%\sk8r\` on Windows, `~/.config/sk8r/` elsewhere | Your personal preferences |
 | `trust.json`, `t3-projects.json`, `t3-backups/` | Beside `defaults.toml` | Approved commands, each repository's T3 project id, the newest 3 backups of T3's settings |
 | Journal, setup records, verify logs | Under Git's own folder (`.git/sk8r/`) | Undo history and local state; never committed |
@@ -403,7 +424,7 @@ and `%` inside their arguments can't be passed reliably; ordinary arguments are 
 
 ## Status
 
-sk8r 1.0 is out on [PyPI](https://pypi.org/project/sk8r/). The test suite (444 tests) runs in CI on Linux, macOS and Windows with
+sk8r 1.1 is out on [PyPI](https://pypi.org/project/sk8r/). The test suite (545 tests) runs in CI on Linux, macOS and Windows with
 Python 3.11 and 3.15. Field results from real projects are in [results](https://github.com/code-kasha/sk8r/blob/main/results/README.md).
 Changes are listed in the [changelog](https://github.com/code-kasha/sk8r/blob/main/CHANGELOG.md).
 

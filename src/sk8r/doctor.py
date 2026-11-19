@@ -12,12 +12,17 @@ Stable codes: python-ready/python-too-old, sk8r-version, sk8r-not-on-path,
 sk8r-other-installation/sk8r-path-ready, git-missing/git-version-invalid/git-ready,
 repository-invalid/repository-no-commit/repository-ready/repository-unverified, config-missing/config-invalid/config-ready,
 records-branch-missing, plan-missing/pack-missing, launcher-fallback/launcher-ready,
-requires-missing/dir-missing/program-missing/profile-ready, setup-needed, python-deps-unmanaged, t3-file-stale/t3-file-invalid, t3-leftovers, preset-drift/preset-invalid.
+requires-missing/dir-missing/program-missing/profile-ready, setup-needed, python-deps-unmanaged, t3-file-stale/t3-file-invalid, t3-leftovers, preset-drift/preset-invalid,
+agents-lead-missing, claim-branch-missing, agents-block-stale, entry-file-missing.
 env-missing warns in doctor and blocks start for absent/empty defaulted or explicitly required keys.
 env-unset warns in both for absent/empty example-only keys without defaults.
 The two t3-file codes warn; a missing t3.json has no finding.
 t3-leftovers warns about sk8r buttons left in T3's settings and old sk8r backups beside them.
 preset-drift warns when a profile added from a project preset (.sk8r/presets) no longer matches it.
+The agents codes appear only with an [agents] table and warn: agents-lead-missing when it names no lead,
+claim-branch-missing for an open task whose branch field names no local branch (read like sk8r status, which
+runs Git; a reftable repository is not checked), agents-block-stale on the records branch when the agreement
+block is missing or differs from sk8r.toml, entry-file-missing for an entry file without its pointer block.
 The records-branch-missing, missing-document, launcher-fallback and repository-unverified codes warn;
 failed prerequisites block. The records branch is needed only for status and the context pack.
 Missing ready paths or absent/stale setup records produce setup-needed warnings; start adds tab-specific blocks. Reftable refs cannot be verified and warn for
@@ -29,6 +34,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
@@ -342,6 +348,50 @@ def registration_scope(
     return replace(config, run={n: p for n, p in config.run.items() if n not in skipped}), skipped
 
 
+def agents_findings(root: Path, shared: Path, reftable: bool, config: Config, add: Callable[..., None]) -> None:
+    """Add the agents kit's findings (Step 4.2); called only when ``[agents]`` exists."""
+    from sk8r.agreement import block_state
+
+    for code, message in block_state(root, config):
+        add(
+            code,
+            "warn",
+            "team",
+            message,
+            "Run sk8r team refresh." if code == "agents-block-stale" else "Run sk8r team init to add the pointer.",
+            ("sk8r", "team", "refresh") if code == "agents-block-stale" else ("sk8r", "team", "init", "--dry-run"),
+        )
+    if config.agents is not None and config.agents.lead is None:
+        add(
+            "agents-lead-missing",
+            "warn",
+            "team",
+            "[agents] names no lead, so no teammate owns the records.",
+            "Set [agents] lead to a teammate identifier in sk8r.toml.",
+        )
+    if reftable:
+        return
+    from sk8r.git import GitError
+    from sk8r.plan import parse_plan
+    from sk8r.status import gather_snapshot
+
+    try:
+        snapshot = gather_snapshot(root)
+    except (GitError, ConfigError, OSError, ValueError):
+        return  # status reports these problems itself
+    for task in parse_plan(snapshot.plan_text, snapshot.config).tasks:
+        branch = task.field("branch")
+        if branch and not task.completed and not ref_value(shared, "refs/heads/" + branch):
+            add(
+                "claim-branch-missing",
+                "warn",
+                "team",
+                f"L{task.line} claims branch {branch!r}, which does not exist locally.",
+                f"Start the step with sk8r step new {branch} --from <base>, or remove the claim from the plan.",
+                ("sk8r", "step", "new", branch, "--from", "<base>", "--dry-run"),
+            )
+
+
 def diagnose(
     project: Path, profile: str | None = None, variant: str | None = None, *, config_override: Config | None = None
 ) -> Report:
@@ -467,6 +517,8 @@ def diagnose(
             records,
             "Restore the local records branch.",
         )
+    if config.agents is not None:
+        agents_findings(root, shared, reftable, config, add)
     for code, path in (("plan-missing", config.project.plan), ("pack-missing", config.project.pack)):
         try:
             present = resolve_inside(root, path).is_file()

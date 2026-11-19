@@ -14,3 +14,65 @@ commands = [["uv", "run", "sk8r", "config", "check"]]
 
 [pack]
 phase_prefixes = ["Before Phase", "Phase ", "Product research"]
+
+[agents]
+lead = "claude-opus-5-5"
+log = "log.md"
+records = ["README.md", "DESIGN.md", "research/**"]
+never_create = [".env", "**/*.pem"]
+checks = [
+  "uv run ruff format --check",
+  "uv run ruff check",
+  "uv run basedpyright",
+  "uv run python -m unittest discover -s tests",
+]
+
+[teammates.claude-opus-5-5]
+display_name = "Claude Opus 5.5"
+maker = "Anthropic"
+role = "Orchestrator: plans, assigns, reviews and merges; builds the most important steps"
+strengths = ["design", "security-sensitive code", "review"]
+delivery = "Claude in T3 Code"
+email = "noreply@anthropic.com"
+
+[teammates.gpt-6-1-sol]
+display_name = "GPT-6.1 Sol"
+model = "gpt-6.1-sol"
+maker = "OpenAI"
+role = "Builder: assigned steps, with their tests"
+delivery = "Codex task thread in T3 Code, medium reasoning"
+email = "noreply@openai.com"
+may_create = ["src/sk8r/**", "tests/**"]
+
+[teammates.claude-sonnet-5-5]
+display_name = "Claude Sonnet 5.5"
+maker = "Anthropic"
+role = "Builder: assigned steps, with their tests"
+delivery = "Claude task thread in T3 Code"
+email = "noreply@anthropic.com"
+may_create = ["src/sk8r/**", "tests/**"]
+
+[teammates.gpt-6-1-terra]
+display_name = "GPT-6.1 Terra"
+model = "gpt-6.1-terra"
+maker = "OpenAI"
+role = "Images: logo, icons and covers, with prompt and provenance"
+delivery = "Codex task thread in T3 Code"
+email = "noreply@openai.com"
+may_create = ["assets/brand/**"]
+
+[teammates.claude-haiku-5-5]
+display_name = "Claude Haiku 5.5"
+maker = "Anthropic"
+role = "Small read-only jobs; asks before creating files"
+email = "noreply@anthropic.com"
+
+[teammates.claude-fable-5-2]
+display_name = "Claude Fable 5.2"
+maker = "Anthropic"
+active = false
+
+[teammates.gpt-6-astra]
+display_name = "GPT-6 Astra"
+maker = "OpenAI"
+active = false
