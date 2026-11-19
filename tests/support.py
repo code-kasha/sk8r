@@ -171,6 +171,8 @@ from sk8r import defaults as _defaults
 
 _defaults_tmp = tempfile.TemporaryDirectory(prefix="sk8r-defaults-tests-")
 os.environ["SK8R_DEFAULTS"] = str(Path(_defaults_tmp.name) / "defaults.toml")
+# Doctor surveys T3's settings for sk8r leftovers; point it at a file no test shares with a person.
+os.environ["SK8R_T3_SETTINGS"] = str(Path(_defaults_tmp.name) / "t3" / "settings.json")
 _original_defaults_path = _defaults.defaults_path
 
 

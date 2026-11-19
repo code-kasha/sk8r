@@ -171,8 +171,15 @@ class TrustTests(TrustTestCase):
             code, _, err = run_cli("start", "dev", "--tab", "app", "--here", "--no-check", "--project", str(self.root))
         self.assertEqual(code, 1)
         self.assertIn("changed since you approved them", err)
-        self.assertIn("  + dev: tab app", err)
-        self.assertIn("  - dev: tab app", err)
+        # G9: the changes are named, after the full list, right above the question.
+        self.assertIn("  Changed since you approved them (1 added, 1 removed):", err)
+        self.assertIn("    added: dev: tab app", err)
+        self.assertIn("    removed: dev: tab app", err)
+        self.assertLess(err.index("All commands now:"), err.index("Changed since you approved them"))
+        findings = json.loads(run_cli("doctor", "--json", "--project", str(self.root))[1])["findings"]
+        message = next(f["message"] for f in findings if f["code"] == "trust-changed")
+        self.assertIn("(1 added, 1 removed): added: dev: tab app", message)
+        self.assertIn("; removed: dev: tab app", message)
         self.assertFalse(other.exists())
 
     def test_start_dry_run_reports_without_asking(self):

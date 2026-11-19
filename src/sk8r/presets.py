@@ -1,6 +1,7 @@
 """Profile presets: data-only templates for ``[run]`` profiles.
 
-A preset is one TOML file in ``sk8r/presets/``, shipped with the package. It
+A preset is one TOML file in ``sk8r/presets/``, shipped with the package, or in a
+repository's own ``.sk8r/presets/`` (a project preset, found first; G1). It
 declares named parameters and ``[run]`` profiles in the ``sk8r.toml`` format
 with ``{name}`` placeholders. Placeholders are substituted only here, when a
 preset is rendered for ``sk8r presets show`` or ``sk8r init``; the rendered
@@ -17,9 +18,9 @@ import itertools
 import os
 import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from importlib import resources
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from sk8r.config import _NAME, _NAME_RULE, ConfigError, Issue, _join, _type_name, _Validator, parse_config
@@ -69,11 +70,13 @@ class Preset:
     detect: tuple[str, ...]  # templates; see detect_paths()
     params: dict[str, Param]
     run: dict[str, Any]  # template; see render()
+    origin: str = field(default="sk8r", compare=False)  # "sk8r" (shipped) or "project"
+    path: str | None = field(default=None, compare=False)  # a project preset's file, repository-relative
 
     @property
     def label(self) -> str:
         """How messages refer to this preset."""
-        return f"preset {self.name}"
+        return f"project preset {self.name} ({self.path})" if self.origin == "project" else f"preset {self.name}"
 
     def values(self, overrides: dict[str, str] | None = None) -> dict[str, str]:
         """Defaults with ``overrides`` applied, every value checked by kind."""
@@ -365,6 +368,11 @@ def _tidy_paths(run: dict[str, Any]) -> dict[str, Any]:
         for tab in profile["tabs"]:
             if "dir" in tab:
                 tab["dir"] = str(validate_relative(tab["dir"]))
+        env = profile.get("env")
+        if isinstance(env, dict):
+            for field in ("file", "example"):
+                if isinstance(env.get(field), str):
+                    env[field] = str(validate_relative(env[field]))
     return run
 
 
@@ -377,7 +385,14 @@ def _config_issues(run: dict[str, Any]) -> list[Issue]:
     return []
 
 
+ALTERNATIVES = " | "
+
+
 def _detect_paths(templates: tuple[str, ...], renderer: _Renderer) -> tuple[str, ...]:
+    """Render detect entries; ``a | b`` matches when either exists (G4).
+
+    A path may use ``*`` in its last part and in at most one folder, e.g. ``frontend/apps/*/app.json``.
+    """
     paths: list[str] = []
     for index, template in enumerate(templates):
         path: Trail = ("preset", "detect", index)
@@ -385,17 +400,24 @@ def _detect_paths(templates: tuple[str, ...], renderer: _Renderer) -> tuple[str,
         rendered = renderer.string(template, path)
         if len(renderer.issues) > before:
             continue
-        try:
-            relative = validate_relative(rendered)
-        except PathError as exc:
-            renderer.issues.append(Issue(_location(path), f"'{rendered}' {exc}"))
-            continue
-        if any("*" in part for part in relative.parts[:-1]):
-            renderer.issues.append(
-                Issue(_location(path), f"'{rendered}' may use '*' only in the last part, e.g. 'frontend/vite.config.*'")
-            )
-            continue
-        paths.append(str(relative))
+        alternatives: list[str] = []
+        for option in (part.strip() for part in rendered.split("|")):
+            try:
+                relative = validate_relative(option)
+            except PathError as exc:
+                renderer.issues.append(Issue(_location(path), f"'{option}' {exc}"))
+                break
+            if sum("*" in part for part in relative.parts[:-1]) > 1:
+                renderer.issues.append(
+                    Issue(
+                        _location(path),
+                        f"'{option}' may use '*' in one folder and the last part only, e.g. 'frontend/apps/*/app.*'",
+                    )
+                )
+                break
+            alternatives.append(str(relative))
+        else:
+            paths.append(ALTERNATIVES.join(alternatives))
     return tuple(paths)
 
 
@@ -679,8 +701,27 @@ def _catalogue() -> Any:
     return resources.files("sk8r").joinpath("presets")
 
 
-def preset_names() -> list[str]:
-    """Return the names of the presets shipped with sk8r, sorted."""
+PROJECT_PRESETS = PurePosixPath(".sk8r/presets")
+
+
+def project_preset_files(root: Path | None) -> dict[str, Path]:
+    """A repository's own presets, ``.sk8r/presets/<name>.toml``, by name; links are ignored."""
+    if root is None:
+        return {}
+    try:
+        folder = resolve_inside(root, PROJECT_PRESETS)
+        if not folder.is_dir():
+            return {}
+        return {
+            entry.name[: -len(".toml")]: entry
+            for entry in sorted(folder.iterdir())
+            if entry.name.endswith(".toml") and entry.is_file() and not entry.is_symlink()
+        }
+    except (PathError, OSError):
+        return {}
+
+
+def _shipped_names() -> list[str]:
     return sorted(
         entry.name[: -len(".toml")]
         for entry in _catalogue().iterdir()
@@ -688,13 +729,29 @@ def preset_names() -> list[str]:
     )
 
 
-def load_preset(name: str) -> Preset:
-    """Load one shipped preset by name.
+def preset_names(root: Path | None = None) -> list[str]:
+    """Return the names of the presets shipped with sk8r and, given ``root``, the project's own, sorted."""
+    return sorted({*_shipped_names(), *project_preset_files(root)})
+
+
+def load_preset(name: str, root: Path | None = None) -> Preset:
+    """Load one preset by name: the project's own (``.sk8r/presets/``) first, then sk8r's.
 
     Raises:
         PresetError: No preset has that name (the message suggests a close one), or its file is unreadable or invalid.
     """
-    names = preset_names()
+    project = project_preset_files(root)
+    if name in project and root is not None:
+        from sk8r.safewrite import SafeWriteError, read_regular
+
+        relative = str(PROJECT_PRESETS / f"{name}.toml")
+        try:
+            raw = read_regular(project[name])
+            text = (raw or b"").decode("utf-8")
+        except (SafeWriteError, UnicodeDecodeError) as exc:
+            raise PresetError(relative, [Issue("", f"cannot be read: {exc}")]) from exc
+        return replace(parse_preset_text(text, stem=name, source=relative), origin="project", path=relative)
+    names = preset_names(root)
     if name not in names:
         raise PresetError(
             "presets", [Issue("", f"no preset named{_suggest(name, names)}; available: {', '.join(names)}")]
@@ -706,9 +763,69 @@ def load_preset(name: str) -> Preset:
     return parse_preset_text(text, stem=name)
 
 
-def load_presets() -> list[Preset]:
-    """Load every shipped preset, in name order."""
-    return [load_preset(name) for name in preset_names()]
+def load_presets(root: Path | None = None) -> list[Preset]:
+    """Load every preset, in name order; a project preset replaces a shipped one of the same name."""
+    return [load_preset(name, root) for name in preset_names(root)]
+
+
+MARKER = re.compile(r"^# Added by (sk8r init .*?)\r?$", re.MULTILINE)
+
+
+def parse_marker(command: str) -> tuple[str, dict[str, str], dict[str, str]]:
+    """Read ``sk8r init --preset <name> --set k=v --rename a=b`` back into name, values and renames."""
+    import shlex
+
+    words = shlex.split(command)
+    name, values, renames = "", {}, {}
+    for index in range(2, len(words) - 1, 2):
+        flag, value = words[index : index + 2]
+        if flag == "--preset":
+            name = value
+        elif flag in ("--set", "--rename") and "=" in value:
+            key, val = value.split("=", 1)
+            (values if flag == "--set" else renames)[key] = val
+    return name, values, renames
+
+
+@dataclass(frozen=True)
+class Drift:
+    """A profile in ``sk8r.toml`` that differs from what its project preset renders (G1)."""
+
+    profile: str
+    preset: str
+    path: str
+    keys: tuple[str, ...]  # the profile's top-level keys that differ; empty when the preset is invalid
+    problem: str | None = None
+
+
+def preset_drift(root: Path, config_text: str) -> list[Drift]:
+    """Compare each profile ``sk8r init`` added from a project preset with that preset today.
+
+    Only project presets are compared: they are the repository's own source of truth, while a
+    shipped preset changing with a sk8r upgrade is not a fault in the repository.
+    """
+    project = project_preset_files(root)
+    if not project:
+        return []
+    run = tomllib.loads(config_text).get("run", {})
+    result: list[Drift] = []
+    for match in MARKER.finditer(config_text):
+        name, values, renames = parse_marker(match[1])
+        if name not in project:
+            continue
+        path = str(PROJECT_PRESETS / f"{name}.toml")
+        try:
+            rendered = load_preset(name, root).render(values, renames)
+        except PresetError as exc:
+            result.append(Drift("", name, path, (), exc.describe()))
+            continue
+        for profile, expected in rendered.items():
+            actual = run.get(profile)
+            if actual != expected:
+                current = actual if isinstance(actual, dict) else {}
+                keys = tuple(sorted(k for k in {*expected, *current} if expected.get(k) != current.get(k)))
+                result.append(Drift(profile, name, path, keys or ("(missing)",)))
+    return result
 
 
 # Detection --------------------------------------------------------------
@@ -728,19 +845,36 @@ class Detection:
         return not self.missing
 
 
-def path_present(root: Path, pattern: str) -> bool:
-    """Whether a repository-relative path exists; ``*`` in the last part matches within a name.
+def _wildcard(part: str) -> re.Pattern[str]:
+    return re.compile(".*".join(re.escape(piece) for piece in part.split("*")), re.DOTALL)
 
-    Read-only. Anything unsafe, unreadable or leading outside the repository counts as absent.
+
+def path_present(root: Path, pattern: str) -> bool:
+    """Whether a repository-relative path exists.
+
+    ``*`` matches within a name, in the last part and in at most one folder (``apps/*/app.json``);
+    ``a | b`` is present when either is. Read-only. Anything unsafe, unreadable or leading
+    outside the repository counts as absent.
     """
+    if ALTERNATIVES.strip() in pattern:
+        return any(path_present(root, option.strip()) for option in pattern.split(ALTERNATIVES.strip()))
     try:
         relative = validate_relative(pattern)
+        folders = [index for index, part in enumerate(relative.parts[:-1]) if "*" in part]
+        if len(folders) > 1:
+            return False
+        if folders:
+            index = folders[0]
+            base = PurePosixPath(*relative.parts[:index]) if index else PurePosixPath(".")
+            rest = PurePosixPath(*relative.parts[index + 1 :])
+            matcher = _wildcard(relative.parts[index])
+            with os.scandir(resolve_inside(root, base)) as entries:
+                names = sorted(e.name for e in entries if matcher.fullmatch(e.name) and e.is_dir(follow_symlinks=False))
+            return any(path_present(root, str(base / name / rest)) for name in names)
         if "*" not in relative.name:
             return "*" not in pattern and resolve_inside(root, relative).exists()
-        if any("*" in part for part in relative.parts[:-1]):
-            return False
         folder = resolve_inside(root, relative.parent)
-        matcher = re.compile(".*".join(re.escape(piece) for piece in relative.name.split("*")), re.DOTALL)
+        matcher = _wildcard(relative.name)
         with os.scandir(folder) as entries:
             return any(matcher.fullmatch(entry.name) for entry in entries)
     except (PathError, OSError):

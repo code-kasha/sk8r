@@ -9,20 +9,27 @@ The whole plan is shown before one confirmation. Use an interactive yes or
 `--yes`; without a terminal, confirmation is required. `--dry-run` never writes.
 JSON output is one object on stdout; plans and prompts go to stderr.
 
-`--t3 file|settings|tool|both|off` overrides `[t3] register` (default `both`). File mode
+`--t3 auto|file|settings|tool|both|off` overrides `[t3] register` (default `auto`:
+`settings` when the T3 project is known, `file` otherwise). File mode
 atomically replaces only scripts whose ids start with `sk8r-` in `t3.json`.
 Other keys and scripts retain their order. Tool mode prints the generated list
 for the model to apply through T3's supported interface; sk8r makes no T3 calls.
-Off mode skips button registration. T3 does not automatically import the file.
+Off mode skips button registration. T3 has no import for the file.
 
-`both` writes the repository file plus T3 settings; pass `--t3-project <id>`.
-Settings mode alone writes only the visible buttons. Buttons appear in T3; if they don’t, press Ctrl+R.
-Without a project id, settings are skipped and importing repository actions from
-`t3.json` in Settings → Projects remains the fallback. Tool-only mode warns
-that its stored scripts will not be visible.
+`both` writes the repository file plus T3 settings. Settings mode alone writes only the
+visible buttons. Buttons appear in T3; if they don’t, press Ctrl+R. The T3 project id comes
+from `--t3-project <id>` once; sk8r then remembers it for the repository (its worktrees
+included) in its own folder, so later runs need no id. sk8r reads no T3 database. Without a
+project id, settings are skipped and `t3.json` holds the buttons to add by hand in T3's
+project settings. Tool-only mode warns that its stored scripts will not be visible.
+
+A profile that doctor blocks is left out of the buttons, setup and checks, with a warning,
+and its buttons follow once doctor is clear. Button ids follow T3's rule (1 to 24 of `a-z`,
+`0-9`, `-`); a longer id keeps its start and ends in a 6-character hash.
 
 JSON includes `t3_import_needed` for the file fallback, `t3_reload_needed` after
-a direct write, and `t3_settings` with path, project, status and backup path.
+a direct write, `t3_settings` with path, project, status and backup path,
+`t3_project_source` (`given`, `remembered` or null) and `skipped_profiles`.
 Other settings content is never printed.
 
 Each tab becomes a script running `sk8r start PROFILE [VARIANT] --tab REF --here`.
@@ -74,8 +81,8 @@ sk8r run --t3 file --yes
 
 Replacement prints a unified diff, preserves surrounding bytes and newline style,
 and refuses modified generated blocks with a diff for manual editing. Interactive
-replacement asks for confirmation; automation requires `--yes`. Import repository
-actions in T3 when using the file fallback. With settings mode, buttons appear in T3; if they don’t, press Ctrl+R.
+replacement asks for confirmation; automation requires `--yes`. With the file
+fallback, add changed buttons by hand in T3's project settings. With settings mode, buttons appear in T3; if they don’t, press Ctrl+R.
 Unchanged script commands require no settings write.
 
 Setup entries can declare repository-relative `inputs`, such as requirements and
@@ -100,15 +107,31 @@ setup exits 1 if any entry fails or the profile remains blocked.
 
 ## Direct T3 buttons and undo
 
-`sk8r run --t3 both --t3-project <id>` writes `t3.json` and the visible buttons
-in T3 settings. `--t3 settings` writes only settings; `tool` remains available
-separately. Without a project id settings are skipped; import `t3.json` manually.
-After a settings write, buttons appear in T3; if they don’t, press Ctrl+R.
+`sk8r run --t3-project <id>` writes the visible buttons in T3 settings (`--t3 both`
+adds `t3.json`); `tool` remains available separately. Without a project id, given or
+remembered, settings are skipped. After a settings write, buttons appear in T3; if they
+don’t, press Ctrl+R.
+
+What sk8r may write in T3's settings, and nothing else: its own buttons (ids starting with
+`sk8r-`, or commands starting with `sk8r start`, `sk8r setup` or `sk8r verify`) for the one
+project it was given, in the two lists where T3 keeps project buttons
+(`projectScriptOverrides` and `projectSettingsOverrides.<id>.defaultProjectScripts`), and your
+model and thread defaults for that project only with `--t3-defaults`. Every other project,
+button and setting is kept as it was.
 
 Use `--t3-settings PATH` or `SK8R_T3_SETTINGS` to override
-`~/.t3/userdata/settings.json`. Each change gets an exclusive local-time timestamped
-`settings.json.bak-sk8r-YYYYMMDD-HHMMSS` backup. Other projects, scripts and
-settings are preserved. Concurrent edits or malformed JSON refuse the write.
+`~/.t3/userdata/settings.json`. Each change first saves the previous file in sk8r's own
+folder (`t3-backups/` beside `defaults.toml`), keeping the newest 3; nothing is written beside
+T3's file. Concurrent edits or malformed JSON refuse the write.
+
+**Leftovers.** Doctor's `t3-leftovers` reports sk8r buttons for T3 projects whose
+repository (or its `sk8r.toml`) is gone, or whose id was replaced by a newer one, and old
+`settings.json.bak-sk8r-*` files that earlier versions left beside T3's settings.
+`sk8r t3 clean --dry-run` lists them; `sk8r t3 clean --yes` removes them, with a backup first.
+Buttons in projects sk8r has no record of are listed and kept; `--project <id>` removes
+them when that project is gone from T3. sk8r cannot see T3's project list, so it never
+removes those on its own. `sk8r t3 clean` keeps no project journal; its backup is the way
+back.
 
 Changes are recorded under `git rev-parse --git-path sk8r/journal.json`, with
 previous bytes in `sk8r/journal/`. `sk8r undo --dry-run` shows the newest-first
@@ -149,10 +172,13 @@ profile tabs for these cases (unless `--no-check` skips checks). Missing or empt
 example-only keys without defaults produce `env-unset`, a warning in both doctor
 and start: set them in `.env` if the app needs them. They never block start.
 
-Django presets declare DATABASE_URL, SECRET_KEY, DEBUG and ALLOWED_HOSTS. The env
-file defaults to the repository root. The backend command runs in its configured
-backend folder, so `sqlite:///db.sqlite3` resolves there, inside the backend
-folder. FastAPI has no assumed application-settings convention.
+Django presets put the env file beside `manage.py` (`{backend_dir}/.env`, with
+`{backend_dir}/.env.example`) and give defaults for SECRET_KEY, DEBUG and ALLOWED_HOSTS.
+The example file decides which keys matter: a default fills only a key it lists, so a
+project that names its keys differently (`DJANGO_SECRET_KEY`, say) gets nothing generic.
+Without an example file and with nothing `required`, setup writes nothing, because sk8r
+cannot know what the app reads. There is no database default: database settings are the
+project's to set. FastAPI has no assumed application-settings convention.
 
 
 ## One approval and start verification

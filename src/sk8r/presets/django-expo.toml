@@ -6,7 +6,8 @@ name = "django-expo"
 description = "Django backend, background worker and an Expo app. Needs django-extensions (runserver_plus) and a run_worker management command in the project."
 tags = ["python", "django", "expo", "react-native"]
 maintainers = ["sk8r"]
-detect = ["{backend_dir}/manage.py", "{frontend_dir}/package.json", "{frontend_dir}/app.*"]
+# The Expo app config sits in the frontend folder, or in one app of a pnpm/yarn workspace (G4).
+detect = ["{backend_dir}/manage.py", "{frontend_dir}/package.json", "{frontend_dir}/app.* | {frontend_dir}/apps/*/app.*"]
 
 [preset.written_for]
 python = "3.13"
@@ -85,14 +86,14 @@ description = "Python dependencies"
 dir = "{backend_dir}"
 commands = [["uv", "sync"]]
 ready = ["{backend_dir}/.venv"]
-inputs = ["{backend_dir}/uv.lock", "{backend_dir}/pyproject.toml"]
+inputs = ["{backend_dir}/uv.lock"]  # the lock file covers the dependencies; pyproject.toml tool settings do not (D21)
 
 [[run.dev.setup]]
 when = { python = "poetry" }
 description = "Python dependencies"
 dir = "{backend_dir}"
 commands = [["poetry", "install"]]
-inputs = ["{backend_dir}/poetry.lock", "{backend_dir}/pyproject.toml"]
+inputs = ["{backend_dir}/poetry.lock"]  # the lock file covers the dependencies; pyproject.toml tool settings do not (D21)
 
 [[run.dev.setup]]
 when = { node = "pnpm" }
@@ -130,11 +131,13 @@ commands = [["python", "-m", "venv", ".venv"], ["{{venv_python}}", "-m", "pip", 
 ready = ["{backend_dir}/.venv"]
 inputs = ["{backend_dir}/{requirements}"]
 
+# The app's settings file beside manage.py. Its example file's keys decide what is set up; these
+# defaults fill only keys it lists, and there is never a database default (G5).
 [run.dev.env]
-required = ["DATABASE_URL", "SECRET_KEY", "DEBUG", "ALLOWED_HOSTS"]
+file = "{backend_dir}/.env"
+example = "{backend_dir}/.env.example"
 
 [run.dev.env.defaults]
-DATABASE_URL = "sqlite:///db.sqlite3"
 SECRET_KEY = "{generate:secret}"
 DEBUG = "True"
 ALLOWED_HOSTS = "localhost,127.0.0.1"

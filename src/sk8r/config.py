@@ -44,6 +44,10 @@ class Issue:
         return f"{self.location}: {self.message}" if self.location else self.message
 
 
+# auto (D20): T3's settings when the T3 project is known, otherwise t3.json.
+T3_MODES = ("auto", "file", "settings", "tool", "both", "off")
+
+
 class ConfigError(Exception):
     """``sk8r.toml`` is missing, unreadable or invalid."""
 
@@ -88,6 +92,8 @@ class PackSettings:
     next_tasks: int = 5
     next_tasks_each: int = 3
     phase_prefixes: tuple[str, ...] = ("Before Phase", "Phase ")
+    # G3: cut task titles longer than this, with an ellipsis; 0 (the default) keeps them whole.
+    max_task_chars: int = 0
 
 
 @dataclass(frozen=True)
@@ -156,7 +162,7 @@ class Config:
     run: dict[str, RunProfile]
     pack: PackSettings = PackSettings()
     teammates: dict[str, Teammate] = field(default_factory=dict)
-    t3_register: str = "both"
+    t3_register: str = "auto"
 
 
 def load_config(root: Path) -> Config:
@@ -194,7 +200,7 @@ def parse_config(data: dict[str, Any], *, source: Path, root: Path | None = None
     user = load()
     data = copy.deepcopy(data)
     if isinstance(data.get("t3", {}), dict):
-        data.setdefault("t3", {}).setdefault("register", user.get("t3.register", "both"))
+        data.setdefault("t3", {}).setdefault("register", user.get("t3.register", "auto"))
     for profile in (data.get("run", {}) if isinstance(data.get("run", {}), dict) else {}).values():
         if not isinstance(profile, dict):
             continue
@@ -338,12 +344,12 @@ class _Validator:
         pack = self.pack_settings(data.get("pack", {}))
         teammates = self.teammates(data.get("teammates", {}))
         t3 = self.table(data.get("t3", {}), "t3")
-        mode = "both"
+        mode = "auto"
         if t3 is not None:
             self.keys(t3, "t3", ("register",), ())
-            mode = t3.get("register", "both")
-            if mode not in ("file", "settings", "tool", "both", "off"):
-                self.problem("t3.register", "must be file, settings, tool, both or off")
+            mode = t3.get("register", "auto")
+            if mode not in T3_MODES:
+                self.problem("t3.register", "must be auto, file, settings, tool, both or off")
         if self.issues or project is None:
             return None
         return Config(
@@ -390,7 +396,7 @@ class _Validator:
             return defaults
         self.keys(table, "pack", tuple(PackSettings.__dataclass_fields__))
         values = {}
-        for key in ("max_bytes", "recent_commits", "next_tasks", "next_tasks_each"):
+        for key in ("max_bytes", "recent_commits", "next_tasks", "next_tasks_each", "max_task_chars"):
             item = table.get(key, getattr(defaults, key))
             minimum = 1 if key == "max_bytes" else 0
             if type(item) is not int or item < minimum:

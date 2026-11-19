@@ -296,11 +296,13 @@ class PresetSchemaTests(unittest.TestCase):
             any(issue.startswith("run.bad name: 'bad name' is not a valid profile name") for issue in issues)
         )
 
-    def test_detect_globs_only_in_the_last_part(self):
+    def test_detect_globs_in_one_folder_and_the_last_part(self):
         data = demo()
-        data["preset"]["detect"] = ["{app_dir}/*/manage.py", "../x"]
+        data["preset"]["detect"] = ["{app_dir}/*/x/*/manage.py", "../x"]
         issues = issues_for(data)
-        self.assertTrue(issues[0].startswith("preset.detect[1]: 'app/*/manage.py' may use '*' only in the last part"))
+        self.assertTrue(
+            issues[0].startswith("preset.detect[1]: 'app/*/x/*/manage.py' may use '*' in one folder"), issues
+        )
         self.assertEqual(issues[1], "preset.detect[2]: '../x' must not contain '..'")
 
     def test_invalid_toml_text(self):
@@ -454,7 +456,7 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(self.preset.detect_paths(), ("app/manage.py", "app/settings.*"))
         self.assertEqual(self.preset.detect_paths({"app_dir": "."}), ("manage.py", "settings.*"))
         with self.assertRaises(PresetError):
-            self.preset.detect_paths({"app_dir": "a*/b"})
+            self.preset.detect_paths({"app_dir": "a*/b*"})  # two wildcard folders
 
 
 class CatalogueTests(TempDirTestCase):
@@ -632,13 +634,19 @@ class DetectTests(TempDirTestCase):
             "frontend/*",
             "*",
             "frontend/v*.config.t*",
+            "*/package.json",
+            "frontend/*/next.config.mjs",
+            "*/nested/next.config.*",
+            "frontend/vite.config.ts | backend",
+            "backend | frontend/*/next.config.*",
         ]
         absent = [
             "backend",
             "frontend/next.config.*",
             "frontend/*.config.js",
-            "*/package.json",
-            "frontend/*/next.config.mjs",
+            "*/*/next.config.mjs",
+            "frontend/*/vite.config.*",
+            "backend | frontend/*/missing",
             "vite.config.*",
             "../repo/frontend",
             "/frontend",
@@ -679,7 +687,7 @@ class DetectTests(TempDirTestCase):
             ],
         )
         self.assertEqual(results[0].found, ("backend/manage.py", "frontend/package.json", "frontend/vite.config.*"))
-        self.assertEqual(results[1].missing, ("frontend/app.*",))
+        self.assertEqual(results[1].missing, ("frontend/app.* | frontend/apps/*/app.*",))
 
     def test_no_matches_in_an_empty_folder(self):
         self.assertEqual(detect(self.root, load_presets()), [])

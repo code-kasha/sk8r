@@ -216,8 +216,20 @@ def after_sk8r_write(old: Config | None, new: Config, how: str) -> bool:
     return True
 
 
+def changes(current: Status, limit: int | None = None) -> list[str]:
+    """The added and removed lines, ``added: ...`` then ``removed: ...``, at most ``limit`` (G9)."""
+    lines = [f"added: {line}" for line in current.added] + [f"removed: {line}" for line in current.removed]
+    if limit is not None and len(lines) > limit:
+        return [*lines[:limit], f"and {len(lines) - limit} more (sk8r trust lists them)"]
+    return lines
+
+
 def describe(current: Status, config: Config) -> str:
-    """The surface for a person: what changed (if anything), then every line with its program."""
+    """The surface for a person: every line with its program, then what changed, nearest the prompt.
+
+    A changed project can list dozens of commands; the changes come last so they stay on screen
+    above the question instead of scrolling away (G9).
+    """
     from sk8r.programs import program_name
     from sk8r.start import describe_program
 
@@ -229,8 +241,6 @@ def describe(current: Status, config: Config) -> str:
     }[current.state]
     lines = [heading]
     if current.state == "changed":
-        lines += [f"  + {line}" for line in current.added]
-        lines += [f"  - {line}" for line in current.removed]
         lines.append("  All commands now:")
     for item in items(config):
         lines.append(f"    {item.text}")
@@ -238,6 +248,9 @@ def describe(current: Status, config: Config) -> str:
             folder = root.joinpath(*item.folder.parts)
             lines.append(f"      program: {describe_program(root, folder, program_name(folder, item.program))}")
     lines.append(f"  Approvals are stored in {store_path()}, outside the repository.")
+    if current.state == "changed":
+        lines.append(f"  Changed since you approved them ({len(current.added)} added, {len(current.removed)} removed):")
+        lines += [f"    {line}" for line in changes(current)]
     return "\n".join(lines)
 
 

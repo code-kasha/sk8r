@@ -1,9 +1,12 @@
-"""Direct, backed-up writes of the visible T3 project buttons."""
+"""Direct, backed-up writes of the visible T3 project buttons.
+
+sk8r writes only the buttons it owns, only for the one T3 project it is given, in the two lists
+where T3 itself keeps project buttons. T3 project defaults are written only on request.
+"""
 
 import copy
 import json
 import os
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -85,21 +88,10 @@ def plan(
 
 
 def backup(path: Path, old: bytes | None) -> str | None:
-    """Create an exclusive timestamped backup, never replacing a previous one."""
-    if old is None:
-        return None
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    base = path.with_name(path.name + ".bak-sk8r-" + stamp)
-    candidate = base
-    index = 0
-    while True:
-        try:
-            with candidate.open("xb") as handle:
-                handle.write(old)
-            return str(candidate)
-        except FileExistsError:
-            index += 1
-            candidate = base.with_name(base.name + f"-{index}")
+    """Back up ``path``'s previous bytes in sk8r's own folder (never beside T3's file); keep the last 3."""
+    from sk8r.t3state import backup as keep
+
+    return keep(old)
 
 
 def write(path: Path, old: bytes | None, new: bytes) -> str | None:

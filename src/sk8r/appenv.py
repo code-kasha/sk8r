@@ -77,7 +77,12 @@ def parse(raw: bytes) -> dict[str, tuple[int, bool, int, int]]:
 
 
 def inspect(root: Path, env: dict[str, Any]) -> tuple[Path, bytes | None, list[str], list[str]]:
-    """Return required absent and empty key names, and the subset covered by defaults."""
+    """Return required absent and empty key names, and the subset covered by defaults.
+
+    The project decides which keys matter (G5): the example file's keys and the explicitly
+    ``required`` ones. A default fills only such a key; without an example file and with nothing
+    required, nothing is written, because sk8r cannot know what the app reads.
+    """
     path = resolve_inside(root, validate_relative(env.get("file", ".env")))
     raw = read_regular(path)
     example = resolve_inside(root, validate_relative(env.get("example", ".env.example")))

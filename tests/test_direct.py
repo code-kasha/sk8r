@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from support import init_repo, run_cli
 
-from sk8r import journal, t3settings
+from sk8r import journal, t3settings, t3state
 from sk8r.git import run_git
 from sk8r.safewrite import SafeWriteError
 
@@ -24,6 +24,13 @@ class DirectTests(unittest.TestCase):
         self.root = init_repo(Path(self.temp.name) / "repo")
         self.settings = Path(self.temp.name) / "settings.json"
         self.settings.write_bytes(b'{"favorites": [1]}')
+        environment = patch.dict("os.environ", {"SK8R_DEFAULTS": str(Path(self.temp.name) / "user" / "defaults.toml")})
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def backups(self):
+        folder = t3state.backups_folder()
+        return sorted(folder.iterdir()) if folder.exists() else []
 
     def apply(self, scripts=None):
         scripts = scripts if scripts is not None else [SCRIPT]
@@ -42,12 +49,13 @@ class DirectTests(unittest.TestCase):
         original = self.settings.read_bytes()
         old, new = self.apply()
         self.assertEqual(new, json.dumps(json.loads(new), indent=2).encode())
-        backups = list(self.settings.parent.glob("*.bak-sk8r-*"))
+        self.assertFalse(list(self.settings.parent.glob("*.bak-sk8r-*")))
+        backups = self.backups()
         self.assertEqual(len(backups), 1)
         self.assertEqual(backups[0].read_bytes(), old)
         self.assertEqual(t3settings.plan(self.settings, "project", [SCRIPT]), (new, new))
         self.apply()
-        self.assertEqual(len(list(self.settings.parent.glob("*.bak-sk8r-*"))), 1)
+        self.assertEqual(len(self.backups()), 1)
         self.assertEqual(self.undo(yes=True), 0)
         self.assertEqual(self.settings.read_bytes(), original)
         self.assertEqual(journal.read(self.root)[1], [])
@@ -89,7 +97,7 @@ class DirectTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 t3settings.plan(self.settings, "project", [SCRIPT])
             self.assertEqual(self.settings.read_bytes(), raw)
-        self.assertFalse(list(self.settings.parent.glob("*.bak-sk8r-*")))
+        self.assertFalse(self.backups())
 
     def test_files_kinds_changed_and_appended(self):
         created = self.root / "created"
@@ -235,7 +243,18 @@ class DirectTests(unittest.TestCase):
             str(self.settings),
         )
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(json.loads(out)["t3_settings"]["status"], "skipped")
+        # The first run remembered the T3 project, so a later run needs no --t3-project (D20).
+        data = json.loads(out)
+        self.assertEqual((data["t3_mode"], data["t3_project_source"]), ("settings", "remembered"))
+        self.assertEqual(data["t3_settings"]["project"], "project")
+        self.assertFalse((self.root / "t3.json").exists())
+        t3state.projects_path().unlink()
+        code, out, err = run_cli(
+            "run", "--no-setup", "--no-env", "--no-verify", "--project", str(self.root), "--dry-run", "--json"
+        )
+        self.assertEqual(code, 0, out + err)
+        data = json.loads(out)
+        self.assertEqual((data["t3_mode"], data["t3_settings"]["status"]), ("file", "skipped"))
 
     def test_init_and_replace_journal_roundtrip(self):
         from sk8r.init import plan_init, plan_replace, write_plan

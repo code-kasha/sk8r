@@ -59,7 +59,7 @@ Agent:  Here is the plan:
         1. Write sk8r.toml (preset django, python=uv inferred from uv.lock)
         2. Write 3 run buttons into T3 Code (backup first)
         3. Setup: uv sync
-        4. Add app settings to .env: SECRET_KEY, ALLOWED_HOSTS, DATABASE_URL, DEBUG (names only)
+        4. Add app settings for dev to .env: SECRET_KEY, DEBUG (names only)
         5. Start check: wait for http://127.0.0.1:8000/admin/login/, then stop
         Approve?
 You:    approve it
@@ -139,6 +139,9 @@ sk8r status                                       # progress, next tasks, warnin
   encoding, and writing atomically. Name clashes stop with a list; `--rename old=new` resolves them.
 - **Browse and inspect:** `sk8r presets list`, `presets show <name>` (the exact TOML) and
   `presets detect` (read-only).
+- **Your project's own presets** in `.sk8r/presets/<name>.toml` are found first and win when they
+  match; `sk8r doctor` warns (`preset-drift`) when a profile no longer matches its project preset.
+- **Workspaces:** an Expo app inside a pnpm or yarn workspace (`frontend/apps/<app>/`) is detected.
 - **Repair a generated profile:** `sk8r init --replace <profile> --dry-run` shows a diff and
   replaces only a profile that `init` generated and nobody edited.
 
@@ -167,10 +170,11 @@ sk8r status                                       # progress, next tasks, warnin
 
 #### 5. App settings — `.env` defaults
 
-- **Fills only what is missing.** Required keys come from `.env.example` and the preset; a key is
-  added only when it is missing or empty.
-- **Local-development defaults** for Django: a SQLite `DATABASE_URL`, a generated `SECRET_KEY`,
-  `DEBUG=True` and `ALLOWED_HOSTS=localhost,127.0.0.1`. Add your own with `sk8r defaults`.
+- **Fills only what your project lists.** The keys come from your `.env.example` (and any you mark
+  required); a key is added only when it is missing or empty. No example file, nothing written.
+- **Local-development defaults** for Django, in the `.env` beside `manage.py`: a generated
+  `SECRET_KEY`, `DEBUG=True` and `ALLOWED_HOSTS=localhost,127.0.0.1`, for the keys your example
+  lists. Never a database URL. Add your own with `sk8r defaults`.
 - **Names only.** Values are never printed, logged or stored by sk8r, and values you set are never
   changed.
 - **Gated start.** Until required keys are filled, doctor reports `env-missing` and `start` waits.
@@ -189,14 +193,18 @@ sk8r status                                       # progress, next tasks, warnin
 #### 7. Editor run buttons — T3 Code
 
 - **Buttons written for you.** One button per tab and one per setup, written straight into T3's
-  project settings (with a timestamped backup first) and/or a shared `t3.json`
-  (`--t3 file|settings|both|off`).
-- **Only sk8r's entries.** Existing scripts are kept; only entries whose id starts with `sk8r-` are
-  replaced.
-- **Project defaults for T3:** the model and thread mode (local or worktree) you prefer, applied to
-  every project you set up; different existing values are kept unless you override them.
-- **Import path** for any setup without direct settings access: import `t3.json` in T3's project
-  settings.
+  project settings when sk8r knows the T3 project, and into a shared `t3.json` otherwise
+  (`--t3 auto|file|settings|both|off`, default `auto`). The model in T3 passes the project id
+  once; sk8r remembers it for the repository.
+- **Only sk8r's entries, only this project.** sk8r writes its own buttons for the one project it
+  was given, and nothing else in T3's settings. Ids fit T3's rule (at most 24 characters).
+- **No clutter.** Backups of T3's settings go into sk8r's own folder, newest 3 kept. `sk8r doctor`
+  reports sk8r buttons left behind (a repository gone, a project id replaced), and
+  `sk8r t3 clean` removes them after showing them.
+- **Project defaults for T3, on request:** the model and thread mode (local or worktree) you
+  prefer, written into a project only with `sk8r run --t3-defaults`; different existing values are
+  kept unless you override them.
+- **A blocked profile doesn't cost the others their buttons:** it is left out with a warning.
 
 #### 8. Readiness check — `sk8r doctor`
 
@@ -309,10 +317,11 @@ Planned, in roughly this order. None of these ship yet.
 2. **Check.** `sk8r doctor` explains what is missing and how to fix it, without changing anything.
 3. **Install.** Declared setup runs only after your yes: create the venv, install requirements,
    `pnpm install`. Completion is recorded, so an empty or outdated `.venv` never counts as ready.
-4. **Configure.** Missing local-development settings are added to `.env`. Values you set are never
-   changed, and values are never printed.
-5. **Buttons.** Run buttons go into your editor's project settings (T3 Code today) and a shared
-   `t3.json`, with a backup first.
+4. **Configure.** Missing local-development settings your example file lists are added to the
+   app's `.env`, named in the plan first. Values you set are never changed, and values are never
+   printed.
+5. **Buttons.** Run buttons go into your editor's project settings (T3 Code today), with a backup
+   first, or into a shared `t3.json` when sk8r doesn't know the project yet.
 6. **Verify.** sk8r starts each server in the background, waits for a real HTTP answer, stops it,
    and confirms the port is free. It refuses ports already in use and never touches your servers.
 7. **Brief.** Optionally, `sk8r pack init` adds a context pack that the next AI session reads first,
@@ -349,6 +358,7 @@ always win.
 | `sk8r doctor [profile]` | Read-only readiness check with fixes (`--json` for tools) |
 | `sk8r undo` | Reverse every change sk8r made in this project |
 | `sk8r trust` | Show, approve (`--yes`) or revoke the commands a project may run |
+| `sk8r t3 clean` | Remove sk8r buttons left in T3's settings, after showing them |
 | `sk8r presets list\|show\|detect` | The preset catalogue, a preset's exact profiles, matching presets |
 | `sk8r init --preset <name>` | Add a preset's profiles to `sk8r.toml` (append-only, atomic) |
 | `sk8r config check` | Validate `sk8r.toml` without running anything |
@@ -372,6 +382,7 @@ Commands that write offer `--dry-run`; those that report offer `--json`. Every c
 | `t3.json` | Repository root, committed | Shared T3 Code run buttons (only `sk8r-` entries are sk8r's) |
 | `docs/context-pack.md` | Repository, committed | The AI briefing; sk8r owns only its generated block |
 | `defaults.toml` | `%APPDATA%\sk8r\` on Windows, `~/.config/sk8r/` elsewhere | Your personal preferences |
+| `trust.json`, `t3-projects.json`, `t3-backups/` | Beside `defaults.toml` | Approved commands, each repository's T3 project id, the newest 3 backups of T3's settings |
 | Journal, setup records, verify logs | Under Git's own folder (`.git/sk8r/`) | Undo history and local state; never committed |
 
 ## Platforms

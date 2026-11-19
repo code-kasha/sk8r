@@ -562,7 +562,7 @@ class PresetsCommandTests(InitTestCase):
         self.assertTrue(lines[1].startswith("  django-vite: match; "))
         self.assertEqual(lines[2], "    found: backend/manage.py, frontend/package.json, frontend/vite.config.*")
         self.assertTrue(lines[3].startswith("  django-expo: partial (2 of 3); "))
-        self.assertEqual(lines[5], "    missing: frontend/app.*")
+        self.assertEqual(lines[5], "    missing: frontend/app.* | frontend/apps/*/app.*")
         self.assertIn("Nothing was written.", lines[-1])
         self.assertEqual(listing(self.root), before)
         self.assertFalse(self.target.exists())

@@ -11,11 +11,12 @@ in a T3 Code thread for your project, ask the model:
 
 The model checks readiness and shows you the whole plan as a numbered list (configuration,
 `t3.json`, T3 buttons, setup commands, `.env` keys to add, start checks). After **one yes** it
-carries all of it out and reports four states separately. In detail, it writes `sk8r.toml`, `t3.json` and the buttons themselves: it finds
+carries all of it out and reports four states separately. In detail, it writes `sk8r.toml` and the buttons themselves: it finds
 the T3 project id (`t3_project_list`, matching the folder) and passes `--t3-project <id>`, so
 sk8r writes the buttons straight into T3's settings. **The buttons appear in T3; if they don’t, press Ctrl+R.**
-Without a project id, import `t3.json` instead: Settings → Projects → your project → import
-repository actions.
+sk8r remembers the id on this machine, so later runs need no `--t3-project`. Without a project
+id, sk8r writes `t3.json` instead; T3 has no import for it, so add the buttons by hand in T3's
+project settings or rerun from a T3 thread.
 
 **Undo.** sk8r records every change it makes in a project (under Git's own folder):
 `sk8r.toml`, `t3.json`, its T3 buttons, setup records, and files or folders that setup created.
@@ -31,8 +32,10 @@ model and never edits T3's internal state.
 sk8r run --dry-run                     show everything, write nothing
 sk8r run                               identify, check, then confirm each write
 sk8r run --preset <name> --set k=v     choose the preset when detection is not sure
-sk8r run --t3 file|settings|tool|both|off   where the buttons go (default both = file + settings)
-sk8r run --t3-project <id>            the T3 project whose buttons sk8r writes
+sk8r run --t3 auto|file|settings|tool|both|off   where the buttons go (default auto, below)
+sk8r run --t3-project <id>            the T3 project whose buttons sk8r writes (remembered after)
+sk8r run --t3-defaults                also write your T3 model and thread defaults into that project
+sk8r t3 clean [--dry-run] [--yes]     remove sk8r buttons left in T3's settings, after asking
 sk8r undo [--dry-run] [--yes]         reverse every change sk8r made in this project
 sk8r run --no-setup|--no-env|--no-verify   leave parts out of the one-approval plan
 sk8r verify <profile> --tab <t>       launch a tab, wait for an HTTP answer, stop it
@@ -44,12 +47,16 @@ sk8r start <profile> --tab <t> --here  run one tab in the current terminal (what
    profiles and the setup for your choices. An existing `sk8r.toml` with profiles is never rewritten.
 2. **Check.** It runs `sk8r doctor`; blocks stop here, warnings do not.
 3. **Register.** One T3 script per tab (`sk8r start <profile> --tab <tab> --here`) and one per
-   setup (`sk8r setup <profile> --yes`). `file` merges them into the repository's `t3.json`,
+   setup (`sk8r setup <profile> --yes`). Ids follow T3's rule: 1 to 24 of `a-z`, `0-9` and
+   `-`; a longer one keeps its start and ends in a short hash. `auto` (the default) means
+   `settings` when the T3 project is known (given now, or remembered from an earlier run on this
+   machine) and `file` otherwise. `file` merges them into the repository's `t3.json`,
    replacing only scripts whose id starts with `sk8r-`; `settings` writes them into T3's own
-   settings for `--t3-project <id>` (`~/.t3/userdata/settings.json`, override with
-   `--t3-settings` or `SK8R_T3_SETTINGS`), after a timestamped backup beside it, replacing only
+   settings for that project (`~/.t3/userdata/settings.json`, override with
+   `--t3-settings` or `SK8R_T3_SETTINGS`), after a backup in sk8r's own folder, replacing only
    sk8r's entries; `both` does both. `tool` remains for T3's project tool, whose scripts the
-   current T3 does not display.
+   current T3 does not display. A profile that doctor blocks (a missing `requires` path, say) is
+   left out, with a warning; the other profiles still get their buttons.
 
 A new project without `sk8r.toml` is normal: doctor reports `config-missing` as a warning. Only
 a single full preset match is chosen automatically. Preset choices are inferred from the
@@ -61,21 +68,25 @@ Python (`{venv_python}`), with no activation needed. Choosing `plain` next to a 
 warns, and doctor reports `python-deps-unmanaged`. The `django` preset covers Django with
 `manage.py` at the repository root.
 
-**Setup is recorded.** Setup entries may list `inputs` (such as the requirements or lock file).
+**Setup is recorded.** Setup entries may list `inputs` (such as the requirements or lock file;
+for uv and Poetry the presets watch only the lock file, which covers the dependencies, so editing
+tool settings in `pyproject.toml` does not ask for setup).
 When an entry's commands all succeed, `sk8r setup` records it under Git's own folder
 (`git rev-parse --git-path sk8r/setup`, per worktree, never committed). Until then, or after an
 input changes, doctor reports `setup-needed`, and `sk8r start` refuses the tabs that depend on
 that setup, pointing to the setup button. It never installs on its own. Entries are independent:
 a failed `pnpm install` does not stop the Python venv.
 
-**App settings.** A profile's `[run.<profile>.env]` names the file the app reads (default `.env`),
-takes required keys from `.env.example`, and gives local-development defaults (Django presets:
-`DATABASE_URL=sqlite:///db.sqlite3`, a generated `SECRET_KEY`, `DEBUG=True`,
-`ALLOWED_HOSTS=localhost,127.0.0.1`). Setup adds a key only when it is missing or empty, never
-changes a value you set, and shows key names only, never values. Until setup has filled them,
-doctor reports `env-missing` and `sk8r start` waits; keys from the example without a default only
-warn (`env-unset`). `sk8r undo` reverses these edits while the lines are unchanged. The SQLite path
-is relative to the tab's folder (the backend folder for Django presets).
+**App settings.** A profile's `[run.<profile>.env]` names the file the app reads (default `.env`;
+Django presets: beside `manage.py`), takes the keys that matter from its example file (default
+`.env.example`) plus any listed in `required`, and gives local-development defaults (Django
+presets: a generated `SECRET_KEY`, `DEBUG=True`, `ALLOWED_HOSTS=localhost,127.0.0.1`; never a
+database). A default fills only a key the example lists or `required` names; without either,
+nothing is written. `sk8r setup` and `sk8r run` show the file and key names before writing. Setup
+adds a key only when it is missing or empty, never changes a value you set, and shows key names
+only, never values. Until setup has filled them, doctor reports `env-missing` and `sk8r start`
+waits; keys from the example without a default only warn (`env-unset`). `sk8r undo` reverses these
+edits while the lines are unchanged.
 
 **Start check.** Tabs may set `check_url` (Django presets: `/admin/login/`; Vite: port 5173) and
 `check_timeout`. `sk8r verify` refuses if the port is already in use, starts the tab in the
@@ -86,7 +97,7 @@ also gets a "check" button in T3.
 **Repairing a generated profile.** `sk8r init --preset <name> [--set k=v] --replace <profile>
 --dry-run` shows a diff; approve with `--yes`. Only a profile that `sk8r init` generated and nobody
 edited is replaced; otherwise the diff is printed for a manual edit. Afterwards run `sk8r run`
-again and, if `t3.json` changed, import it in T3 once more.
+again to refresh the T3 buttons.
 
 **Four states, reported separately:** *configured* (`sk8r.toml` written), *dependencies
 installed* (setup recorded), *dry-run verified* (doctor or `--dry-run` passed: programs and paths
@@ -95,7 +106,8 @@ exist, nothing more), and *launched* (the application actually started).
 Every write is shown first and needs a yes or `--yes`; without a terminal it exits 1
 ("confirmation required"). Settings: optional per-tab `preview_url`, per-profile
 `setup_on_worktree` (requires command approval), and `[t3] register`. Doctor adds
-`t3-file-stale`, `t3-file-invalid` and `t3-worktree-untrusted`.
+`t3-file-stale`, `t3-file-invalid`, `t3-worktree-untrusted` and `t3-leftovers`, and for
+profiles added from a project preset (`.sk8r/presets/`), `preset-drift` and `preset-invalid`.
 
 Automatic worktree setup (`setup_on_worktree`) is enabled only after command approval.
 Doctor reports `t3-worktree-untrusted` for automatic setup in an unapproved repository;
@@ -131,7 +143,7 @@ sk8r doctor [profile [variant]]        check readiness without changing anything
 sk8r start dev --launcher print        auto (default), wt, tmux, terminal or print
 sk8r setup dev [--dry-run] [--yes]     show, confirm and run the profile's declared setup
 sk8r shortcut powershell|bash|zsh      print a `start` function to add to your shell
-sk8r presets list                      the preset catalogue
+sk8r presets list                      the preset catalogue, with this project's own (.sk8r/presets)
 sk8r presets show <name> [--set k=v]   the exact profiles a preset would add
 sk8r presets detect                    which presets match this repository (read-only)
 sk8r init --preset <name> [--set k=v] [--rename old=new] [--dry-run]
@@ -234,7 +246,10 @@ leaves files edited since adoption alone.
 generated block between its two marker lines with the same facts as `sk8r status`, on the
 records branch only, and keeps every other byte of the file. The block changes only when the
 plan's facts change, so a committed pack stays current; `pack.recent_commits` (default 0)
-adds a commit list, which then changes the pack with every commit.
+adds a commit list, which then changes the pack with every commit. `pack.max_task_chars`
+(default 0, no limit) cuts longer task titles with an ellipsis, keeping each `file:line`
+reference, so long task lines do not fill the size budget. `sk8r run` offers `sk8r pack init`
+only to a project without a context pack.
 
 ```text
 sk8r pack              refresh the block (never stages)
@@ -287,6 +302,9 @@ only as a short tag, never printed). Their SHA-256 is the fingerprint you approv
   (or `--yes` after you approved the plan in chat) covers them.
 - Configuration that sk8r writes itself (`sk8r run` from a preset, `sk8r init`) is approved
   automatically, unless the file already held commands you had not approved.
+- When the commands changed, `sk8r trust` and the approval prompt list them all and then,
+  last, right above the question, what changed: `added: ...` and `removed: ...` lines. Doctor's
+  `trust-changed` names up to three of them.
 - `sk8r doctor` reports `trust-needed`, `trust-changed` or `trust-ready`; `start --dry-run`
   shows the state without asking. Commands that only read (`status`, `pack`, `doctor`) need no
   approval.
@@ -312,8 +330,9 @@ Flags win over project settings, file inference, user defaults and preset defaul
 Environment defaults merge under the profile's defaults; existing application values
 are preserved and diagnostics show names only.
 
-T3 project defaults share the buttons' backed-up atomic write and project undo.
-Existing different T3 values are kept unless `run --t3-defaults-override` is supplied.
+T3 project defaults share the buttons' backed-up atomic write and project undo, and are
+written only with `run --t3-defaults` (D20). Existing different T3 values are kept unless
+`run --t3-defaults-override` is supplied.
 `--t3-settings` wins over `SK8R_T3_SETTINGS`, user defaults and the built-in path.
 
 Set a T3 model with `sk8r defaults set t3.project.model claudeAgent/claude-opus-5-5`

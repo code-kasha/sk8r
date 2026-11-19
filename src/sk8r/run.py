@@ -12,13 +12,26 @@ from pathlib import Path
 from typing import Any
 
 from sk8r.config import is_loopback_url, load_config, parse_config
-from sk8r.doctor import Report, diagnose
+from sk8r.doctor import Report, diagnose, registration_scope
 from sk8r.git import find_root
 from sk8r.init import plan_init, write_plan
 from sk8r.presets import detect, load_preset, load_presets, preset_names
 from sk8r.safewrite import SafeWriteError
 from sk8r.start import build_plan
 from sk8r.t3 import build_scripts, merge_scripts, owned_scripts, read_t3
+
+NO_PROJECT_HINT = (
+    "T3 has no import for t3.json: run sk8r run from a T3 thread (its model passes --t3-project and "
+    "sk8r remembers it), or add the buttons by hand in T3's project settings."
+)
+
+
+def _pack_adopted(root: Path, config: Any) -> bool:
+    """Whether this project already has a context pack, configured or on disk."""
+    if config is not None and config.project.pack_explicit:
+        return True
+    pack = config.project.pack if config is not None else "docs/context-pack.md"
+    return (root / pack).is_file()
 
 
 def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
@@ -38,7 +51,7 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
         "doctor": None,
         "scripts": [],
         "t3_import_needed": False,
-        "t3_mode": args.t3 or (config.t3_register if config else "both"),
+        "t3_mode": args.t3 or (config.t3_register if config else "auto"),
         "t3_file": {"path": str(root / "t3.json"), "status": "unchanged"},
         "ready": False,
         "t3_settings": {
@@ -81,7 +94,7 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
     if config is None or not config.run:
         name = args.preset
         if name is None:
-            matches = detect(root, load_presets())
+            matches = detect(root, load_presets(root))
             identified["candidates"] = [
                 {"preset": m.preset.name, "full": m.full, "missing": list(m.missing)} for m in matches
             ]
@@ -93,6 +106,15 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
                     file=output,
                 )
             full = [m for m in matches if m.full]
+            own = [m for m in full if m.preset.origin == "project"]
+            if len(full) > 1 and len(own) == 1:
+                # The repository's own preset (G1) wins over shipped ones that also match.
+                print(
+                    f"Using {own[0].preset.label}; it also matches: "
+                    + ", ".join(m.preset.name for m in full if m is not own[0]),
+                    file=output,
+                )
+                full = own
             if len(full) != 1:
                 if matches:
                     message = (
@@ -102,12 +124,12 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
                     )
                 else:
                     message = "No preset matches this repository; choose one with --preset: " + ", ".join(
-                        preset_names()
+                        preset_names(root)
                     )
                 print(message, file=output)
                 return finish(1)
             name = full[0].preset.name
-        preset = load_preset(name)
+        preset = load_preset(name, root)
         identified["choices"] = preset.identify(root, values)
         print(preset.preview(root, values), file=output)
         plan = plan_init(root, preset, values)
@@ -139,7 +161,8 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
                 print(message, file=output)
 
         actions.append(adopt)
-    elif not args.json:
+    elif not args.json and not _pack_adopted(root, config):
+        # G6: offered only to a project without a context pack.
         print("Optional: sk8r pack init adopts the context pack", file=output)
     from sk8r.appenv import inspect
 
@@ -147,10 +170,26 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
     for name, profile in config.run.items():
         if profile.env is not None:
             _, _, missing, keys = inspect(root, profile.env)
-            data["env"][name] = {"would_add": keys, "missing": missing}
-            print(f"App settings setup ({name}): " + ", ".join(keys), file=output)
+            target = (root / profile.env.get("file", ".env")).relative_to(root).as_posix()
+            data["env"][name] = {"would_add": keys, "missing": missing, "file": target}
+            if keys:
+                print(f"App settings setup ({name}, {target}): " + ", ".join(keys), file=output)
+    from sk8r import t3state
+
+    try:
+        remembered = t3state.remembered(root)
+    except t3state.T3StateError as exc:
+        print(f"sk8r: {exc}", file=sys.stderr)
+        return finish(1)
+    t3_project = args.t3_project or remembered
     mode = args.t3 or config.t3_register
+    if mode == "auto":
+        # D20: straight into T3's settings when the project is known; otherwise t3.json to add by hand.
+        mode = "settings" if t3_project else "file"
     data["t3_mode"] = mode
+    data["t3_project_source"] = "given" if args.t3_project else "remembered" if remembered else None
+    if remembered and not args.t3_project and mode in ("settings", "both"):
+        print(f"T3 project {remembered}: remembered from an earlier sk8r run on this machine.", file=output)
     report = diagnose(root, config_override=config)
     data["doctor"] = report.data()
     print(
@@ -169,13 +208,20 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
     if not approved and any(p.setup_on_worktree for p in config.run.values()):
         print("Automatic worktree setup waits for approval (sk8r trust); this plan approves it.", file=output)
     data["scripts"] = scripts
-    registration_blocked = any(
-        f.level == "block"
-        and not (f.code == "program-missing" and f.fix.command and f.fix.command[:2] == ("sk8r", "setup"))
-        for f in report.findings
-    )
-    if registration_blocked:
+    scope, skipped = registration_scope(config, report.findings)
+    data["skipped_profiles"] = list(skipped)
+    if scope is None:
         return finish(0 if args.dry_run else 1)
+    if skipped:
+        # One profile that cannot start yet must not cost every other profile its buttons (G2).
+        names = ", ".join(skipped)
+        print(
+            f"Left out of T3 for now: {names} (blocked above). Their buttons, setup and checks wait until "
+            "doctor is clear for them; run sk8r run again then.",
+            file=output,
+        )
+        scripts = build_scripts(scope, trusted=True)
+        data["scripts"] = scripts
     if mode in ("file", "tool", "both"):
         path = root / "t3.json"
         try:
@@ -196,11 +242,8 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
             new = (json.dumps(merge_scripts(existing, scripts), indent=2, ensure_ascii=False) + "\n").encode("utf-8")
             data["t3_file"]["status"] = "would change"
             data["t3_import_needed"] = True
-            if not args.t3_project:
-                print(
-                    f"In T3, import it: Settings → Projects → {config.project.name} → import repository actions.",
-                    file=output,
-                )
+            if not t3_project:
+                print(NO_PROJECT_HINT, file=output)
             if args.json:
                 print(f"{path}:\n{new.decode('utf-8')}", file=output)
             data["plan"].append({"action": "t3.json", "path": str(path)})
@@ -226,17 +269,17 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
     from sk8r.t3settings import settings_path
     from sk8r.t3settings import write as settings_write
 
-    path = settings_path(args.t3_settings) if args.t3_project and mode in ("settings", "both") else args.t3_settings
+    path = settings_path(args.t3_settings) if t3_project and mode in ("settings", "both") else args.t3_settings
     data["t3_settings"] = {
         "path": str(path) if path is not None else None,
-        "project": args.t3_project,
+        "project": t3_project,
         "status": "skipped",
         "backup": None,
     }
     data["t3_reload_needed"] = False
     if mode in ("settings", "both"):
-        if not args.t3_project:
-            print("T3 settings skipped: --t3-project <id> is required; import t3.json as a fallback.", file=output)
+        if not t3_project:
+            print("T3 settings skipped: no T3 project id. " + NO_PROJECT_HINT, file=output)
         else:
             assert path is not None
             project_defaults = {}
@@ -245,10 +288,18 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
                 project_defaults["defaultModelSelection"] = {"instanceId": model["instance"], "model": model["model"]}
             if "t3.project.thread_env_mode" in user:
                 project_defaults["defaultThreadEnvMode"] = user["t3.project.thread_env_mode"]
+            if project_defaults and not (args.t3_defaults or args.t3_defaults_override):
+                # D20: your model and thread defaults go into a T3 project only when asked.
+                print(
+                    "Your T3 project defaults (model, threads) are not written; add --t3-defaults to set them "
+                    "for this project.",
+                    file=output,
+                )
+                project_defaults = {}
             old_settings, new_settings = settings_plan(
-                path, args.t3_project, scripts, project_defaults, args.t3_defaults_override
+                path, t3_project, scripts, project_defaults, args.t3_defaults_override
             )
-            before = json.loads(old_settings or b"{}").get("projectSettingsOverrides", {}).get(args.t3_project, {})
+            before = json.loads(old_settings or b"{}").get("projectSettingsOverrides", {}).get(t3_project, {})
             for key, value in project_defaults.items():
                 kept = key in before and before[key] != value and not args.t3_defaults_override
                 label = (
@@ -262,8 +313,8 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
             data["t3_settings"]["status"] = "unchanged"
             if old_settings != new_settings:
                 data["t3_settings"]["status"] = "skipped"
-                print(f"Update sk8r buttons in {path} for project {args.t3_project}.", file=output)
-                data["plan"].append({"action": "T3 settings", "path": str(path), "project": args.t3_project})
+                print(f"Update sk8r buttons in {path} for project {t3_project}.", file=output)
+                data["plan"].append({"action": "T3 settings", "path": str(path), "project": t3_project})
 
                 def write_settings() -> None:
                     saved = settings_write(path, old_settings, new_settings)
@@ -274,7 +325,7 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
                         old_settings,
                         new_settings,
                         command="sk8r run",
-                        project=args.t3_project,
+                        project=t3_project,
                         scripts=scripts,
                         backup=saved,
                     )
@@ -288,15 +339,22 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
     from sk8r.setup_records import needed
     from sk8r.verify import display, verify_tab
 
-    for name, profile in config.run.items():
+    for name, profile in scope.run.items():
         if not args.no_setup:
             for entry in profile.setup:
                 data["plan"].append(
                     {"action": "setup", "profile": name, "dir": str(entry.dir), "commands": entry.commands}
                 )
-        if not args.no_env and profile.env is not None:
-            data["plan"].append({"action": "env", "profile": name, "keys": data["env"][name]["would_add"]})
-    for name, profile in config.run.items():
+        if not args.no_env and profile.env is not None and data["env"][name]["would_add"]:
+            data["plan"].append(
+                {
+                    "action": "env",
+                    "profile": name,
+                    "keys": data["env"][name]["would_add"],
+                    "file": data["env"][name]["file"],
+                }
+            )
+    for name, profile in scope.run.items():
         if not args.no_verify:
             for tab in sorted(profile.tabs, key=lambda t: t.title != "backend"):
                 if is_loopback_url(tab.check_url or tab.preview_url):
@@ -340,6 +398,12 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
     if not args.dry_run:
         for action in actions:
             action()
+        if args.t3_project and mode in ("settings", "both") and args.t3_project != remembered:
+            t3state.remember(root, args.t3_project)
+            print(
+                f"Remembered T3 project {args.t3_project} for this repository; later runs need no --t3-project.",
+                file=output,
+            )
         try:
             if identified["written"]:
                 trust.record(load_config(root), "written by sk8r run")
@@ -351,7 +415,7 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
             print(f"sk8r: {exc}", file=sys.stderr)
             return finish(1)
     failed = False
-    for name, profile in config.run.items():
+    for name, profile in scope.run.items():
         setup_config = replace(
             config,
             run={
@@ -389,7 +453,9 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
         tabs = {}
         for tab in sorted(profile.tabs, key=lambda t: t.title != "backend"):
             reason = (
-                "dry run: nothing launched"
+                "left out: doctor blocked this profile"
+                if name in skipped
+                else "dry run: nothing launched"
                 if args.dry_run
                 else "verification disabled"
                 if args.no_verify
@@ -400,7 +466,8 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
                 else "cannot verify: no check_url or preview_url"
             )
             if (
-                not args.dry_run
+                name not in skipped
+                and not args.dry_run
                 and not args.no_verify
                 and not setup_failed
                 and is_loopback_url(tab.check_url or tab.preview_url)
@@ -470,7 +537,10 @@ def describe_actions(data: dict[str, Any], profiles: tuple[str, ...]) -> str:
             commands = "; ".join(" ".join(command) for command in action["commands"])
             text = f"Setup {action['profile']} in {action['dir']}: {commands}"
         elif kind == "env":
-            text = f"Add app settings for {action['profile']}: {', '.join(action['keys']) or 'none'} (names only)"
+            text = (
+                f"Add app settings for {action['profile']} to {action['file']}: "
+                f"{', '.join(action['keys']) or 'none'} (names only)"
+            )
         elif kind == "trust":
             what = "first time" if action["state"] == "needed" else "changed since you approved them"
             body = "\n".join("   " + line for line in action["description"].splitlines())

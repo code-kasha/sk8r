@@ -124,12 +124,22 @@ class RegistrationTests(TempDirTestCase):
         self.assertEqual(self.cli("--preset", "python-server")[0], 2)
         self.assertIn("launching moved", run_cli("run", "--no-setup", "--no-env", "--no-verify", "dev")[2])
 
+    def test_pack_hint_only_without_a_context_pack(self):
+        hint = "Optional: sk8r pack init adopts the context pack"
+        with patch("sk8r.run.diagnose", return_value=Report(())):
+            self.assertIn(hint, self.cli("--dry-run")[1])
+            (self.root / "docs").mkdir()
+            (self.root / "docs" / "context-pack.md").write_text("# Pack" + chr(10), encoding="utf-8")
+            self.assertNotIn(hint, self.cli("--dry-run")[1])  # G6
+
     def test_import_hint_and_json_written_unchanged_tool_only(self):
-        hint = "In T3, import it: Settings → Projects → test → import repository actions."
+        from sk8r.run import NO_PROJECT_HINT as hint
+
         with patch("sk8r.run.diagnose", return_value=Report(())):
             code, out, err = self.cli("--dry-run")
             self.assertEqual((code, err), (0, ""))
             self.assertIn(hint, out.splitlines())
+            self.assertIn('"t3_mode": "file"', self.cli("--dry-run", "--json")[1])
             code, out, err = self.cli("--yes", "--json")
             self.assertEqual(code, 0)
             self.assertEqual(json.loads(out)["t3_file"]["status"], "written")

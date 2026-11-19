@@ -125,7 +125,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("variant", nargs="?")
     run.add_argument("--preset")
     run.add_argument("--set", dest="values", action="append", default=[], type=_pair)
-    run.add_argument("--t3", choices=("file", "settings", "tool", "both", "off"))
+    run.add_argument("--t3", choices=("auto", "file", "settings", "tool", "both", "off"))
     for flag in ("--no-setup", "--no-env", "--no-verify"):
         run.add_argument(flag, action="store_true")
     run.add_argument("--yes", action="store_true")
@@ -159,7 +159,9 @@ def build_parser() -> argparse.ArgumentParser:
     set_help = "set a preset parameter, e.g. --set port=8001 (repeatable)"
     rename_help = "add a preset profile under another name, e.g. --rename dev=web (repeatable)"
 
-    presets = commands.add_parser("presets", help="browse the profile presets shipped with sk8r")
+    presets = commands.add_parser(
+        "presets", help="browse the profile presets shipped with sk8r and the project's own (.sk8r/presets)"
+    )
     presets.set_defaults(presets_help=presets.format_help)
     preset_actions = presets.add_subparsers(dest="presets_action", metavar="<action>")
     preset_actions.add_parser(
@@ -203,6 +205,7 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--dry-run", action="store_true", help="print the target and the exact text without writing")
     init.add_argument("--project", type=Path, metavar="PATH", help=project_help)
 
+    run.add_argument("--t3-defaults", action="store_true", help="also write your T3 project defaults (model, threads)")
     run.add_argument("--t3-defaults-override", action="store_true")
     run.add_argument("--t3-project")
     run.add_argument("--t3-settings", type=Path)
@@ -216,6 +219,21 @@ def build_parser() -> argparse.ArgumentParser:
     trust_choice.add_argument("--yes", action="store_true", help="approve the current commands")
     trust_choice.add_argument("--revoke", action="store_true", help="remove this project's approval")
     trust_parser.add_argument("--json", action="store_true")
+    t3_parser = commands.add_parser("t3", help="sk8r's buttons in T3's settings")
+    t3_actions = t3_parser.add_subparsers(dest="t3_action", required=True)
+    clean = t3_actions.add_parser(
+        "clean",
+        help="remove sk8r buttons left in T3's settings and old sk8r backups, after asking",
+        description=(
+            "Remove sk8r's buttons from T3 projects whose repository is gone or whose id was replaced, "
+            "and old sk8r backups beside T3's settings. Nothing else in T3's settings is touched."
+        ),
+    )
+    clean.add_argument("--project", action="append", default=[], metavar="ID", help="also clean this T3 project")
+    clean.add_argument("--t3-settings", type=Path, metavar="PATH")
+    clean.add_argument("--dry-run", action="store_true")
+    clean.add_argument("--yes", action="store_true")
+    clean.add_argument("--json", action="store_true")
     undo_parser = commands.add_parser("undo", help="reverse journaled project changes")
     undo_parser.add_argument("--project", type=Path)
     undo_parser.add_argument("--t3-settings", type=Path)
@@ -412,6 +430,18 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             return 1
     if args.command == "trust":
         return trust_command(args)
+    if args.command == "t3":
+        from sk8r import t3state
+        from sk8r.safewrite import SafeWriteError
+        from sk8r.t3settings import settings_path
+
+        try:
+            return t3state.clean(
+                settings_path(args.t3_settings), args.project, dry_run=args.dry_run, yes=args.yes, as_json=args.json
+            )
+        except (OSError, ValueError, SafeWriteError) as exc:
+            print(f"sk8r: {exc}", file=sys.stderr)
+            return EXIT_ERROR
     if args.command == "run":
         if args.profile:
             print(
@@ -438,7 +468,7 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
                             "identified": None,
                             "doctor": None,
                             "scripts": [],
-                            "t3_mode": args.t3 or "both",
+                            "t3_mode": args.t3 or "auto",
                             "t3_file": None,
                             "t3_settings": {
                                 "path": str(args.t3_settings) if args.t3_settings else None,
@@ -542,9 +572,14 @@ def presets_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -
     from sk8r import presets
     from sk8r.tomlwriter import dump_profiles
 
+    try:
+        here = find_root(Path.cwd())
+    except GitError:
+        here = None
     if args.presets_action == "list":
-        for preset in presets.load_presets():
-            print(f"{preset.name}: {preset.description}")
+        for preset in presets.load_presets(here):
+            origin = f" (project preset, {preset.path})" if preset.origin == "project" else ""
+            print(f"{preset.name}{origin}: {preset.description}")
             if preset.tags:
                 print(f"  tags: {', '.join(preset.tags)}")
             if preset.params:
@@ -552,8 +587,8 @@ def presets_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -
         print("Show one: sk8r presets show <name>. Add one: sk8r init --preset <name> --dry-run")
         return EXIT_OK
     if args.presets_action == "show":
-        preset = presets.load_preset(args.name)
         root = find_root(Path.cwd())
+        preset = presets.load_preset(args.name, root)
         overrides = _pairs(parser, "--set", args.values)
         choices = preset.identify(root, overrides)
         print(preset.preview(root, overrides))
@@ -562,7 +597,7 @@ def presets_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -
         return EXIT_OK
 
     root = find_root(args.project or Path.cwd())
-    matches = presets.detect(root, presets.load_presets())
+    matches = presets.detect(root, presets.load_presets(root))
     if not matches:
         print(f"No preset matches the files in {root}.")
         print("Presets look in their default folders; see: sk8r presets list")
@@ -625,8 +660,8 @@ def init_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> i
 
     values = _pairs(parser, "--set", args.values)
     renames = _pairs(parser, "--rename", args.renames)
-    preset = load_preset(args.preset)
     root = find_root(args.project or Path.cwd())
+    preset = load_preset(args.preset, root)
     if args.replace:
         from sk8r.init import plan_replace
 
@@ -668,7 +703,7 @@ def init_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> i
     verb = "Created" if plan.creating else "Updated"
     print(f"{verb} {plan.target}: added {noun} {names} from preset {preset.name}.")
     if args.replace:
-        print("Run sk8r run --t3 file (or both); import repository actions in T3 when t3.json changes.")
+        print("Run sk8r run to refresh the T3 buttons.")
     for name in plan.profiles:
         print(f"Check it: sk8r start {name} --dry-run")
     return EXIT_OK

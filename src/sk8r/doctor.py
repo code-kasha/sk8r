@@ -12,10 +12,12 @@ Stable codes: python-ready/python-too-old, sk8r-version, sk8r-not-on-path,
 sk8r-other-installation/sk8r-path-ready, git-missing/git-version-invalid/git-ready,
 repository-invalid/repository-no-commit/repository-ready/repository-unverified, config-missing/config-invalid/config-ready,
 records-branch-missing, plan-missing/pack-missing, launcher-fallback/launcher-ready,
-requires-missing/dir-missing/program-missing/profile-ready, setup-needed, python-deps-unmanaged, t3-file-stale/t3-file-invalid.
+requires-missing/dir-missing/program-missing/profile-ready, setup-needed, python-deps-unmanaged, t3-file-stale/t3-file-invalid, t3-leftovers, preset-drift/preset-invalid.
 env-missing warns in doctor and blocks start for absent/empty defaulted or explicitly required keys.
 env-unset warns in both for absent/empty example-only keys without defaults.
 The two t3-file codes warn; a missing t3.json has no finding.
+t3-leftovers warns about sk8r buttons left in T3's settings and old sk8r backups beside them.
+preset-drift warns when a profile added from a project preset (.sk8r/presets) no longer matches it.
 The records-branch-missing, missing-document, launcher-fallback and repository-unverified codes warn;
 failed prerequisites block. The records branch is needed only for status and the context pack.
 Missing ready paths or absent/stale setup records produce setup-needed warnings; start adds tab-specific blocks. Reftable refs cannot be verified and warn for
@@ -27,7 +29,7 @@ import os
 import re
 import subprocess
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from sk8r import __version__
@@ -316,6 +318,30 @@ def same_installation(executable: str) -> bool:
     return target.parent == Path(sys.executable).resolve().parent
 
 
+def blocks_registration(finding: Finding) -> bool:
+    """A block that stops buttons; a program that ``sk8r setup`` installs does not."""
+    return finding.level == "block" and not (
+        finding.code == "program-missing" and finding.fix.command and finding.fix.command[:2] == ("sk8r", "setup")
+    )
+
+
+def registration_scope(
+    config: Config, findings: tuple[Finding, ...] | list[Finding]
+) -> tuple[Config | None, tuple[str, ...]]:
+    """The configuration whose T3 buttons can be written, and the profiles left out.
+
+    A block in one profile leaves out only that profile's buttons (G2). A block outside every
+    profile, or in all of them, leaves nothing to write (``None``).
+    """
+    blocking = [f for f in findings if blocks_registration(f)]
+    if any(not f.subject.startswith("profile:") for f in blocking):
+        return None, ()
+    skipped = tuple(name for name in config.run if "profile:" + name in {f.subject for f in blocking})
+    if skipped and len(skipped) == len(config.run):
+        return None, skipped
+    return replace(config, run={n: p for n, p in config.run.items() if n not in skipped}), skipped
+
+
 def diagnose(
     project: Path, profile: str | None = None, variant: str | None = None, *, config_override: Config | None = None
 ) -> Report:
@@ -482,7 +508,9 @@ def diagnose(
                     "warn",
                     "trust",
                     f"sk8r.toml's commands changed since you approved them "
-                    f"({len(current.added)} added, {len(current.removed)} removed).",
+                    f"({len(current.added)} added, {len(current.removed)} removed): "
+                    + "; ".join(trust.changes(current, limit=3))
+                    + ".",
                     "Review the changes and approve them; sk8r start, setup and verify ask before running.",
                     ("sk8r", "trust"),
                 )
@@ -511,13 +539,44 @@ def diagnose(
     from sk8r.t3 import build_scripts, owned_scripts, read_t3
 
     try:
+        from sk8r.presets import preset_drift
+
+        for drift in preset_drift(root, (root / "sk8r.toml").read_text(encoding="utf-8")):
+            if drift.problem is not None:
+                add(
+                    "preset-invalid",
+                    "warn",
+                    "repository",
+                    f"project preset {drift.preset} ({drift.path}) cannot be rendered: {drift.problem}",
+                    f"Fix {drift.path}; sk8r presets show {drift.preset} shows the problems.",
+                    ("sk8r", "presets", "show", drift.preset),
+                )
+            else:
+                add(
+                    "preset-drift",
+                    "warn",
+                    "repository",
+                    f"sk8r.toml's profile {drift.profile} differs from project preset {drift.preset} "
+                    f"({drift.path}): {', '.join(drift.keys)}.",
+                    f"Update the profile from the preset (review the diff first), or change {drift.path}.",
+                    ("sk8r", "init", "--preset", drift.preset, "--replace", drift.profile, "--dry-run"),
+                )
+    except (OSError, ValueError):
+        pass  # sk8r.toml was already reported above when unreadable.
+
+    profile_results = [
+        f for name in ([profile] if profile else config.run) for f in profile_findings(config, name, variant)
+    ]
+
+    try:
         approved = trust.status(config).trusted
     except trust.TrustError:
         approved = False
     try:
         old, t3_data = read_t3(root / "t3.json")
         if not approved and any(
-            s.get("id", "").endswith("-setup") and s.get("runOnWorktreeCreate") is True for s in owned_scripts(t3_data)
+            str(s.get("command", "")).startswith("sk8r setup ") and s.get("runOnWorktreeCreate") is True
+            for s in owned_scripts(t3_data)
         ):
             add(
                 "t3-worktree-untrusted",
@@ -527,7 +586,8 @@ def diagnose(
                 "Review with sk8r trust, or rewrite with sk8r run --t3 file.",
                 ("sk8r", "trust"),
             )
-        if old is not None and owned_scripts(t3_data) != build_scripts(config, trusted=approved):
+        scope, _ = registration_scope(config, (*findings, *profile_results))
+        if old is not None and scope is not None and owned_scripts(t3_data) != build_scripts(scope, trusted=approved):
             add(
                 "t3-file-stale",
                 "warn",
@@ -538,6 +598,26 @@ def diagnose(
             )
     except (OSError, ValueError, SafeWriteError) as exc:
         add("t3-file-invalid", "warn", "repository", str(exc), "Correct t3.json before registration.")
-    for name in [profile] if profile else config.run:
-        findings.extend(profile_findings(config, name, variant))
+    try:
+        from sk8r import t3state
+        from sk8r.t3settings import settings_path
+
+        found = t3state.survey(settings_path())
+        parts = []
+        if found.leftovers:
+            parts.append(f"sk8r buttons for {len(found.leftovers)} T3 project(s) sk8r no longer uses")
+        if found.old_backups:
+            parts.append(f"{len(found.old_backups)} old sk8r backup file(s) beside T3's settings")
+        if parts:
+            add(
+                "t3-leftovers",
+                "warn",
+                "t3",
+                "T3's settings folder holds " + " and ".join(parts) + ".",
+                "Review them with sk8r t3 clean --dry-run; sk8r t3 clean removes them after asking.",
+                ("sk8r", "t3", "clean"),
+            )
+    except (OSError, ValueError, SafeWriteError):
+        pass  # T3 absent or its settings unreadable: nothing of sk8r's to report there.
+    findings.extend(profile_results)
     return Report(tuple(findings))

@@ -196,6 +196,7 @@ class DefaultsTests(TempDirTestCase):
             patch.dict(os.environ, {"SK8R_DEFAULTS": str(self.path)}),
             patch.dict(os.environ, {"USERPROFILE": str(self.tmp), "HOME": str(self.tmp)}),
         ):
+            os.environ.pop("SK8R_T3_SETTINGS", None)  # support.py points every test at a scratch file
             self.assertEqual(t3settings.settings_path(), (self.tmp / "fake-settings.json").absolute())
         with patch.dict(os.environ, {"SK8R_T3_SETTINGS": str(self.tmp / "env.json")}):
             self.assertEqual(t3settings.settings_path(), self.tmp / "env.json")
@@ -326,6 +327,11 @@ class DefaultsTests(TempDirTestCase):
             "--no-env",
             "--no-verify",
         ]
+        code, out, err = run_cli(*argv, "--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Your T3 project defaults (model, threads) are not written; add --t3-defaults", out)
+        self.assertNotIn("Set T3 project defaults", out)
+        argv.append("--t3-defaults")
         code, out, err = run_cli(*argv, "--dry-run")
         self.assertEqual(code, 0, err)
         self.assertIn("Set T3 project defaults: model claude-opus-5-5 (claudeAgent)", out)

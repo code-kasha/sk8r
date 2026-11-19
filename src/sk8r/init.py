@@ -145,9 +145,8 @@ def plan_replace(
     """Replace only an unchanged generated block; preserve all surrounding bytes."""
     import difflib
     import re
-    import shlex
 
-    from sk8r.presets import load_preset
+    from sk8r.presets import MARKER, load_preset, parse_marker
 
     target = root / CONFIG_FILE
     old = _existing(target)
@@ -155,23 +154,24 @@ def plan_replace(
         raise InitError("No configuration to replace.")
     text = old.decode("utf-8")
     newline = "\r\n" if b"\r\n" in old else "\n"
-    matches = list(re.finditer(r"^# Added by (sk8r init .*)\r?$", text, re.MULTILINE))
+    matches = list(MARKER.finditer(text))
     resolved = {k: v["value"] for k, v in preset.identify(root, overrides).items()}
     run = preset.render(resolved, renames)
     if profile not in run:
         raise InitError("Replacement preset does not provide that profile.")
     for match in matches:
-        words = shlex.split(match[1])
-        recorded, renamed = {}, {}
-        name = ""
-        for i in range(2, len(words), 2):
-            flag, value = words[i : i + 2]
-            if flag == "--preset":
-                name = value
-            elif flag in ("--set", "--rename"):
-                key, val = value.split("=", 1)
-                (recorded if flag == "--set" else renamed)[key] = val
-        original = load_preset(name).render(recorded, renamed)
+        name, recorded, renamed = parse_marker(match[1])
+        if name != preset.name:
+            continue
+        # A project preset is the repository's own source of truth: replacing its profile after the
+        # preset changed is the point (G1), so a block that differs is shown, not refused.
+        own = preset.origin == "project"
+        try:
+            original = load_preset(name, root).render(recorded, renamed)
+        except Exception:
+            if not own:
+                raise
+            original = run
         if profile not in original:
             continue
         if len(original) != 1 or len(run) != 1:
@@ -206,7 +206,7 @@ def plan_replace(
                 tofile="sk8r.toml (proposed)",
             )
         )
-        if actual != expected:
+        if actual != expected and not own:
             raise InitError("Generated block was modified; edit manually. Nothing written.\n" + diff)
         parse_config(tomllib.loads(new.decode()), source=target, root=root)
         return InitPlan(target, False, (profile,), diff, old, new)

@@ -72,14 +72,14 @@ description = "Python dependencies"
 dir = "{backend_dir}"
 commands = [["uv", "sync"]]
 ready = ["{backend_dir}/.venv"]
-inputs = ["{backend_dir}/uv.lock", "{backend_dir}/pyproject.toml"]
+inputs = ["{backend_dir}/uv.lock"]  # the lock file covers the dependencies; pyproject.toml tool settings do not (D21)
 
 [[run.dev.setup]]
 when = { python = "poetry" }
 description = "Python dependencies"
 dir = "{backend_dir}"
 commands = [["poetry", "install"]]
-inputs = ["{backend_dir}/poetry.lock", "{backend_dir}/pyproject.toml"]
+inputs = ["{backend_dir}/poetry.lock"]  # the lock file covers the dependencies; pyproject.toml tool settings do not (D21)
 
 [[run.dev.setup]]
 when = { node = "pnpm" }

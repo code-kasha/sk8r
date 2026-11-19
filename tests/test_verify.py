@@ -212,6 +212,8 @@ class VerifyTests(TempDirTestCase):
             "fake-project",
             "--t3-settings",
             str(self.tmp / "settings.json"),
+            "--t3",
+            "both",
             *flags,
         )
         return code, json.loads(out), err
@@ -312,6 +314,8 @@ class VerifyTests(TempDirTestCase):
             "--project",
             str(self.root),
             "--dry-run",
+            "--t3",
+            "both",
             "--t3-project",
             "fake-project",
             "--t3-settings",
@@ -321,7 +325,7 @@ class VerifyTests(TempDirTestCase):
         self.assertTrue(out.startswith("Whole plan:\n1. Update t3.json (3 buttons)"), out)
         self.assertIn("2. Write 3 buttons into T3 settings for project fake-project (backup first)", out)
         self.assertIn("3. Setup dev in", out)
-        self.assertIn("4. Add app settings for dev: FAKE_KEY (names only)", out)
+        self.assertIn("4. Add app settings for dev to .env: FAKE_KEY (names only)", out)
         self.assertIn("5. Start check: dev/backend →", out)
         self.assertIn("Profile | State | Yes/No | Reason", out)
         for state in ("configured", "dependencies installed", "dry-run verified", "launched (backend)"):
@@ -341,7 +345,7 @@ class VerifyTests(TempDirTestCase):
         self.assertEqual(code, 0, err)
         self.assertIn("1. Write sk8r.toml (profile dev, preset django:", out)
         self.assertIn("python=venv inferred", out)
-        self.assertIn("blocked until setup: program-missing, env-missing", out)
+        self.assertIn("blocked until setup: program-missing", out)
         self.assertLess(
             out.index("1. Write"), out.index("schema_version") if "schema_version" in out else out.index("[run.dev]")
         )

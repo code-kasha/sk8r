@@ -19,6 +19,21 @@ from sk8r.programs import program_name
 from sk8r.start import build_plan, describe_program
 
 
+def describe_env_step(root: Any, env: dict[str, Any], target: Any, raw: bytes | None, keys: list[str]) -> str:
+    """The app-settings step in words: which file, created or changed, which key names (G5)."""
+    from sk8r.appenv import summarize_keys
+
+    name = target.relative_to(root).as_posix()
+    example = env.get("example", ".env.example")
+    if not keys:
+        if not (root / example).is_file() and not env.get("required"):
+            return f"App settings: nothing to add; there is no {example} saying which keys the app reads."
+        return f"App settings: nothing to add to {name}."
+    source = f"keys listed in {example}" if (root / example).is_file() else "keys marked required"
+    action = "create" if raw is None else "add to"
+    return f"App settings: {action} {name}: {summarize_keys(keys)} ({source}; names only)."
+
+
 def setup_profile(
     config: Config, profile: str, *, dry_run: bool = False, yes: bool = False, command_output: IO[Any] | None = None
 ) -> int:
@@ -40,10 +55,10 @@ def setup_profile(
             print(f"  command: {json.dumps((program, *command[1:]))}")
             print(f"    program: {describe_program(root, folder, program)}")
     if env is not None:
-        from sk8r.appenv import describe_missing, inspect, summarize_keys
+        from sk8r.appenv import describe_missing, inspect
 
-        _, _, missing, keys = inspect(root, env)
-        print("App settings to add: " + summarize_keys(keys))
+        target, raw, missing, keys = inspect(root, env)
+        print(describe_env_step(root, env, target, raw, keys))
         describe_missing(missing, env)
     sys.stdout.flush()
     if dry_run:

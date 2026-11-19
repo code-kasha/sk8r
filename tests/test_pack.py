@@ -782,3 +782,31 @@ Warnings:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TaskTitleLimitTests(PackCase):
+    """G3: long task titles are cut with an ellipsis; their `file:line` reference stays whole."""
+
+    def lines(self) -> str:
+        return "\n".join(render_lines(self.facts()))
+
+    def test_titles_are_whole_by_default(self):
+        self.assertIn("Step two with `code` and a | pipe", self.lines())
+
+    def test_long_titles_are_cut_and_keep_their_reference(self):
+        write_config(self.root, with_pack("max_task_chars = 12"))
+        self.commit("limit task titles")
+        text = self.lines()
+        self.assertIn("`TODO.md:10` Step two wi…", text)
+        self.assertIn("· `TODO.md:10` Step two wi…", text)  # the branch lock line too
+        self.assertIn("`TODO.md:11` Step three" + chr(10), text)  # 10 characters: kept whole
+        self.assertNotIn("pipe", text)
+
+    def test_the_setting_is_validated(self):
+        from sk8r.config import ConfigError
+
+        write_config(self.root, with_pack("max_task_chars = -1"))
+        with self.assertRaisesRegex(ConfigError, "pack.max_task_chars"):
+            from sk8r.config import load_config
+
+            load_config(self.root)

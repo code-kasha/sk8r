@@ -15,46 +15,72 @@ class T3FileError(ValueError):
     """The shared script file is malformed."""
 
 
+# T3 accepts script ids of 1 to 24 lowercase letters, digits or hyphens.
+T3_ID_LIMIT = 24
+T3_ID = re.compile(rf"[a-z0-9-]{{1,{T3_ID_LIMIT}}}")
+_TAIL = 6
+
+
+def _slug(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "tab"
+
+
+def _base(profile: str, variant: str | None, title: str) -> str:
+    return "-".join(("sk8r", _slug(profile), *((_slug(variant),) if variant else ()), _slug(title)))
+
+
+def _hashed(base: str, identity: str) -> str:
+    """``base`` cut to fit T3's limit, ending in a short hash of what the button is."""
+    tail = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:_TAIL]
+    head = base[: T3_ID_LIMIT - _TAIL - 1].rstrip("-")
+    return f"{head}-{tail}"
+
+
 def build_scripts(config: Config, *, trusted: bool = False) -> list[dict[str, Any]]:
-    """Build deterministic scripts without accessing files or running commands."""
+    """Build deterministic scripts without accessing files or running commands.
+
+    Every id fits T3's rule (``T3_ID``). An id that is too long, or that two buttons would share,
+    keeps its start and ends in a hash of the button's identity, so it stays stable when tabs move.
+    """
     result: list[dict[str, Any]] = []
     used: set[str] = set()
     bases: list[str] = []
     for name, profile in config.run.items():
         for variant in (None, *profile.variants):
-            prefix = name + (f"-{variant}" if variant else "")
             for tab in profile.tabs:
-                slug = re.sub(r"[^a-z0-9._-]+", "-", tab.title.lower()).strip("-") or "tab"
-                bases.append(f"sk8r-{prefix}-{slug}")
+                base = _base(name, variant, tab.title)
+                bases.append(base)
                 if is_loopback_url(tab.check_url or tab.preview_url):
-                    bases.append(f"sk8r-{prefix}-{slug}-check")
-        if profile.setup or profile.env is not None:
-            bases.append(f"sk8r-{name}-setup")
+                    bases.append(base + "-check")
     counts = Counter(bases)
 
-    def unique(base: str, identity: str) -> str:
+    def unique(base: str, identity: str, *, shared: bool = False) -> str:
         candidate = base
-        if counts[base] > 1 or candidate in used:
-            candidate += "-" + hashlib.sha256(identity.encode()).hexdigest()[:12]
+        if shared or len(base) > T3_ID_LIMIT or candidate in used:
+            candidate = _hashed(base, identity)
+        salt = 0
         while candidate in used:
-            candidate += "-x"
+            salt += 1
+            candidate = _hashed(base, f"{identity}#{salt}")
         used.add(candidate)
         return candidate
 
     # Reserve setup ids first so a tab named setup cannot take them.
-    for name, profile in config.run.items():
-        if profile.setup or profile.env is not None:
-            used.add(f"sk8r-{name}-setup")
+    setup_ids = {
+        name: unique(f"sk8r-{_slug(name)}-setup", f"{name}/setup")
+        for name, profile in config.run.items()
+        if profile.setup or profile.env is not None
+    }
     for name, profile in config.run.items():
         for variant in (None, *profile.variants):
             prefix = name + (f"-{variant}" if variant else "")
             for index, tab in enumerate(profile.tabs, 1):
-                slug = re.sub(r"[^a-z0-9._-]+", "-", tab.title.lower()).strip("-") or "tab"
                 ref = tab.title if re.fullmatch(r"[A-Za-z0-9._-]+", tab.title) else str(index)
                 if (ref.isascii() and ref.isdigit()) or ref.startswith("-"):
                     ref = str(index)
+                base = _base(name, variant, tab.title)
                 script: dict[str, Any] = {
-                    "id": unique(f"sk8r-{prefix}-{slug}", f"{name}/{variant}/{tab.title}"),
+                    "id": unique(base, f"{name}/{variant}/{tab.title}", shared=counts[base] > 1),
                     "name": tab.title + (f" ({variant})" if variant else ""),
                     "command": f"sk8r start {prefix if variant is None else name + ' ' + variant} --tab {ref} --here",
                     "icon": "play",
@@ -64,19 +90,20 @@ def build_scripts(config: Config, *, trusted: bool = False) -> list[dict[str, An
                     script["previewUrl"] = tab.preview_url
                 result.append(script)
                 if is_loopback_url(tab.check_url or tab.preview_url):
+                    check = base + "-check"
                     result.append(
                         {
-                            "id": unique(f"sk8r-{prefix}-{slug}-check", f"{name}/{variant}/{tab.title}/check"),
+                            "id": unique(check, f"{name}/{variant}/{tab.title}/check", shared=counts[check] > 1),
                             "name": tab.title + " check" + (f" ({variant})" if variant else ""),
                             "command": f"sk8r verify {name}" + (f" {variant}" if variant else "") + f" --tab {ref}",
                             "icon": "test",
                             "runOnWorktreeCreate": False,
                         }
                     )
-        if profile.setup or profile.env is not None:
+        if name in setup_ids:
             result.append(
                 {
-                    "id": f"sk8r-{name}-setup",
+                    "id": setup_ids[name],
                     "name": f"{name} setup",
                     "command": f"sk8r setup {name} --yes",
                     "icon": "configure",

@@ -14,6 +14,21 @@ sk8r init --preset node-next --rename dev=web  add a profile under another name
 sk8r start dev --dry-run                       check the result; reports missing folders
 ```
 
+## A project's own presets
+
+A repository can keep presets of its own in `.sk8r/presets/<name>.toml`, in the same format as
+sk8r's (see [contributing presets](contributing-presets.md)). sk8r looks there first:
+`--preset <name>`, `sk8r presets list|show|detect` and `sk8r run`'s detection all include them,
+and one of the same name replaces sk8r's. When a project preset and shipped ones both match fully,
+`sk8r run` picks the project's own.
+
+Here the preset stays the source of truth. Each profile `sk8r init --preset <name>` added carries
+a `# Added by sk8r init --preset <name> ...` line; doctor re-renders the project preset with those
+choices and warns with `preset-drift` when the profile no longer matches, naming the keys that
+differ (`preset-invalid` when the preset cannot be rendered). To update the profile from the
+preset: `sk8r init --preset <name> --replace <profile> --dry-run` shows the diff, `--yes` writes
+it. Shipped presets are never compared, since they change with sk8r itself.
+
 ## How `init` writes
 
 - No `sk8r.toml`: one is created with `schema_version = 1`, `[project] name` from the repository
@@ -54,7 +69,7 @@ Shared prefix parameters:
 | Preset | Profiles | Parameters (default) | Detected by |
 | --- | --- | --- | --- |
 | `django` | `dev` (tab server) | `dir` (.), `port` (8000), `python` (plain), `requirements` (requirements.txt) | `manage.py` |
-| `django-expo` | `dev` (tabs backend, worker, app; variant `phone`) | `backend_dir` (backend), `frontend_dir` (frontend), `port` (8000), `python` (poetry), `node` (pnpm) | `backend/manage.py`, `frontend/package.json`, `frontend/app.*` |
+| `django-expo` | `dev` (tabs backend, worker, app; variant `phone`) | `backend_dir` (backend), `frontend_dir` (frontend), `port` (8000), `python` (poetry), `node` (pnpm) | `backend/manage.py`, `frontend/package.json`, `frontend/app.*` or `frontend/apps/*/app.*` |
 | `django-vite` | `dev` (tabs backend, frontend; variant `lan`) | `backend_dir` (backend), `frontend_dir` (frontend), `port` (8000), `python` (uv), `node` (pnpm) | `backend/manage.py`, `frontend/package.json`, `frontend/vite.config.*` |
 | `fastapi-vite` | `dev` (tabs backend, frontend) | `backend_dir` (backend), `frontend_dir` (frontend), `app` (app.main:app), `port` (8000), `python` (uv), `node` (pnpm) | `backend/pyproject.toml`, `frontend/package.json`, `frontend/vite.config.*` |
 | `node-next` | `dev` (tab app; variant `prod`: build, then start) | `dir` (.), `node` (pnpm) | `package.json`, `next.config.*` |
@@ -64,7 +79,8 @@ Notes:
 
 - `django-expo` runs `manage.py runserver_plus` and `manage.py run_worker`. The first needs
   django-extensions; the second is a management command the project provides. Its scripts are
-  `web` and, for the `phone` variant, `app`.
+  `web` and, for the `phone` variant, `app`. In a pnpm or yarn workspace with the app in
+  `frontend/apps/<name>/`, those are scripts in `frontend/package.json` that reach into the app.
 - `django-vite` passes `--host` to the `dev` script in its `lan` variant. npm only forwards
   script arguments when `--` comes before the script name, so this preset's `npm` choice is
   `npm run --` (`npm run -- dev --host`); pnpm and yarn forward them as written. Checked with
@@ -154,9 +170,12 @@ profile tabs for these cases (unless `--no-check` skips checks). Missing or empt
 example-only keys without defaults produce `env-unset`, a warning in both doctor
 and start: set them in `.env` if the app needs them. They never block start.
 
-Django presets declare DATABASE_URL, SECRET_KEY, DEBUG and ALLOWED_HOSTS. The env
-file defaults to the repository root. The backend command runs in its configured
-backend folder, so `sqlite:///db.sqlite3` resolves there, inside the backend
-folder. FastAPI has no assumed application-settings convention.
+Django presets put the env file beside `manage.py` (`{backend_dir}/.env`, with
+`{backend_dir}/.env.example`) and give defaults for SECRET_KEY, DEBUG and ALLOWED_HOSTS.
+The example file decides which keys matter: a default fills only a key it lists, so a
+project that names its keys differently (`DJANGO_SECRET_KEY`, say) gets nothing generic.
+Without an example file and with nothing `required`, setup writes nothing, because sk8r
+cannot know what the app reads. There is no database default: database settings are the
+project's to set. FastAPI has no assumed application-settings convention.
 
 The `django` preset listens on localhost by default. Use `sk8r start dev lan` to make it reachable from the local network; its check URL remains on 127.0.0.1.

@@ -52,8 +52,9 @@ Rules the loader enforces, reporting every problem with its location:
   zero or more arguments. It cannot sit inside a longer string, a folder, a description or
   `detect`.
 - Defaults are checked by kind, exactly as `--set` values are.
-- `detect` entries are repository-relative; `*` is allowed only in the last part
-  (`frontend/vite.config.*`) and matches within one file name.
+- `detect` entries are repository-relative; `*` matches within one name, in the last part
+  (`frontend/vite.config.*`) and in at most one folder (`frontend/apps/*/app.json`). An entry
+  can list alternatives, any of which counts: `"{frontend_dir}/app.* | {frontend_dir}/apps/*/app.*"`.
 - The preset must render with its defaults and with every combination of its prefix choices,
   and each result must pass the `sk8r.toml` validator. A command that would be empty for
   `plain = []` is rejected.

@@ -22,7 +22,7 @@ BUILTINS: dict[str, Any] = {
     "pack.adopt": False,
     "run.launcher": "auto",
     "run.check_timeout": 60,
-    "t3.register": "both",
+    "t3.register": "auto",
     "t3.settings": "~/.t3/userdata/settings.json",
     "t3.project.model": None,
     "t3.project.thread_env_mode": None,
@@ -91,7 +91,7 @@ def validate(data: dict[str, Any]) -> dict[str, Any]:
         elif key == "run.check_timeout":
             valid = type(value) in (int, float) and math.isfinite(value) and value > 0
         elif key == "t3.register":
-            valid = value in ("file", "settings", "tool", "both", "off")
+            valid = value in ("auto", "file", "settings", "tool", "both", "off")
         elif key == "t3.settings":
             valid = isinstance(value, str) and bool(value)
         elif key == "t3.project.thread_env_mode":
@@ -277,6 +277,8 @@ def template_text() -> str:
             text += '# python = "uv"\n# node = "pnpm"\n'
         if section == "env.defaults":
             text += '# DEBUG = "True"\n'
+        if section == "t3.project":
+            text += "# Written into a T3 project only with sk8r run --t3-defaults\n"
         for key, value in BUILTINS.items():
             if key.rpartition(".")[0] == section:
                 example = (
