@@ -309,6 +309,19 @@ sk8r status                                       # progress, next tasks, warnin
   permissions, records changed off `main` and commits without the builder's trailer; work merged in
   from `main` is not counted. See [running a team of AI agents](docs/agents.md).
 
+#### 18. Projects that aren't code — `sk8r pack init --general`
+
+- **The same briefing for any project:** a game setup, a writing project, a home lab. A new AI
+  session reads what the project is, where its things live outside the folder, its current state
+  and the next step, instead of searching the disk again.
+- **A light setup:** only the briefing, a plan and a dated log, after one yes and fully undoable.
+  No run profiles, tests, lint or step branches; `sk8r status` and `sk8r pack` work as usual.
+- **Backup first, in the rules:** the briefing and `AGENTS.md` tell every session to back up
+  anything outside the folder, and check the backup is complete, before changing it.
+- **Checks that fit:** `sk8r doctor` leaves out the run kit for such a project, and `sk8r run`
+  points to the commands that apply. See the
+  [reference](https://github.com/code-kasha/sk8r/blob/main/docs/reference.md#projects-that-are-not-code-sk8r-pack-init---general).
+
 ### Upcoming
 
 Planned, in roughly this order. None of these ship yet.
@@ -320,6 +333,10 @@ Planned, in roughly this order. None of these ship yet.
   uncommitted work, folders that live outside the repository, optional data, and project-filtered
   AI chat history, with an archive manifest, ownership filters, upload to a committed backend and
   restore validation.
+- **Checkpoints for projects that aren't code.** Named folders anywhere on the machine (saves,
+  settings, mod files) without copying a whole install; verified checkpoints you can switch between,
+  never before the current state is backed up and checked; and lists you can share, with private
+  paths removed.
 - **Workflow playbook.** A `WORKFLOW.md` written from the tested routines: approval, pauses, tests,
   commits, the pack, status and handoff.
 - **Docs export (optional).** Export project records to Word and Excel.
@@ -381,7 +398,7 @@ always win.
 | `sk8r defaults` | Your preferences in one file: tools, ports, launcher, T3 model and thread mode |
 | `sk8r guide` | The instructions an AI assistant follows to set a project up |
 | `sk8r status` | Plan progress, next tasks, locks and warnings, read from the records branch |
-| `sk8r pack init` | Adopt the context-pack workflow in one approved, undoable step |
+| `sk8r pack init` | Adopt the context-pack workflow in one approved, undoable step (`--general` for projects that aren't code) |
 | `sk8r pack` | Refresh the context pack's generated block (`--check`, `--dry-run`) |
 | `sk8r hook show` | The optional pre-commit hook and how to integrate it by hand |
 | `sk8r remind claude` | The optional Claude Code post-commit reminder |
@@ -424,7 +441,7 @@ and `%` inside their arguments can't be passed reliably; ordinary arguments are 
 
 ## Status
 
-sk8r 1.1 is out on [PyPI](https://pypi.org/project/sk8r/). The test suite (545 tests) runs in CI on Linux, macOS and Windows with
+sk8r 1.2 is out on [PyPI](https://pypi.org/project/sk8r/). The test suite (555 tests) runs in CI on Linux, macOS and Windows with
 Python 3.11 and 3.15. Field results from real projects are in [results](https://github.com/code-kasha/sk8r/blob/main/results/README.md).
 Changes are listed in the [changelog](https://github.com/code-kasha/sk8r/blob/main/CHANGELOG.md).
 

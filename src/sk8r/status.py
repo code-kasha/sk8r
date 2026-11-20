@@ -145,7 +145,7 @@ def gather_snapshot(project: Path, *, committed_only: bool = False) -> Snapshot:
         if local is not None:
             keys += [
                 f"project.{k}"
-                for k in ("records_branch", "plan", "pack", "pack_rules")
+                for k in ("records_branch", "plan", "pack", "pack_rules", "kind", "log")
                 if getattr(local.project, k) != getattr(config.project, k)
             ]
             keys += [f"pack.{k}" for k in asdict(config.pack) if getattr(local.pack, k) != getattr(config.pack, k)]

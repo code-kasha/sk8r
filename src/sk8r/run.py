@@ -44,6 +44,11 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
     preview_output = StringIO()
     output = destination if args.json else preview_output
     config = load_config(root) if (root / "sk8r.toml").exists() else None
+    if config is not None and config.project.kind == "general":
+        raise ValueError(
+            'this is a general project ([project] kind = "general"); sk8r run sets up code projects. '
+            "Use sk8r status, sk8r pack and sk8r doctor here."
+        )
     identified: dict[str, Any] = {"preset": None, "written": False, "would_write": False}
     data: dict[str, Any] = {
         "run_version": 1,

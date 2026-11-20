@@ -162,6 +162,12 @@ def build_parser() -> argparse.ArgumentParser:
     pack.add_argument("--plan")
     pack.add_argument("--pack", dest="pack_path")
     pack.add_argument("--remind", choices=["claude"])
+    pack.add_argument(
+        "--general",
+        action="store_true",
+        help="with init: the light setup for a project that is not code (briefing, plan and log; no run kit)",
+    )
+    pack.add_argument("--log", metavar="PATH", help="with init --general: the log's path (default: found, or log.md)")
     pack.add_argument("--yes", action="store_true")
     pack.add_argument("--json", action="store_true")
     pack_mode = pack.add_mutually_exclusive_group()
@@ -475,6 +481,9 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         from sk8r.safewrite import SafeWriteError
 
         try:
+            if args.pack_action != "init" and (args.general or args.log):
+                print("sk8r: --general and --log apply only to sk8r pack init", file=sys.stderr)
+                return EXIT_USAGE
             if args.pack_action == "init":
                 from sk8r.packinit import command
 
@@ -888,6 +897,7 @@ def describe_config(config: Config) -> str:
         f"{config.source} is valid (schema {config.schema_version})",
         f"t3 register: {config.t3_register}",
         f"project: {project.name} (records branch: {resolve_records_branch(config.source.parent, project)}{' (inferred)' if not project.records_branch_explicit else ''})",
+        *([f"kind: general (no run kit; log: {project.log or 'none'})"] if project.kind == "general" else []),
         f"context pack: {project.pack} (plan: {project.plan}, limit: {config.pack.max_bytes} bytes)",
     ]
     if not config.run:

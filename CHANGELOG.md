@@ -4,6 +4,18 @@ All notable changes to sk8r are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and sk8r uses
 [semantic versioning](https://semver.org/) from 1.0 onwards.
 
+## [1.2.0] — 2026-11-20
+
+Projects that aren't code: the same briefing, plan and log for a game setup, a writing
+project or a home lab, with backup-first rules for every session.
+
+### Added
+
+- `sk8r pack init --general`: the light setup for a project that is not code (general projects,
+  Phase 8). A briefing from a general template, a plan and a dated log, with no run kit; `[project]`
+  gains `kind = "general"` and `log`. Doctor leaves out the run kit for such a project
+  (`project-general`, `log-missing`, `general-run-profiles`), and `sk8r run` refuses it.
+
 ## [1.1.0] — 2026-11-19
 
 The agents kit: run a team of AI agents with a registry, a generated agreement, task briefs and

@@ -32,6 +32,7 @@ Commands = tuple[Command, ...]
 _DEFAULT_PLAN = PurePosixPath("TODO.md")
 _DEFAULT_PACK = PurePosixPath("docs/context-pack.md")
 _DEFAULT_PACK_RULES = PurePosixPath("docs/context-pack-rules.md")
+PROJECT_KINDS = ("code", "general")
 _DEFAULT_AGREEMENT = PurePosixPath("AGENTS.md")
 _DEFAULT_ENTRY_FILES = (PurePosixPath("CLAUDE.md"),)  # D27: Codex reads AGENTS.md itself
 _TEAMMATE_KEYS = (
@@ -93,6 +94,8 @@ class ProjectSettings:
     plan: PurePosixPath = _DEFAULT_PLAN
     pack: PurePosixPath = _DEFAULT_PACK
     pack_rules: PurePosixPath = _DEFAULT_PACK_RULES
+    kind: str = "code"  # "general": a project that is not code; no run kit (Phase 8)
+    log: PurePosixPath | None = None  # the project's dated log, when it keeps one
 
 
 @dataclass(frozen=True)
@@ -224,12 +227,13 @@ class Config:
     def records(self) -> tuple[str, ...]:
         """Every record pattern: the automatic records, then ``[agents] records``.
 
-        Automatic: the plan, the pack and its rules, and with ``[agents]`` the agreement,
+        Automatic: the plan, the pack and its rules, the project's log, and with ``[agents]`` the agreement,
         the entry files and the log. ``sk8r.toml``'s ``[agents]`` and ``[teammates]``
         tables are records too, but only those tables, so they are not listed as a path.
         """
         project = self.project
         paths = [project.plan, project.pack, project.pack_rules]
+        paths += [project.log] if project.log is not None else []
         if self.agents is not None:
             paths += [self.agents.agreement, *self.agents.entry_files]
             paths += [self.agents.log] if self.agents.log else []
@@ -444,7 +448,7 @@ class _Validator:
         table = self.table(value, "project")
         if table is None:
             return None
-        self.keys(table, "project", ("name", "records_branch", "plan", "pack", "pack_rules"), ("name",))
+        self.keys(table, "project", ("name", "records_branch", "plan", "pack", "pack_rules", "kind", "log"), ("name",))
         name = self.string(table["name"], "project.name", allow_empty=False) if "name" in table else None
         branch: str | None = "main"
         if "records_branch" in table:
@@ -454,7 +458,12 @@ class _Validator:
         plan = self.path(table.get("plan", str(_DEFAULT_PLAN)), "project.plan")
         pack = self.path(table.get("pack", str(_DEFAULT_PACK)), "project.pack")
         pack_rules = self.path(table.get("pack_rules", str(_DEFAULT_PACK_RULES)), "project.pack_rules")
-        if plan is None or pack is None or pack_rules is None:
+        kind = table.get("kind", "code")
+        if kind not in PROJECT_KINDS:
+            self.problem("project.kind", "must be code or general")
+            return None
+        log = self.path(table["log"], "project.log") if "log" in table else None
+        if plan is None or pack is None or pack_rules is None or ("log" in table and log is None):
             return None  # each problem is already recorded
         return ProjectSettings(
             name=name,
@@ -465,6 +474,8 @@ class _Validator:
             pack_rules=pack_rules,
             plan_explicit="plan" in table,
             pack_explicit="pack" in table,
+            kind=kind,
+            log=log,
         )
 
     def pack_settings(self, value: Any) -> PackSettings:

@@ -7,6 +7,7 @@ import re
 import sys
 import tomllib
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from sk8r.config import load_config, parse_config
@@ -96,6 +97,39 @@ def detect_plan(root: Path) -> str:
     return "TODO.md"
 
 
+def detect_log(root: Path) -> str:
+    """Find an existing log's exact spelling for a general project; default ``log.md``."""
+    tracked = set(run_git(["ls-files", "-z"], root).split("\0"))
+    present = {  # exact spellings: a case-insensitive file system would also find "LOG.md" as "log.md"
+        p.relative_to(root).as_posix()
+        for folder in (root, root / "docs")
+        if folder.is_dir()
+        for p in folder.iterdir()
+        if p.is_file()
+    }
+    for names in (tracked, present):
+        for name in ("log.md", "LOG.md", "docs/log.md"):
+            if name in names:
+                return name
+    return "log.md"
+
+
+GENERAL_PLAN = (
+    b"# Plan\n\n## Phase 1: Getting started\n\n"
+    b"- [ ] Describe the project, where its things live and its current state in the briefing.\n"
+    b"- [ ] Back up what is there now, check the backup is complete, and record it in the log.\n"
+)
+
+
+def general_log(today: str) -> bytes:
+    """A starter log: dated entries, newest last."""
+    return (
+        "# Log\n\nDated entries, newest last: what was done, decided or found, and where the evidence is.\n\n"
+        f"## 1. {today} \u2014 Started\n\n"
+        "Adopted sk8r's light setup: the briefing, the plan and this log.\n"
+    ).encode()
+
+
 def path_label(path: Path, root: Path) -> str:
     """Display external destinations absolutely; labels must never block adoption."""
     try:
@@ -115,8 +149,14 @@ def plan_adoption(
     hook: bool = False,
     remind: bool = False,
     config_bytes: bytes | None = None,
+    general: bool = False,
+    log: str | None = None,
 ) -> tuple[list[Write], list[str]]:
-    """Validate all destinations and compute adoption without writes."""
+    """Validate all destinations and compute adoption without writes.
+
+    ``general`` adopts the light setup for a project that is not code (Phase 8): general
+    templates, a starter log, and ``kind = "general"`` with ``log`` in ``[project]``.
+    """
     writes: list[Write] = []
     notes: list[str] = []
     config_path = root / "sk8r.toml"
@@ -131,6 +171,25 @@ def plan_adoption(
         if key in project:
             notes.append(f"Using configured {key}: {chosen}")
         raw = assignment(raw, "project", key, toml_string(chosen))
+    chosen_log = None
+    if general:
+        if project.get("kind", "general") != "general":
+            raise ValueError(
+                f"sk8r.toml says kind = {toml_string(str(project['kind']))}; a general adoption needs "
+                'kind = "general" or no kind. Nothing written.'
+            )
+        if data.get("run"):
+            raise ValueError(
+                "sk8r.toml has run profiles; a general project has none. Remove them, or adopt "
+                "without --general. Nothing written."
+            )
+        chosen_log = project.get("log") or log or detect_log(root)
+        for key, chosen in (("kind", "general"), ("log", chosen_log)):
+            if key in project:
+                notes.append(f"Using configured {key}: {chosen}")
+            raw = assignment(raw, "project", key, toml_string(chosen))
+    elif log is not None:
+        raise ValueError("--log applies only with --general. Nothing written.")
     plan_path = destination(root, chosen_plan)
     pack_path = destination(root, chosen_pack)
     existing_plan = read_regular(plan_path)
@@ -141,7 +200,9 @@ def plan_adoption(
             Write(
                 plan_path,
                 None,
-                b"# Task list\n\n## Phase 1: Getting started\n\n- [ ] Define the first task.\n- [ ] Review the result.\n",
+                GENERAL_PLAN
+                if general
+                else b"# Task list\n\n## Phase 1: Getting started\n\n- [ ] Define the first task.\n- [ ] Review the result.\n",
             )
         )
         prefixes = data.get("pack", {}).get("phase_prefixes")
@@ -160,14 +221,30 @@ def plan_adoption(
         find_block(existing_pack, config.pack, chosen_pack)
     if existing_pack is None:
         content = (
-            template("context-pack.md")
+            template("context-pack-general.md" if general else "context-pack.md")
             .replace("{start_marker}", config.pack.start_marker)
             .replace("{end_marker}", config.pack.end_marker)
         )
         writes.append(Write(pack_path, None, content.encode()))
+    log_path = None
+    if chosen_log is not None:
+        log_path = destination(root, chosen_log)
+        existing_log = read_regular(log_path)
+        if existing_log is not None:
+            existing_log.decode("utf-8")
+        else:
+            writes.append(Write(log_path, None, general_log(date.today().isoformat())))
     agents = destination(root, "AGENTS.md")
     prior = read_regular(agents)
     body = f"Read `{chosen_pack}` and `{chosen_plan}` first. Check `git status` and recent commits.\nGit wins when sources disagree. Commit at task boundaries; after each commit,\nupdate the pack looking forward to the next task.\n".encode()
+    if chosen_log is not None:
+        body = (
+            f"Read `{chosen_pack}`, `{chosen_plan}` and the latest entries of `{chosen_log}` first.\n"
+            "Before changing anything outside this folder (settings, saves, installed files), back up\n"
+            "what is there now and check the backup is complete; an incomplete backup is no backup.\n"
+            f"Record what you did, decided or found in `{chosen_log}`, and update the pack's current\n"
+            "state and next step. Commit these records at task boundaries.\n"
+        ).encode()
     writes.append(
         Write(agents, prior, block(prior or b"", b"<!-- sk8r:start-here -->", b"<!-- /sk8r:start-here -->", body))
     )
@@ -231,15 +308,18 @@ def plan_adoption(
     for write in writes:
         label = path_label(write.path, root)
         if write.path == config_path:
+            general_keys = f', kind = "general", log = {toml_string(chosen_log)}' if chosen_log is not None else ""
             action = (
-                f"Set plan = {toml_string(chosen_plan)}, pack = {toml_string(chosen_pack)} "
+                f"Set plan = {toml_string(chosen_plan)}, pack = {toml_string(chosen_pack)}{general_keys} "
                 f"and records_branch = {toml_string(chosen_branch)} "
                 f"in {label} ({'create it' if write.old is None else 'keep other settings'})"
             )
+        elif write.path == log_path:
+            action = f"Create {label}, the project's dated log, with its first entry"
         elif write.path == plan_path:
             action = f"Create {label} with starter tasks"
         elif write.path == pack_path:
-            action = f"Create {label} from the template"
+            action = f"Create {label} from the {'general ' if general else ''}template"
         elif write.path == agents:
             if write.old is None:
                 action = f"Create {label} with the start-here block"
@@ -343,12 +423,25 @@ def apply(root: Path, writes: list[Write]) -> list[str]:
 def command(args: argparse.Namespace) -> int:
     """Show one approval plan; noninteractive callers must explicitly consent."""
     root = find_root(args.project or Path.cwd())
-    writes, notes = plan_adoption(root, plan=args.plan, pack=args.pack_path, hook=args.hook, remind=bool(args.remind))
+    general = bool(getattr(args, "general", False))
+    writes, notes = plan_adoption(
+        root,
+        plan=args.plan,
+        pack=args.pack_path,
+        hook=args.hook,
+        remind=bool(args.remind),
+        general=general,
+        log=getattr(args, "log", None),
+    )
     steps = [write.description for write in writes] + [
         "Refresh the pack's generated block on the records branch (never stage)"
     ]
     if args.json:
-        print(json.dumps({"pack_init_version": 1, "plan": steps, "notes": notes}))
+        print(
+            json.dumps(
+                {"pack_init_version": 1, "kind": "general" if general else "code", "plan": steps, "notes": notes}
+            )
+        )
     else:
         print("\n".join(notes + [f"{i}. {step}" for i, step in enumerate(steps, 1)]))
     if args.dry_run:

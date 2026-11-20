@@ -429,6 +429,30 @@ sk8r pack --check      exit 3 if the block is stale, 0 if current
 Markers must each be alone on a line, starting in the first column. On any other branch the
 command does nothing and exits 0.
 
+### Projects that are not code: `sk8r pack init --general`
+
+For a project that is not code, such as a game setup, a writing project or a home lab,
+`sk8r pack init --general` adopts the light setup: the briefing, a plan and a dated log, with no run
+profiles, tests, lint or step branches. It is the same one-approval, journalled and undoable
+adoption, with these differences:
+
+- The briefing comes from a general template: *What this project is*, *Where things live* (each
+  place outside the folder and what it holds), *Current state*, *Rules for sessions*, *Next step* and
+  *Open questions*. Its rules say to back up anything outside the folder, and check the backup is
+  complete, before changing it.
+- The log is found (`log.md`, `LOG.md` or `docs/log.md`, exact spelling kept) or created as
+  `log.md` with a first dated entry; `--log PATH` chooses another path.
+- `sk8r.toml` gains `kind = "general"` and `log` in `[project]`. The log counts as a record.
+- `AGENTS.md`'s start-here block tells a session to read the briefing, the plan and the latest log
+  entries, back up before changing anything outside the folder, and record what it did in the log.
+
+In a general project, `sk8r doctor` stops after the repository and records checks and reports
+`project-general` (ok), `log-missing` (warn) when the configured log is gone and
+`general-run-profiles` (warn) when `sk8r.toml` still has run profiles; it runs no trust, launcher,
+profile or T3 checks. `sk8r run` refuses and points to `status`, `pack` and `doctor`. Adoption
+refuses a `sk8r.toml` with `kind = "code"` or with run profiles. `sk8r status` and `sk8r pack` work
+as for any project.
+
 ## Commit hook and agent reminders
 
 Install locally with `uv tool install .` from the sk8r checkout (Python 3.11+), then check

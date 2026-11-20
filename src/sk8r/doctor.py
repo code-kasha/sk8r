@@ -13,7 +13,10 @@ sk8r-other-installation/sk8r-path-ready, git-missing/git-version-invalid/git-rea
 repository-invalid/repository-no-commit/repository-ready/repository-unverified, config-missing/config-invalid/config-ready,
 records-branch-missing, plan-missing/pack-missing, launcher-fallback/launcher-ready,
 requires-missing/dir-missing/program-missing/profile-ready, setup-needed, python-deps-unmanaged, t3-file-stale/t3-file-invalid, t3-leftovers, preset-drift/preset-invalid,
-agents-lead-missing, claim-branch-missing, agents-block-stale, entry-file-missing.
+agents-lead-missing, claim-branch-missing, agents-block-stale, entry-file-missing,
+project-general, log-missing, general-run-profiles.
+A general project ([project] kind = "general", Phase 8) ends after the records checks: project-general (ok),
+log-missing and general-run-profiles (warn); no trust, launcher, profile or T3 checks.
 env-missing warns in doctor and blocks start for absent/empty defaulted or explicitly required keys.
 env-unset warns in both for absent/empty example-only keys without defaults.
 The two t3-file codes warn; a missing t3.json has no finding.
@@ -392,6 +395,33 @@ def agents_findings(root: Path, shared: Path, reftable: bool, config: Config, ad
             )
 
 
+def general_findings(root: Path, config: Config, add: Callable[..., None]) -> None:
+    """A general project (Phase 8): its log, and no run kit, launcher or T3 checks."""
+    log = config.project.log
+    if log is not None:
+        try:
+            present = resolve_inside(root, log).is_file()
+        except (PathError, OSError):
+            present = False
+        if not present:
+            add("log-missing", "warn", "repository", str(log), "Restore the configured log, or remove [project] log.")
+    if config.run:
+        add(
+            "general-run-profiles",
+            "warn",
+            "repository",
+            f"A general project has run profiles ({', '.join(config.run)}); doctor does not check them.",
+            "Remove the run profiles, or remove [project] kind to check them as a code project.",
+        )
+    add(
+        "project-general",
+        "ok",
+        "repository",
+        "A general project: the briefing, plan and log; no run profiles, launcher or editor buttons.",
+        "No action needed.",
+    )
+
+
 def diagnose(
     project: Path, profile: str | None = None, variant: str | None = None, *, config_override: Config | None = None
 ) -> Report:
@@ -488,7 +518,7 @@ def diagnose(
             "warn",
             "repository",
             "sk8r.toml is missing.",
-            "Run sk8r run to identify the project and write it.",
+            "Run sk8r run to identify a code project, or sk8r pack init --general for any other project.",
             ("sk8r", "run", "--dry-run"),
         )
         return Report(tuple(findings))
@@ -536,6 +566,9 @@ def diagnose(
             add(
                 code, "warn", "repository", str(path), "Restore the configured document when adopting the context pack."
             )
+    if config.project.kind == "general":
+        general_findings(root, config, add)
+        return Report(tuple(findings))
     if config_override is None and config.run:
         from sk8r import trust
 
