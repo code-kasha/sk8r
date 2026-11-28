@@ -123,8 +123,9 @@ sk8r status                                       # progress, next tasks, warnin
 
 #### 2. Stack detection and presets — `sk8r presets`, `sk8r init`
 
-- **Six presets:** `django`, `django-vite`, `django-expo`, `fastapi-vite`, `node-next` and
-  `python-server` ([catalogue](https://github.com/code-kasha/sk8r/blob/main/docs/presets.md)).
+- **Seven presets:** `django`, `django-vite`, `django-expo`, `fastapi-vite`, `node-next`,
+  `python-server` and `powershell-gui`, for PowerShell 7 desktop apps built with WinForms or WPF
+  ([catalogue](https://github.com/code-kasha/sk8r/blob/main/docs/presets.md)).
 - **Choices inferred from your files,** with the source shown in the preview: `uv.lock` → uv,
   `poetry.lock` → Poetry, `requirements.txt` → a project `.venv`, `pyproject.toml` alone → uv;
   `pnpm-lock.yaml`, `yarn.lock` or `package-lock.json` pick the Node tool.
@@ -441,7 +442,7 @@ and `%` inside their arguments can't be passed reliably; ordinary arguments are 
 
 ## Status
 
-sk8r 1.2 is out on [PyPI](https://pypi.org/project/sk8r/). The test suite (555 tests) runs in CI on Linux, macOS and Windows with
+sk8r 1.3 is out on [PyPI](https://pypi.org/project/sk8r/). The test suite (558 tests) runs in CI on Linux, macOS and Windows with
 Python 3.11 and 3.15. Field results from real projects are in [results](https://github.com/code-kasha/sk8r/blob/main/results/README.md).
 Changes are listed in the [changelog](https://github.com/code-kasha/sk8r/blob/main/CHANGELOG.md).
 

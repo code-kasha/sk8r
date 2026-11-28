@@ -22,7 +22,7 @@ from sk8r.presets import (
 from sk8r.start import prepare_plan
 from sk8r.tomlwriter import dump_profiles
 
-STARTERS = ["django", "django-expo", "django-vite", "fastapi-vite", "node-next", "python-server"]
+STARTERS = ["django", "django-expo", "django-vite", "fastapi-vite", "node-next", "powershell-gui", "python-server"]
 
 
 def demo() -> dict:
@@ -506,6 +506,14 @@ class CatalogueTests(TempDirTestCase):
                         expected.append((overrides["node"], "install"))
                     if overrides.get("python") == "venv":
                         expected.append(("python", "-m", "venv", ".venv"))
+                    if overrides.get("modules") == "file":
+                        expected.append(
+                            (
+                                *("pwsh", "-NoProfile", "-Command", "Install-PSResource"),
+                                *("-RequiredResourceFile", "RequiredResources.psd1"),
+                                *("-Scope", "CurrentUser", "-TrustRepository", "-Quiet"),
+                            )
+                        )
                     profile = next(iter(config.run.values()))
                     self.assertEqual([entry.commands[0] for entry in profile.setup], expected)
                     self.assertNotIn("when =", text)
@@ -522,7 +530,7 @@ class CatalogueTests(TempDirTestCase):
                                     any("{" in argument for command in tab.commands for argument in command)
                                 )
                     count += 1
-        self.assertEqual(count, 4 + 12 + 12 + 12 + 3 + 4)
+        self.assertEqual(count, 4 + 12 + 12 + 12 + 3 + 2 + 4)
 
     def test_django_expo_defaults_are_the_reference_setup(self):
         run = load_preset("django-expo").render()
@@ -596,6 +604,55 @@ class CatalogueTests(TempDirTestCase):
             serve["tabs"][0],
             {"title": "server", "dir": "public", "commands": [["uv", "run", "python", "-m", "http.server", "8123"]]},
         )
+
+    def test_powershell_gui_runs_the_app_and_its_checks(self):
+        preset = load_preset("powershell-gui")
+        run = preset.render()
+        self.assertEqual(list(run), ["dev", "check"])
+        self.assertEqual(run["dev"]["requires"], ["App.ps1"])
+        self.assertEqual(
+            run["dev"]["tabs"], [{"title": "app", "dir": ".", "commands": [["pwsh", "-NoProfile", "-File", "App.ps1"]]}]
+        )
+        self.assertNotIn("setup", run["dev"])  # no module list, no install
+        check = run["check"]
+        self.assertEqual([tab["title"] for tab in check["tabs"]], ["test", "lint"])
+        self.assertEqual(check["tabs"][0]["commands"], [["pwsh", "-NoProfile", "-Command", "Invoke-Pester"]])
+        self.assertEqual(
+            check["tabs"][1]["commands"],
+            [["pwsh", "-NoProfile", "-Command", "Invoke-ScriptAnalyzer", "-Path", ".", "-Recurse"]],
+        )
+        self.assertEqual(
+            check["setup"][0]["commands"][0][3:6], ["Install-PSResource", "-Name", "Pester,PSScriptAnalyzer"]
+        )
+
+        run = preset.render({"dir": "app", "script": "src/Main.ps1", "modules": "file"})
+        self.assertEqual(run["dev"]["requires"], ["app/src/Main.ps1"])
+        self.assertEqual(
+            run["dev"]["tabs"][0],
+            {"title": "app", "dir": "app", "commands": [["pwsh", "-NoProfile", "-File", "src/Main.ps1"]]},
+        )
+        setup = run["dev"]["setup"]
+        self.assertEqual(len(setup), 1)
+        self.assertEqual(setup[0]["dir"], "app")
+        self.assertEqual(setup[0]["inputs"], ["app/RequiredResources.psd1"])
+        self.assertIn("-RequiredResourceFile", setup[0]["commands"][0])
+
+    def test_powershell_gui_never_puts_a_value_inside_a_powershell_command(self):
+        # Text after -Command is parsed by PowerShell, so it must be fixed words; values go only after -File.
+        run = load_preset("powershell-gui").render({"dir": "a;b", "script": "x$(y).ps1", "modules": "file"})
+        commands = [
+            command
+            for profile in run.values()
+            for entry in [*profile["tabs"], *profile.get("setup", [])]
+            for command in entry["commands"]
+        ]
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertEqual(command[:2], ["pwsh", "-NoProfile"])
+                self.assertNotIn("-ExecutionPolicy", command)
+                if "-Command" in command:
+                    self.assertFalse(any("a;b" in part or "$(" in part for part in command))
+        self.assertIn(["pwsh", "-NoProfile", "-File", "x$(y).ps1"], commands)
 
 
 def snapshot(root: Path) -> list[tuple[str, int, int]]:
@@ -688,6 +745,21 @@ class DetectTests(TempDirTestCase):
         )
         self.assertEqual(results[0].found, ("backend/manage.py", "frontend/package.json", "frontend/vite.config.*"))
         self.assertEqual(results[1].missing, ("frontend/app.* | frontend/apps/*/app.*",))
+
+    def test_powershell_gui_marker_and_module_list(self):
+        preset = load_preset("powershell-gui")
+        self.touch("Other.ps1")
+        self.assertEqual(detect(self.root, [preset]), [])
+        self.touch("App.ps1")
+        self.assertEqual(
+            [(item.preset.name, item.full) for item in detect(self.root, load_presets())], [("powershell-gui", True)]
+        )
+        self.assertEqual(preset.identify(self.root)["modules"]["value"], "none")
+        self.touch("RequiredResources.psd1")
+        found = preset.identify(self.root)["modules"]
+        self.assertEqual(
+            (found["value"], found["source"], found["evidence"]), ("file", "inferred", ["RequiredResources.psd1"])
+        )
 
     def test_no_matches_in_an_empty_folder(self):
         self.assertEqual(detect(self.root, load_presets()), [])

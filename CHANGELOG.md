@@ -4,6 +4,16 @@ All notable changes to sk8r are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and sk8r uses
 [semantic versioning](https://semver.org/) from 1.0 onwards.
 
+## [1.3.0] — 2026-11-28
+
+A preset for PowerShell 7 desktop apps.
+
+### Added
+
+- The `powershell-gui` preset: a PowerShell 7 desktop app (WinForms or WPF) with a `dev` profile
+  that runs its script and a `check` profile with Pester and PSScriptAnalyzer tabs; setup installs
+  the check tools and, from `RequiredResources.psd1`, the app's modules through PSResourceGet.
+
 ## [1.2.0] — 2026-11-20
 
 Projects that aren't code: the same briefing, plan and log for a game setup, a writing

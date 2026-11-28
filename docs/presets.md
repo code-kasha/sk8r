@@ -73,6 +73,7 @@ Shared prefix parameters:
 | `django-vite` | `dev` (tabs backend, frontend; variant `lan`) | `backend_dir` (backend), `frontend_dir` (frontend), `port` (8000), `python` (uv), `node` (pnpm) | `backend/manage.py`, `frontend/package.json`, `frontend/vite.config.*` |
 | `fastapi-vite` | `dev` (tabs backend, frontend) | `backend_dir` (backend), `frontend_dir` (frontend), `app` (app.main:app), `port` (8000), `python` (uv), `node` (pnpm) | `backend/pyproject.toml`, `frontend/package.json`, `frontend/vite.config.*` |
 | `node-next` | `dev` (tab app; variant `prod`: build, then start) | `dir` (.), `node` (pnpm) | `package.json`, `next.config.*` |
+| `powershell-gui` | `dev` (tab app); `check` (tabs test, lint) | `dir` (.), `script` (App.ps1), `modules` (none; `file` inferred from `RequiredResources.psd1`) | `App.ps1` |
 | `python-server` | `serve` (tab server) | `dir` (.), `port` (8000), `python` (plain) | `index.html` |
 
 Notes:
@@ -87,6 +88,14 @@ Notes:
   npm 11.16 and pnpm 12.3 using a script that prints its arguments; yarn was not checked.
 - `python-server` with `python=plain` needs a `python` command; where only `python3` exists,
   use `--set python=uv` or edit the command after adding it.
+- `powershell-gui` is for a PowerShell 7 desktop app whose script builds its window with
+  WinForms or WPF. Both ship with PowerShell 7 on Windows and load with `Add-Type`, and `pwsh`
+  starts in the single-threaded apartment WPF needs, so `pwsh -NoProfile -File <script>`
+  launches either. It needs `pwsh` on `PATH` (`winget install Microsoft.PowerShell`) and runs
+  without `-ExecutionPolicy Bypass`: PowerShell 7's default policy on Windows runs local
+  scripts. The `check` profile runs `Invoke-Pester` and `Invoke-ScriptAnalyzer -Path . -Recurse`
+  in the app's folder. The start check needs an HTTP answer, so `sk8r verify` cannot confirm
+  that the window opened.
 - `sk8r presets detect` looks in each preset's default folders. A project laid out differently
   can still use a preset with `--set backend_dir=...` and so on.
 - Ports appear only in the server commands. A frontend that calls the backend keeps its own
@@ -109,6 +118,7 @@ Every preset in the catalogue is **plan-tested**, and none is launch-tested.
 | `django-vite` | plan-tested | plan-tested | plan-tested | not run | no |
 | `fastapi-vite` | plan-tested | plan-tested | plan-tested | not run | no |
 | `node-next` | plan-tested | plan-tested | plan-tested | not run | no |
+| `powershell-gui` | plan-tested | plan-tested | plan-tested | not run | no |
 | `python-server` | plan-tested | plan-tested | plan-tested | not run | no |
 
 Windows: Windows 11, Python 3.11 and 3.14. Linux: WSL Ubuntu, Python 3.11 and 3.14. macOS waits
@@ -131,7 +141,11 @@ to run them after confirmation.
 The three backend/frontend presets use `uv sync` or `poetry install` in `backend_dir`,
 and `pnpm install`, `npm install` or `yarn install` in `frontend_dir`. `node-next` uses those
 Node install commands in `dir`. `python-server` uses `uv sync` or `poetry install` in `dir`
-when selected; plain Python needs no setup. These Python install commands require a project
+when selected; plain Python needs no setup. `powershell-gui` installs Pester and
+PSScriptAnalyzer for the `check` profile, and, when `RequiredResources.psd1` exists, the app's
+own modules for `dev`, with PSResourceGet's `Install-PSResource` (part of PowerShell 7.4 and
+later) for the current user, trusting the PowerShell Gallery for that install. Those modules
+go into the user's module folder, outside the project, so `sk8r undo` does not remove them. These Python install commands require a project
 manifest in that folder, including when serving static files through a project environment.
 Plain Python adds no Python setup in any preset.
 

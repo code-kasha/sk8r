@@ -1,0 +1,70 @@
+# A PowerShell 7 desktop app: one script that builds its window with WinForms or WPF.
+# Both libraries ship with PowerShell 7 on Windows and load with Add-Type, and pwsh starts in a
+# single-threaded apartment by default, which WPF needs, so one launch command serves both.
+# The -Command arguments below are fixed words: no parameter is ever placed inside them.
+preset_version = 1
+
+[preset]
+name = "powershell-gui"
+description = "PowerShell 7 desktop app (WinForms or WPF) with Pester tests and PSScriptAnalyzer."
+tags = ["powershell", "windows", "gui", "winforms", "wpf"]
+maintainers = ["sk8r"]
+detect = ["{dir}/{script}"]
+
+[preset.written_for]
+pwsh = "7.6"
+pester = "6.2"
+psscriptanalyzer = "1.25"
+
+[params.dir]
+kind = "path"
+default = "."
+description = "Folder that holds the app's script"
+
+[params.script]
+kind = "path"
+default = "App.ps1"
+description = "Script that opens the app's window, relative to the app's folder"
+
+[params.modules]
+infer = [{ choice = "file", exists = ["{dir}/RequiredResources.psd1"] }]
+kind = "prefix"
+default = "none"
+description = "Whether setup installs the app's modules from RequiredResources.psd1 (PSResourceGet)"
+choices = { file = [], none = [] }
+
+[run.dev]
+description = "Run the PowerShell desktop app"
+requires = ["{dir}/{script}"]
+hint = "Create the app's script or pass --set script=<file>; pwsh is PowerShell 7 (winget install Microsoft.PowerShell)"
+
+[[run.dev.tabs]]
+title = "app"
+dir = "{dir}"
+commands = [["pwsh", "-NoProfile", "-File", "{script}"]]
+
+[[run.dev.setup]]
+when = { modules = "file" }
+description = "The app's PowerShell modules, for the current user"
+dir = "{dir}"
+commands = [["pwsh", "-NoProfile", "-Command", "Install-PSResource", "-RequiredResourceFile", "RequiredResources.psd1", "-Scope", "CurrentUser", "-TrustRepository", "-Quiet"]]
+inputs = ["{dir}/RequiredResources.psd1"]
+
+[run.check]
+description = "Pester tests and PSScriptAnalyzer lint, each in its own tab"
+requires = ["{dir}/{script}"]
+
+[[run.check.tabs]]
+title = "test"
+dir = "{dir}"
+commands = [["pwsh", "-NoProfile", "-Command", "Invoke-Pester"]]
+
+[[run.check.tabs]]
+title = "lint"
+dir = "{dir}"
+commands = [["pwsh", "-NoProfile", "-Command", "Invoke-ScriptAnalyzer", "-Path", ".", "-Recurse"]]
+
+[[run.check.setup]]
+description = "Pester and PSScriptAnalyzer from the PowerShell Gallery, for the current user"
+dir = "{dir}"
+commands = [["pwsh", "-NoProfile", "-Command", "Install-PSResource", "-Name", "Pester,PSScriptAnalyzer", "-Scope", "CurrentUser", "-TrustRepository", "-Quiet"]]
