@@ -134,9 +134,9 @@ def apply(root: Path, env: dict[str, Any]) -> None:
             text += f"# Added by sk8r setup (local development), {date.today().isoformat()}" + newline
             text += "".join(additions)
         new = (b"\xef\xbb\xbf" if bom else b"") + text.encode("utf-8")
-        from sk8r.journal import read, record
+        from sk8r.journal import check_writable, record
 
-        read(root)
+        check_writable(root)
         replace_file(path, old, new)
         record(
             root,

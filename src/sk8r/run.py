@@ -13,7 +13,7 @@ from typing import Any
 
 from sk8r.config import is_loopback_url, load_config, parse_config
 from sk8r.doctor import Report, diagnose, registration_scope
-from sk8r.git import find_root
+from sk8r.git import find_root, private_path
 from sk8r.init import plan_init, write_plan
 from sk8r.presets import detect, load_preset, load_presets, preset_names
 from sk8r.safewrite import SafeWriteError
@@ -21,8 +21,8 @@ from sk8r.start import build_plan
 from sk8r.t3 import build_scripts, merge_scripts, owned_scripts, read_t3
 
 NO_PROJECT_HINT = (
-    "T3 has no import for t3.json: run sk8r run from a T3 thread (its model passes --t3-project and "
-    "sk8r remembers it), or add the buttons by hand in T3's project settings."
+    "Run sk8r run from a T3 thread to register the buttons (its model passes --t3-project and sk8r remembers it), "
+    "or import the actions from t3.json under Settings > Projects > Actions if your T3 Code version offers import."
 )
 
 
@@ -189,7 +189,7 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
     t3_project = args.t3_project or remembered
     mode = args.t3 or config.t3_register
     if mode == "auto":
-        # D20: straight into T3's settings when the project is known; otherwise t3.json to add by hand.
+        # Write straight into T3's settings when the project is known, or provide t3.json.
         mode = "settings" if t3_project else "file"
     data["t3_mode"] = mode
     data["t3_project_source"] = "given" if args.t3_project else "remembered" if remembered else None
@@ -269,7 +269,7 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
             "Tool-only scripts are stored but buttons will not be visible; import t3.json or use settings mode.",
             file=output,
         )
-    from sk8r.journal import record
+    from sk8r.journal import check_writable, record
     from sk8r.t3settings import plan as settings_plan
     from sk8r.t3settings import settings_path
     from sk8r.t3settings import write as settings_write
@@ -341,7 +341,7 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
 
                 actions.append(write_settings)
     from sk8r.setup import setup_profile
-    from sk8r.setup_records import needed
+    from sk8r.setup_records import check_record_paths, needed
     from sk8r.verify import display, verify_tab
 
     for name, profile in scope.run.items():
@@ -401,6 +401,13 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
     if data["plan"] and not confirm():
         return finish(1)
     if not args.dry_run:
+        kinds = {item["action"] for item in data["plan"]}
+        if actions or kinds & {"setup", "env"}:
+            check_writable(root)
+        for name in {item["profile"] for item in data["plan"] if item["action"] in ("setup", "verify")}:
+            check_record_paths(config, name)
+        if "verify" in kinds:
+            private_path(root, "verify")
         for action in actions:
             action()
         if args.t3_project and mode in ("settings", "both") and args.t3_project != remembered:

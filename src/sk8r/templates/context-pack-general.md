@@ -25,6 +25,8 @@ statements instead of adding to them.
 - Read this, the plan and the latest log entries first.
 - Before changing anything outside this folder (settings, saves, installed files), make a
   backup of what is there now and check that it is complete. An incomplete backup is no backup.
+  With the folders declared in `sk8r.toml`: `sk8r checkpoint save <label>`, then change nothing
+  until `sk8r checkpoint guard` passes.
 - Record what you did, decided or found as a dated log entry, with where the evidence is.
 - Commit the briefing, plan and log at task boundaries; never commit the backups themselves.
 

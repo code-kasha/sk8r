@@ -5,8 +5,8 @@ body:
   - type: markdown
     attributes:
       value: >-
-        Thank you for trying sk8r. Reports from macOS are especially welcome: sk8r's tests run on
-        macOS in CI, but nobody has tried it on a real Mac yet. Please remove any secrets (such as
+        sk8r supports Windows and Linux. macOS is not supported yet. The tests run automatically on
+        macOS, and we would love reports from a real Mac. Please remove any secrets (such as
         .env values) from what you paste.
   - type: input
     id: platform

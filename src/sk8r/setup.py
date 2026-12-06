@@ -14,8 +14,12 @@ from typing import IO, Any
 
 from sk8r.config import Config
 from sk8r.doctor import Report, profile_findings, resolve_program
+from sk8r.journal import check_writable, directory_fingerprint, safe_directory
+from sk8r.journal import record as journal_record
 from sk8r.paths import resolve_inside
 from sk8r.programs import program_name
+from sk8r.safewrite import read_regular
+from sk8r.setup_records import check_record_paths, record, record_path
 from sk8r.start import build_plan, describe_program
 
 
@@ -32,6 +36,14 @@ def describe_env_step(root: Any, env: dict[str, Any], target: Any, raw: bytes | 
     source = f"keys listed in {example}" if (root / example).is_file() else "keys marked required"
     action = "create" if raw is None else "add to"
     return f"App settings: {action} {name}: {summarize_keys(keys)} ({source}; names only)."
+
+
+def check_setup_paths(config: Config, profile: str) -> None:
+    """Check every setup destination before trust, setup commands or earlier entries can make changes."""
+    selected = config.run.get(profile)
+    if selected and (selected.setup or selected.env is not None):
+        check_writable(config.source.parent)
+        check_record_paths(config, profile)
 
 
 def setup_profile(
@@ -75,15 +87,12 @@ def setup_profile(
         if not confirmed:
             print("Setup cancelled; confirmation required.", file=sys.stderr)
             return 1
-    from sk8r.journal import record as journal_record
-    from sk8r.setup_records import record, record_path
-
+    check_setup_paths(config, profile)
     failed = False
     summary: list[str] = []
+    recorded_dirs = []
     for index, entry in enumerate(entries):
         evidence = record_path(root, profile, index)
-        from sk8r.safewrite import read_regular
-
         prior = read_regular(evidence)
         if prior is not None:
             journal_record(root, evidence, "modified", prior, None, command="sk8r setup")
@@ -125,14 +134,12 @@ def setup_profile(
         candidates.update(folder.iterdir())
         # A newly created parent owns its contents; avoid overlapping undo records.
         new_paths = sorted(candidates - before, key=lambda path: (len(path.parts), str(path)))
-        recorded_dirs = []
         for path in new_paths:
             if any(path.is_relative_to(parent) for parent in recorded_dirs):
                 continue
             if path.is_symlink():
                 continue
             if path.is_dir():
-                journal_record(root, path, "dir-created", command="sk8r setup")
                 recorded_dirs.append(path)
             elif path.is_file():
                 contents = read_regular(path)
@@ -143,6 +150,15 @@ def setup_profile(
         if not entry_failed:
             record(root, profile, index, entry)
             summary.append(f"  Completed: {entry.description}")
+    # A later setup entry can install more files in a directory created by an earlier one.
+    for path in recorded_dirs:
+        proof = {}
+        try:
+            safe_directory(root, path)
+            proof["tree_sha256"] = directory_fingerprint(path)
+        except (OSError, ValueError) as exc:
+            print(f"sk8r: could not fingerprint {path} for undo: {exc}", file=sys.stderr)
+        journal_record(root, path, "dir-created", command="sk8r setup", **proof)
     if env is not None:
         from sk8r.appenv import apply
 

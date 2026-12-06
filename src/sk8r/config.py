@@ -35,6 +35,7 @@ _DEFAULT_PACK_RULES = PurePosixPath("docs/context-pack-rules.md")
 PROJECT_KINDS = ("code", "general")
 _DEFAULT_AGREEMENT = PurePosixPath("AGENTS.md")
 _DEFAULT_ENTRY_FILES = (PurePosixPath("CLAUDE.md"),)  # D27: Codex reads AGENTS.md itself
+_LOG_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.md")
 _TEAMMATE_KEYS = (
     "display_name",
     "model",
@@ -46,6 +47,8 @@ _TEAMMATE_KEYS = (
     "trailer",
     "may_create",
     "active",
+    "local",
+    "log",
 )
 
 
@@ -80,6 +83,43 @@ class ConfigError(Exception):
         lines = [f"{self.source} has {len(self.issues)} problems:"]
         lines += [f"  {issue}" for issue in self.issues]
         return "\n".join(lines)
+
+
+FOLDER_BASES = ("home", "documents", "appdata", "localappdata", "saved_games")
+DEFAULT_MAX_SIZE = 2_000_000_000  # 2 GB
+_SIZE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(B|KB|MB|GB|TB)\s*$", re.IGNORECASE)
+_UNITS = {"B": 1, "KB": 10**3, "MB": 10**6, "GB": 10**9, "TB": 10**12}
+_ABSOLUTE = re.compile(r"^(?:[A-Za-z]:[/\\]|/|~/)")
+
+
+def parse_size(text: str) -> int | None:
+    """``"5 GB"`` as bytes (decimal units: 1 GB is 1,000,000,000 bytes), or ``None``."""
+    match = _SIZE.match(text)
+    if match is None:
+        return None
+    return int(float(match[1]) * _UNITS[match[2].upper()])
+
+
+@dataclass(frozen=True)
+class FolderSpec:
+    """One ``[folders.<name>]`` table: a folder outside the project that it owns (Phase 8, D37).
+
+    ``path`` is relative to ``base`` when a base is given, and otherwise absolute (a drive or ``/``
+    path, or ``~/``); the user's ``defaults.toml`` may override it per machine.
+    """
+
+    name: str
+    path: str
+    base: str | None = None
+    include: tuple[str, ...] = ("**",)
+    exclude: tuple[str, ...] = ()
+    max_size: int = DEFAULT_MAX_SIZE
+    private: bool = False
+    holds: str = ""
+
+    def declared(self) -> str:
+        """The location as declared, the same on every machine."""
+        return f"{self.base}/{self.path}" if self.base else self.path
 
 
 @dataclass(frozen=True)
@@ -131,6 +171,12 @@ class Teammate:
     trailer: str | None = None
     may_create: tuple[str, ...] = ()
     active: bool = True
+    local: bool = False  # runs on the user's own computer: its tasks may carry checks (D56)
+    log: str | None = None  # the name of its own log in .team/logs (Step 11.1)
+
+    def log_file(self, key: str) -> str:
+        """The name of this teammate's own log: ``log`` when set, otherwise made from its key."""
+        return self.log or f"builder-{re.sub(r'[^A-Za-z0-9._-]+', '-', key)}.md"
 
     def identifier(self, key: str) -> str:
         """The name the plan uses for this teammate: ``model`` when set, otherwise its key."""
@@ -219,6 +265,9 @@ class Config:
     teammates: dict[str, Teammate] = field(default_factory=dict)
     t3_register: str = "auto"
     agents: AgentsSettings | None = None  # None when sk8r.toml has no [agents] table
+    folders: dict[str, FolderSpec] = field(default_factory=dict)  # [folders.<name>], Phase 8
+    checkpoints_dir: str | None = None  # [checkpoints] dir: absolute or ~/
+    share_include: tuple[PurePosixPath, ...] = ()  # [share] include: explicit project files
 
     def teammate(self, identifier: str) -> tuple[str, Teammate] | None:
         """The ``(key, teammate)`` whose identifier is ``identifier``, or ``None``."""
@@ -407,7 +456,18 @@ class _Validator:
         self.keys(
             data,
             "",
-            ("schema_version", "project", "run", "pack", "teammates", "t3", "agents"),
+            (
+                "schema_version",
+                "project",
+                "run",
+                "pack",
+                "teammates",
+                "t3",
+                "agents",
+                "folders",
+                "checkpoints",
+                "share",
+            ),
             ("schema_version", "project"),
         )
         if "schema_version" in data and (isinstance(version, bool) or not isinstance(version, int)):
@@ -424,6 +484,9 @@ class _Validator:
         pack = self.pack_settings(data.get("pack", {}))
         teammates = self.teammates(data.get("teammates", {}))
         agents = self.agents(data["agents"], teammates) if "agents" in data else None
+        folders = self.folders(data.get("folders", {}))
+        checkpoints_dir = self.checkpoints(data["checkpoints"]) if "checkpoints" in data else None
+        share_include = self.share(data["share"]) if "share" in data else ()
         t3 = self.table(data.get("t3", {}), "t3")
         mode = "auto"
         if t3 is not None:
@@ -442,6 +505,9 @@ class _Validator:
             teammates=teammates,
             t3_register=mode,
             agents=agents,
+            folders=folders,
+            checkpoints_dir=checkpoints_dir,
+            share_include=share_include,
         )
 
     def project(self, value: Any) -> ProjectSettings | None:
@@ -529,11 +595,18 @@ class _Validator:
                 values["strengths"] = self.strings(item["strengths"], f"{location}.strengths")
             if "may_create" in item:
                 values["may_create"] = self.patterns(item["may_create"], f"{location}.may_create")
-            if "active" in item:
-                if isinstance(item["active"], bool):
-                    values["active"] = item["active"]
-                else:
-                    self.problem(f"{location}.active", f"must be true or false, not {_type_name(item['active'])}")
+            for name in ("active", "local"):
+                if name in item:
+                    if isinstance(item[name], bool):
+                        values[name] = item[name]
+                    else:
+                        self.problem(f"{location}.{name}", f"must be true or false, not {_type_name(item[name])}")
+            if "log" in item:
+                text = self.string(item["log"], f"{location}.log", allow_empty=False)
+                if text is not None and not _LOG_NAME.fullmatch(text):
+                    self.problem(f"{location}.log", "must be a file name such as builder-sol.md, without a folder")
+                elif text is not None:
+                    values["log"] = text
             if "display_name" in values and "maker" in values:
                 result[key] = Teammate(**values)
         seen: dict[str, str] = {}
@@ -545,6 +618,11 @@ class _Validator:
                     f"identifier '{identifier}' is also used by teammates.{seen[identifier]}; each must be unique",
                 )
             seen.setdefault(identifier, key)
+        logs: dict[str, str] = {}
+        for key, mate in result.items():
+            name = mate.log_file(key).casefold()
+            if (mate.log or mate.local) and logs.setdefault(name, key) != key:
+                self.problem(f"teammates.{key}.log", f"'{name}' is also the log of teammates.{logs[name]}; set another")
         return result
 
     def strings(self, value: Any, location: str) -> tuple[str, ...]:
@@ -566,6 +644,101 @@ class _Validator:
             except PatternError as exc:
                 self.problem(f"{location}[{index}]", f"'{item}' {exc}")
         return tuple(result)
+
+    def folders(self, value: Any) -> dict[str, FolderSpec]:
+        table = self.table(value, "folders")
+        result: dict[str, FolderSpec] = {}
+        for key, raw in (table or {}).items():
+            location = f"folders.{key}"
+            if self.name(key, location) is None:
+                continue
+            item = self.table(raw, location)
+            if item is None:
+                continue
+            self.keys(
+                item,
+                location,
+                ("base", "path", "include", "exclude", "max_size", "private", "holds"),
+                ("path",),
+            )
+            count = len(self.issues)
+            base = None
+            if "base" in item:
+                base = self.string(item["base"], f"{location}.base", allow_empty=False)
+                if base is not None and base not in FOLDER_BASES:
+                    self.problem(f"{location}.base", f"must be one of: {', '.join(FOLDER_BASES)}")
+            path = self.string(item.get("path", ""), f"{location}.path", allow_empty=False)
+            if path is not None and base is not None:
+                try:
+                    validate_relative(path)
+                except PathError as exc:
+                    self.problem(f"{location}.path", f"'{path}' {exc}; with a base it is relative to it")
+            elif path is not None and not _ABSOLUTE.match(path):
+                self.problem(
+                    f"{location}.path",
+                    f"'{path}' must be absolute (a drive or '/' path, or '~/') when there is no base",
+                )
+            include = self.patterns(item["include"], f"{location}.include") if "include" in item else ("**",)
+            exclude = self.patterns(item["exclude"], f"{location}.exclude") if "exclude" in item else ()
+            if "include" in item and not include:
+                self.problem(f"{location}.include", "must not be empty")
+            size = DEFAULT_MAX_SIZE
+            if "max_size" in item:
+                raw_size = item["max_size"]
+                parsed = (
+                    raw_size
+                    if isinstance(raw_size, int) and not isinstance(raw_size, bool)
+                    else parse_size(raw_size)
+                    if isinstance(raw_size, str)
+                    else None
+                )
+                if parsed is None or parsed <= 0:
+                    self.problem(f"{location}.max_size", 'must be a size such as "5 GB" or a number of bytes')
+                else:
+                    size = parsed
+            private = item.get("private", False)
+            if not isinstance(private, bool):
+                self.problem(f"{location}.private", f"must be true or false, not {_type_name(private)}")
+            holds = self.string(item.get("holds", ""), f"{location}.holds")
+            if len(self.issues) == count and path is not None:
+                result[key] = FolderSpec(
+                    name=key,
+                    path=path,
+                    base=base,
+                    include=include,
+                    exclude=exclude,
+                    max_size=size,
+                    private=bool(private),
+                    holds=holds or "",
+                )
+        return result
+
+    def share(self, value: Any) -> tuple[PurePosixPath, ...]:
+        table = self.table(value, "share")
+        if table is None:
+            return ()
+        self.keys(table, "share", ("include",), ("include",))
+        if "include" not in table:
+            return ()
+        raw = table["include"]
+        if not isinstance(raw, list) or not raw:
+            self.problem("share.include", "must be a non-empty array of repository-relative files")
+            return ()
+        paths = (self.path(item, f"share.include[{index}]") for index, item in enumerate(raw, 1))
+        return tuple(path for path in paths if path is not None)
+
+    def checkpoints(self, value: Any) -> str | None:
+        table = self.table(value, "checkpoints")
+        if table is None:
+            return None
+        self.keys(table, "checkpoints", ("dir",))
+        if "dir" not in table:
+            return None
+        text = self.string(table["dir"], "checkpoints.dir", allow_empty=False)
+        if text is not None and not _ABSOLUTE.match(text):
+            self.problem("checkpoints.dir", f"'{text}' must be absolute (a drive or '/' path, or '~/')")
+            return None
+        return text
 
     def agents(self, value: Any, teammates: dict[str, Teammate]) -> AgentsSettings | None:
         table = self.table(value, "agents")

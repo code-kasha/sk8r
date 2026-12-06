@@ -32,7 +32,7 @@ KINDS = ("path", "port", "text", "prefix")
 _PARAM = re.compile(r"^[a-z][a-z0-9_]*$")
 _PARAM_RULE = "use lowercase letters, digits and '_', starting with a letter"
 _HANDLE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$")
-_DIGITS = re.compile(r"^[1-9][0-9]*$")
+_PORT = re.compile(r"[1-9][0-9]{0,4}")
 
 Trail = tuple[Any, ...]  # keys and zero-based indexes leading to a value
 
@@ -188,7 +188,7 @@ def check_value(param: Param, value: str) -> str | None:
         if value not in param.choices:
             return f"'{value}' is not a choice; choices: {', '.join(param.choices)}"
     elif param.kind == "port":
-        if not _DIGITS.match(value) or not 1 <= int(value) <= 65535:
+        if not _PORT.fullmatch(value) or int(value) > 65535:
             return f"'{value}' is not a port; use a whole number from 1 to 65535, written as digits"
     elif param.kind == "path":
         try:

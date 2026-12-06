@@ -5,10 +5,14 @@ from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from sk8r.config import Config, ProjectSettings, load_config, parse_config
-from sk8r.git import GitError, find_root, run_git, run_git_bytes
+from sk8r.config import Config, ConfigError, ProjectSettings, load_config, parse_config
+from sk8r.finish import status_facts as job_facts
+from sk8r.finish import status_lines as finish_lines
+from sk8r.git import GitError, PrivateLinkError, find_root, run_git, run_git_bytes
+from sk8r.jobs import read_notes
 from sk8r.paths import resolve_inside
 from sk8r.plan import Task, next_tasks, parse_plan
+from sk8r.questions import status_lines
 from sk8r.records import resolve_records_branch
 
 # The status model is plain JSON-ready data: `sk8r status --json` prints it as it is.
@@ -80,7 +84,34 @@ class Snapshot:
 
 def gather_status(project: Path) -> StatusData:
     """Return the status model for the repository containing ``project``; see :func:`gather_snapshot`."""
-    return gather_snapshot(project).data
+    snapshot = gather_snapshot(project)
+    data, root = snapshot.data, snapshot.root
+    jobs = snapshot
+    if data["source"]["kind"] == "working-tree":
+        # Ordinary status previews working edits. The local-model lists describe committed jobs only.
+        team = root / ".team"
+        if not team.exists() and not team.is_symlink():
+            try:
+                if not read_notes(root):
+                    return data
+            except PrivateLinkError as exc:
+                data["warnings"].append({"code": "notes-unread", "line": None, "message": str(exc)})
+                return data
+        if not run_git_bytes(["ls-tree", "--name-only", data["checkout"]["head"], "--", "sk8r.toml"], root):
+            return data  # before the first committed registry there are no committed assignments
+        try:
+            jobs = gather_snapshot(root, committed_only=True)
+        except (ConfigError, GitError, ValueError) as exc:
+            # The status of the working files still prints, as in 1.3.0; only the local models' lists are left out.
+            message = (
+                f"{exc}; the tasks of local models are not listed until the committed settings and plan can be read"
+            )
+            data["warnings"].append({"code": "jobs-unread", "line": None, "message": message})
+            return data
+    facts, warnings = job_facts(jobs)
+    data.update(facts)
+    data["warnings"].extend(warnings)
+    return data
 
 
 def gather_snapshot(project: Path, *, committed_only: bool = False) -> Snapshot:
@@ -224,8 +255,13 @@ def render_status(data: StatusData) -> str:
     lines += [
         f"  L{t['line']}: {t['task']} | {t['assignee'] or 'unassigned'} | {t['branch']}" for t in data["locks"]
     ] or ["  none"]
+    if "questions" in data:  # local models' questions (Step 11.5)
+        lines += status_lines(data["questions"])
+    lines += finish_lines(data)
     lines.append("Warnings:")
     lines += [
         f"  {w['code']}" + (f" L{w['line']}" if w["line"] else "") + ": " + w["message"] for w in data["warnings"]
     ] or ["  none"]
+    if "protection" in data:  # general projects with declared folders (Phase 8): the backup gate
+        lines.append("Protection: " + data["protection"]["line"])
     return "\n".join(lines)

@@ -25,20 +25,29 @@ class GuideTests(unittest.TestCase):
         data = json.loads(out)
         self.assertEqual(set(data), {"guide_version", "sk8r_version", "steps", "rules", "text"})
         self.assertEqual(data, load_guide())
-        self.assertEqual(data["guide_version"], 11)
+        self.assertEqual(data["guide_version"], 16)
         self.assertEqual(data["sk8r_version"], __version__)
-        self.assertIn("(version 11)", data["text"])
+        self.assertIn("(version 16)", data["text"])
         sections = data["text"].split("## Steps\n")[1].split("## Rules\n")
         self.assertEqual([f"{i}. {step}" for i, step in enumerate(data["steps"], 1)], sections[0].strip().splitlines())
         self.assertEqual([f"- {rule}" for rule in data["rules"]], sections[1].strip().splitlines())
-        self.assertEqual(len(data["steps"]), 7)
-        self.assertEqual(len(data["rules"]), 9)
+        self.assertEqual(len(data["steps"]), 8)
+        self.assertEqual(len(data["rules"]), 10)
 
     def test_help_and_usage(self):
         self.assertIn("guide", run_cli("--help")[1])
         self.assertIn("--json", run_cli("guide", "--help")[1])
         self.assertEqual(run_cli("guide", "--unknown")[0], 2)
         self.assertEqual(run_cli("guide", "unexpected")[0], 2)
+
+    def test_oversized_guide_version_is_rejected(self):
+        text = resources.files("sk8r").joinpath("guide.md").read_text(encoding="utf-8")
+        damaged = text.replace("(version 16)", "(version " + "9" * 5000 + ")")
+        with mock.patch("sk8r.guide.resources.files") as files:
+            files.return_value.joinpath.return_value.read_text.return_value = damaged
+            code, out, err = run_cli("guide")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("guide template needs a version of at most nine digits", err)
 
     def test_every_documented_command_and_flag_is_accepted_by_parser(self):
         text = load_guide()["text"]
@@ -61,7 +70,7 @@ class GuideTests(unittest.TestCase):
         for text in (
             "Ctrl+R",
             "settings are skipped",
-            "T3 has no import for it",
+            "Settings > Projects > Actions",
             "sk8r remembers the project id",
             "--t3-defaults",
             "sk8r undo",
@@ -90,6 +99,22 @@ class GuideTests(unittest.TestCase):
         ):
             self.assertIn(text, step)
         self.assertIn("never add teammates or claims yourself", " ".join(data["rules"]))
+
+    def test_general_project_instructions(self):
+        data = load_guide()
+        self.assertIn("not code, go to step 8", data["text"].split("## Steps")[0])
+        step = data["steps"][7]
+        for text in (
+            "sk8r pack init --general --master <name> --model <name> --dry-run",
+            "sk8r checkpoint save <label> --dry-run",
+            "sk8r checkpoint switch <label> --dry-run",
+            "only after the user approved that plan",
+            "the user reviews and publishes",
+        ):
+            self.assertIn(text, step)
+        rules = " ".join(data["rules"])
+        self.assertIn("run `sk8r checkpoint guard` and stop unless it exits 0", rules)
+        self.assertIn("only when the user accepted losing the links", rules)
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 from sk8r.config import Config, is_loopback_url
-from sk8r.git import run_git
+from sk8r.git import private_path
 from sk8r.programs import tool
 from sk8r.start import LaunchPlan, prepare_plan, select_tab, start_findings
 
@@ -96,7 +96,7 @@ def verify_tab(config: Config, profile: str, variant: str | None, ref: str) -> d
         result.update(reason="port in use; sk8r never stops or reuses a running server", port_free=False)
         return result
     root = config.source.parent
-    folder = root / run_git(["rev-parse", "--git-path", "sk8r/verify"], root).strip()
+    folder = private_path(root, "verify")
     folder.mkdir(parents=True, exist_ok=True)
     # The supervisor stays alive until cleanup, keeping Windows taskkill's tree root
     # present even when a command fails or leaves descendants behind.

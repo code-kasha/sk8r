@@ -8,7 +8,7 @@ import sys
 import tomllib
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from sk8r.safewrite import read_regular, replace_file
 
@@ -47,7 +47,8 @@ def validate(data: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("defaults schema_version: must be 1")
     result: dict[str, Any] = {}
     tables = {
-        "": {"schema_version", "choices", "run", "t3", "env", "pack"},
+        "": {"schema_version", "choices", "run", "t3", "env", "pack", "folders", "checkpoints"},
+        "checkpoints": {"dir"},
         "pack": {"adopt"},
         "run": {"launcher", "check_timeout"},
         "t3": {"register", "settings", "project"},
@@ -60,6 +61,9 @@ def validate(data: dict[str, Any]) -> dict[str, Any]:
             dotted = f"{location}.{key}" if location else key
             if location in tables and key not in tables[location]:
                 raise ValueError(f"defaults {dotted}: unknown key")
+            if dotted == "folders":
+                result["folders"] = _folder_overrides(value)
+                continue
             if dotted in {*tables, "choices", "env.defaults"}:
                 if not isinstance(value, dict):
                     raise ValueError(f"defaults {dotted}: must be a table")
@@ -94,6 +98,10 @@ def validate(data: dict[str, Any]) -> dict[str, Any]:
             valid = value in ("auto", "file", "settings", "tool", "both", "off")
         elif key == "t3.settings":
             valid = isinstance(value, str) and bool(value)
+        elif key == "checkpoints.dir":
+            valid = isinstance(value, str) and bool(re.match(r"^(?:[A-Za-z]:[/\\]|/|~/)", value))
+        elif key == "folders":
+            continue
         elif key == "t3.project.thread_env_mode":
             valid = value in ("local", "worktree")
         elif key == "t3.project.model":
@@ -107,6 +115,31 @@ def validate(data: dict[str, Any]) -> dict[str, Any]:
             )
         if not valid:
             raise ValueError(f"defaults {key}: invalid value")
+    return result
+
+
+def _invalid(message: str) -> NoReturn:
+    raise ValueError(message)
+
+
+def _folder_overrides(value: Any) -> dict[str, dict[str, str]]:
+    """``[folders."<project>".<name>] path = "..."``: this machine's location of a project's folder."""
+    # ValueError, not TypeError: load() reports every invalid defaults file the same way.
+    if not isinstance(value, dict):
+        _invalid("defaults folders: must be a table")
+    result: dict[str, dict[str, str]] = {}
+    for project, names in value.items():
+        if not isinstance(names, dict):
+            _invalid(f"defaults folders.{project}: must be a table of folder names")
+        result[project] = {}
+        for name, entry in names.items():
+            where = f"defaults folders.{project}.{name}"
+            if not isinstance(entry, dict) or set(entry) != {"path"}:
+                raise ValueError(f"{where}: must be a table with only path")
+            path = entry["path"]
+            if not isinstance(path, str) or not re.match(r"^(?:[A-Za-z]:[/\\]|/|~/)", path):
+                raise ValueError(f"{where}.path: must be absolute (a drive or '/' path, or '~/')")
+            result[project][name] = path
     return result
 
 

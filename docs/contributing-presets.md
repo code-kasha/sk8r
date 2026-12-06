@@ -1,9 +1,7 @@
 # Contributing a preset
 
 A preset is one TOML file, `src/sk8r/presets/<name>.toml`. It contains no code and needs none:
-sk8r has no plugin loader. Outside contributions open once the licence and public repository
-(D3) and cross-platform CI (D6) are decided; the bar below already applies to every preset in
-the catalogue. See [presets.md](presets.md) for the catalogue.
+sk8r has no plugin loader. The same requirements apply to every preset in the catalogue. See [presets.md](presets.md) for the catalogue.
 
 ## The file
 
@@ -80,7 +78,8 @@ need into descriptions and hints.
 5. Script arguments must work for every `node` choice. npm drops arguments unless `--` comes
    before the script name, so a preset that passes script arguments uses
    `npm = ["npm", "run", "--"]`.
-6. The test suite passes on Linux, macOS and Windows. It renders every catalogue preset for
+6. The test suite passes on Windows and Linux. macOS is not supported yet. Its automatic test run
+   helps catch problems before hands-on testing is possible. The suite renders every catalogue preset for
    every prefix choice, validates it and builds a plan from a sample tree, so a new file is
    covered as soon as it is added. Add the name to `STARTERS` in `tests/test_presets.py` and a
    short test of the commands you expect.

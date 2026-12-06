@@ -1,6 +1,10 @@
 # Profile presets
 
-A preset is a ready-made set of `[run]` profiles for a common stack. `sk8r init --preset <name>`
+A preset is a ready-made set of commands for a kind of software. For example, the Django preset knows
+how to start a Django app. During [code project setup](run.md), sk8r looks at the files and suggests a preset.
+Ask your chat to show you what it would use if the choice is unclear.
+
+`sk8r init --preset <name>`
 copies it into the repository's `sk8r.toml`; after that the copy is yours to edit, and the preset
 is never read again. Presets are data only: no code, no hooks, no network.
 
@@ -13,6 +17,9 @@ sk8r init --preset django-vite                 create sk8r.toml, or append to it
 sk8r init --preset node-next --rename dev=web  add a profile under another name
 sk8r start dev --dry-run                       check the result; reports missing folders
 ```
+
+`sk8r presets show python-server --rename serve=web` previews the preset with the profile named `web`.
+`--rename OLD=NEW` can be repeated for a preset with several profiles.
 
 ## A project's own presets
 
@@ -60,7 +67,7 @@ Shared prefix parameters:
 - `python=venv`: create `.venv` with `python -m venv .venv`, then install `requirements`
   (default `requirements.txt`, relative to the Python folder) with its own Python.
   Commands use the reserved program token `{venv_python}`. Plans and the shared resolver
-  expand it to `.venv/Scripts/python.exe` on Windows or `.venv/bin/python` on POSIX,
+  expand it to `.venv/Scripts/python.exe` on Windows or `.venv/bin/python` on Linux,
   relative to each command folder. No activation or shell syntax is needed.
 - `node`: `pnpm` (`pnpm <script>`), `npm` (`npm run <script>`) or `yarn` (`yarn <script>`).
 
@@ -111,18 +118,8 @@ Every preset in the catalogue is **plan-tested**, and none is launch-tested.
 - **Launch-tested:** the profile was started with `sk8r start` against a real project of that
   stack, and the launch was recorded. No preset has such a record yet.
 
-| Preset | Status | Windows | Linux | macOS | Launch-tested |
-| --- | --- | --- | --- | --- | --- |
-| `django` | plan-tested | plan-tested | plan-tested | not run | no |
-| `django-expo` | plan-tested | plan-tested | plan-tested | not run | no |
-| `django-vite` | plan-tested | plan-tested | plan-tested | not run | no |
-| `fastapi-vite` | plan-tested | plan-tested | plan-tested | not run | no |
-| `node-next` | plan-tested | plan-tested | plan-tested | not run | no |
-| `powershell-gui` | plan-tested | plan-tested | plan-tested | not run | no |
-| `python-server` | plan-tested | plan-tested | plan-tested | not run | no |
-
-Windows: Windows 11, Python 3.11 and 3.14. Linux: WSL Ubuntu, Python 3.11 and 3.14. macOS waits
-for a machine or CI (decision D6).
+The recorded plan tests ran on Windows 11 and WSL Ubuntu with Python 3.11 and 3.14.
+sk8r supports Windows and Linux. macOS is not supported yet. See [where sk8r works](../README.md#where-it-works).
 
 `written_for` in each preset names the tool versions its commands were written for. It is not a
 test record. `django-expo` follows a real Django + Expo project's development setup; the preset itself has not
@@ -141,10 +138,10 @@ to run them after confirmation.
 The three backend/frontend presets use `uv sync` or `poetry install` in `backend_dir`,
 and `pnpm install`, `npm install` or `yarn install` in `frontend_dir`. `node-next` uses those
 Node install commands in `dir`. `python-server` uses `uv sync` or `poetry install` in `dir`
-when selected; plain Python needs no setup. `powershell-gui` installs Pester and
-PSScriptAnalyzer for the `check` profile, and, when `RequiredResources.psd1` exists, the app's
-own modules for `dev`, with PSResourceGet's `Install-PSResource` (part of PowerShell 7.4 and
-later) for the current user, trusting the PowerShell Gallery for that install. Those modules
+when selected; plain Python needs no setup. The `powershell-gui` preset installs Pester and PSScriptAnalyzer for the `check` profile.
+If `RequiredResources.psd1` exists, it also installs the app's modules for `dev`. Both use
+`Install-PSResource` from PowerShell 7.4 or later, install for the current user, and trust the
+PowerShell Gallery for that install. Those modules
 go into the user's module folder, outside the project, so `sk8r undo` does not remove them. These Python install commands require a project
 manifest in that folder, including when serving static files through a project environment.
 Plain Python adds no Python setup in any preset.
@@ -167,29 +164,7 @@ while only these setup-fixable programs block; `start` still blocks until setup 
 
 ### Local application settings
 
-`[run.<profile>.env]` supports `file` (repository-relative, default `.env`),
-`example` (default `.env.example` when present), and `required` (extra key names).
-Setup considers the union of example keys and `required`; duplicate dotenv keys
-use the last occurrence. Example keys alone are advisory unless they have a default. `[run.<profile>.env.defaults]` maps key names to local
-values. A value can contain `{generate:secret}`; setup generates a fresh
-`secrets.token_urlsafe(50)` when writing it, never in the configuration.
-
-After dependency setup, approved `sk8r setup` fills empty last occurrences and
-appends missing keys with defaults. It never overwrites non-empty values. Other
-required keys are reported for manual entry. Plans and diagnostics show names
-only. Env changes are atomic and undoable if the file has not changed since.
-Doctor warns with `env-missing` for missing or empty keys that setup would fill
-with a default, and for keys explicitly listed in `required`. Start blocks all
-profile tabs for these cases (unless `--no-check` skips checks). Missing or empty
-example-only keys without defaults produce `env-unset`, a warning in both doctor
-and start: set them in `.env` if the app needs them. They never block start.
-
-Django presets put the env file beside `manage.py` (`{backend_dir}/.env`, with
-`{backend_dir}/.env.example`) and give defaults for SECRET_KEY, DEBUG and ALLOWED_HOSTS.
-The example file decides which keys matter: a default fills only a key it lists, so a
-project that names its keys differently (`DJANGO_SECRET_KEY`, say) gets nothing generic.
-Without an example file and with nothing `required`, setup writes nothing, because sk8r
-cannot know what the app reads. There is no database default: database settings are the
-project's to set. FastAPI has no assumed application-settings convention.
+See the [run reference](run-reference.md#local-application-settings) for environment files, required keys
+and the values that a preset can fill.
 
 The `django` preset listens on localhost by default. Use `sk8r start dev lan` to make it reachable from the local network; its check URL remains on 127.0.0.1.

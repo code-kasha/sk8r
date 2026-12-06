@@ -7,450 +7,185 @@
 
 # sk8r
 
-**Keep your momentum.** sk8r sets a project up so it actually runs: it works out what the project
-is, installs its dependencies, fills in local settings, adds run buttons to your editor, and checks
-that the app really starts — after one approval. Then it keeps a short, always-current briefing so
-the next AI session picks up where the last one stopped.
+**Your AI chats forget. Your project shouldn't.** Every new chat starts from zero: it doesn't know what you are
+working on, what you decided last week or what comes next. sk8r keeps that in a few short text files in your
+project's folder. The next chat reads them and carries on, even if it is a different model.
+**Keep your momentum.**
 
-Pronounced *skat-r*. Python 3.11+, standard library only at runtime. Linux, macOS and Windows.
+It is free, runs on your own computer, and you talk to it through the AI chat you already use. You don't need
+to know how to program.
+
+Pronounced *skat-r*. Made for [T3 Code](https://github.com/pingdotgg/t3code), and usable with other chats that
+work in a folder on your computer, such as Claude Code and Codex.
 
 [![CI](https://github.com/code-kasha/sk8r/actions/workflows/ci.yml/badge.svg)](https://github.com/code-kasha/sk8r/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/code-kasha/sk8r/blob/main/LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 
-[Quick start](#quick-start) · [Features](#features) · [How it works](#how-it-works) ·
-[Commands](#commands) · [Results](https://github.com/code-kasha/sk8r/blob/main/results/README.md) · [Reference](https://github.com/code-kasha/sk8r/blob/main/docs/reference.md) ·
-[Contributing](https://github.com/code-kasha/sk8r/blob/main/CONTRIBUTING.md)
+## The difference
 
----
+You are planning a trip. Yesterday you told a chat about your budget and your bookings. Today you open a new one:
 
-## Contents
+| Without sk8r | With sk8r |
+|---|---|
+| **You:** What's next for my trip? | **You:** What's next? |
+| **Chat:** I can't tell what's next for your trip yet. ... I also found no saved notes about the trip. | **Chat:** The next step is ... the Sintra day for Monday 12 April 2027. ... Flights (310) and the guesthouse (340) are paid, leaving 550 for everything else. |
+| You explain everything again. | You go on planning. |
 
-- [Why](#why)
-- [Quick start](#quick-start)
-- [Features](#features)
-  - [Ready](#ready)
-  - [Upcoming](#upcoming)
-- [How it works](#how-it-works)
-- [Safety](#safety)
-- [Commands](#commands)
-- [Configuration files](#configuration-files)
-- [Platforms](#platforms)
-- [Status](#status)
-- [Contributing](#contributing)
-- [License](#license)
+The trip is made up. The answers are real and shortened, both from new chats with Claude Haiku 5.5, a small model. We tried it
+three times each way, with the same result. With sk8r, the chat knew the trip because the facts are in the folder. The
+[whole trip, from the budget to the report](https://github.com/code-kasha/sk8r/blob/main/docs/general-projects.md#a-full-example-a-trip),
+shows the files.
 
-## Why
+Want to see the difference yourself? [Try sk8r on a birthday plan](https://github.com/code-kasha/sk8r/blob/main/docs/first-try.md):
+ask the same question in a new chat before and after setup.
 
-Cloning a project is easy. Getting it to *run* is where momentum dies: which Python, which
-package manager, which virtual environment, the `.env` nobody committed, the database URL, the
-command that starts the server, and whether it really started. AI coding assistants make this
-worse and better at once: they can do all of it, but they guess, and "it should work now" is not
-the same as a server answering.
+## Start in three steps
 
-Momentum also dies between sessions. A new AI session starts cold: it doesn't know what is done,
-what is next or which rules the project follows, so it re-reads everything or, worse, guesses.
+This guide covers sk8r 1.4.0, a beta release. You can find sk8r on [PyPI](https://pypi.org/project/sk8r/).
 
-sk8r turns both into predictable steps an assistant (or you) can run, preview and undo:
+1. **Install it once.** It needs [uv](https://docs.astral.sh/uv/getting-started/installation/) and
+   [Git](https://git-scm.com/downloads), which are both free:
+
+   ```text
+   uv tool install sk8r
+   uv tool update-shell
+   ```
+
+   Then close and reopen your terminal and your chat app.
+
+2. **Open your project's folder in your chat app and send one message.**
+
+   For a trip, a job search, a book, or anything else that isn't software:
+
+   > Set this folder up with sk8r. It is not a code project. Run `git init` first if needed, then follow the instructions for an everyday project in
+   > `sk8r guide`. Show me what will be created and wait for my OK. After that, ask me what the project is about, fill
+   > in the briefing and the plan, and commit. Then run `sk8r pack` and commit again.
+
+   For software that should run:
+
+   > Set this project up with sk8r; follow `sk8r guide`.
+
+3. **Say yes** when you have seen the plan. Before that, the chat only prepares the folder for Git, the program that keeps
+   the history of your notes.
+
+Once the briefing and plan are in place, start a chat with **"What's next?"** and end it with:
+
+> Wrap up: update the briefing and plan with what we did and decided. Update the log if we have one. Then run
+> `sk8r pack` and commit.
+
+A code project gets its briefing and plan from `sk8r pack init`, which the chat offers during setup.
+
+Never used a terminal, or stuck somewhere? [Start here](https://github.com/code-kasha/sk8r/blob/main/docs/start.md)
+explains every step.
+
+## What you get
+
+| File in your folder | What it does |
+|---|---|
+| **The briefing** (`docs/context-pack.md`) | Tells the next chat what the project is, where things stand and what comes next |
+| **The plan** (`TODO.md`) | Tasks that are ticked off as you go |
+| **The log** (`log.md`, for projects that aren't code) | What was done and decided, with dates |
+| **The instructions** (`AGENTS.md`) | Make every chat read those first and keep them current |
+
+`sk8r status` shows the progress at any time, without a chat:
 
 ```text
-You:    Set this project up with sk8r; follow `sk8r guide`.
-Agent:  Here is the plan:
-        1. Write sk8r.toml (preset django, python=uv inferred from uv.lock)
-        2. Write 3 run buttons into T3 Code (backup first)
-        3. Setup: uv sync
-        4. Add app settings for dev to .env: SECRET_KEY, DEBUG (names only)
-        5. Start check: wait for http://127.0.0.1:8000/admin/login/, then stop
-        Approve?
-You:    approve it
-Agent:  configured ✓  dependencies installed ✓  dry-run verified ✓  launched ✓ (HTTP 200)
+$ sk8r status
+...
+Progress: 6/11
+  Phase 1: Plan and book: 4/4
+  Phase 2: On the trip: 2/4
+...
+Next tasks:
+    L14: Day 3: day trip to Sintra.
 ```
 
-That exchange is a real run on a real Django project, from approval to a verified HTTP 200 in about
-11 seconds. See [results](https://github.com/code-kasha/sk8r/blob/main/results/README.md) for it and for the less flattering runs that shaped
-sk8r.
+## What you can do with it
 
-## Quick start
-
-```bash
-uv tool install sk8r                                      # from PyPI
-uv tool update-shell                                      # puts sk8r on PATH if it isn't yet
-sk8r --version
-```
-
-**With an AI assistant in [T3 Code](https://github.com/pingdotgg/t3code):** open your project and
-say *"Set this project up with sk8r; follow `sk8r guide`."* Review the plan, approve once, and the
-new run buttons appear in T3 (press **Ctrl+R** if they don't).
-
-**On your own, in a terminal:**
-
-```bash
-cd your-project
-sk8r run --dry-run      # see the whole plan; nothing is written or run
-sk8r run                # do it, after one yes
-sk8r start dev          # launch the profile's processes, one terminal tab each
-sk8r undo               # changed your mind? reverse everything sk8r did here
-```
-
-**Keep AI sessions in context:**
-
-```bash
-sk8r pack init --dry-run --hook --remind claude   # preview adopting the briefing workflow
-sk8r pack init --yes --hook --remind claude       # adopt it: pack, task list, AGENTS.md pointer, hook
-sk8r status                                       # progress, next tasks, warnings
-```
-
-## Features
-
-**Ready** features ship in the current version and are covered by the test suite.
-**Upcoming** features are planned on the roadmap; their shape may change before they ship.
-
-### Ready
-
-#### 1. One-approval project setup — `sk8r run`
-
-- **One plan, one yes.** Identification, configuration, run buttons, dependency setup, app
-  settings and start checks are shown as a single numbered plan and carried out after one
-  approval.
-- **Preview everything first.** `sk8r run --dry-run` writes and runs nothing; `--json` returns one
-  result object for an AI assistant.
-- **Leave parts out.** `--no-setup`, `--no-env` and `--no-verify` drop steps from the plan;
-  `--pack` adds context-pack adoption to it.
-- **Four honest states,** reported separately because they are different claims:
-  *configured* (`sk8r.toml` written), *dependencies installed* (setup recorded),
-  *dry-run verified* (programs and paths exist) and *launched* (the app actually answered).
-- **Never rewrites your configuration.** An existing `sk8r.toml` with profiles is left as it is.
-
-#### 2. Stack detection and presets — `sk8r presets`, `sk8r init`
-
-- **Seven presets:** `django`, `django-vite`, `django-expo`, `fastapi-vite`, `node-next`,
-  `python-server` and `powershell-gui`, for PowerShell 7 desktop apps built with WinForms or WPF
-  ([catalogue](https://github.com/code-kasha/sk8r/blob/main/docs/presets.md)).
-- **Choices inferred from your files,** with the source shown in the preview: `uv.lock` → uv,
-  `poetry.lock` → Poetry, `requirements.txt` → a project `.venv`, `pyproject.toml` alone → uv;
-  `pnpm-lock.yaml`, `yarn.lock` or `package-lock.json` pick the Node tool.
-- **Safe automatic choice.** Only a single full preset match is picked automatically; half matches
-  ask you to choose with `--preset`.
-- **Python options:** `uv`, `poetry`, `venv` (creates `.venv` and installs requirements; commands
-  use the venv's Python directly, no activation) and `plain`. **Node options:** `pnpm`, `npm`, `yarn`.
-- **Parameters with validation** (`--set port=8001`, `--set backend_dir=api`): paths, ports, text
-  and choices are checked before anything is written.
-- **Presets are data, not code.** `sk8r init --preset <name>` copies the profiles into
-  `sk8r.toml`, appending after a comment that records your options, keeping your newline style and
-  encoding, and writing atomically. Name clashes stop with a list; `--rename old=new` resolves them.
-- **Browse and inspect:** `sk8r presets list`, `presets show <name>` (the exact TOML) and
-  `presets detect` (read-only).
-- **Your project's own presets** in `.sk8r/presets/<name>.toml` are found first and win when they
-  match; `sk8r doctor` warns (`preset-drift`) when a profile no longer matches its project preset.
-- **Workspaces:** an Expo app inside a pnpm or yarn workspace (`frontend/apps/<app>/`) is detected.
-- **Repair a generated profile:** `sk8r init --replace <profile> --dry-run` shows a diff and
-  replaces only a profile that `init` generated and nobody edited.
-
-#### 3. Launching — `sk8r start`
-
-- **One terminal tab per process:** Windows Terminal (a PowerShell 7 tab each), a detached tmux
-  session on Linux (and on macOS with tmux), or Terminal.app windows on macOS.
-- **Fallback that still helps:** when no terminal is available, sk8r prints the exact commands.
-- **Profiles and variants,** for example `sk8r start dev lan` or `sk8r start dev phone`.
-- **Exact plans:** `--dry-run` prints every tab, folder and command; `--tab <t> --here` runs one tab
-  in the current terminal (what each editor button runs).
-- **Checked before launch.** The profile's readiness checks run first; nothing starts while one
-  blocks (`--no-check` skips them). Tabs whose setup is incomplete are refused.
-- **Shell shortcut:** `sk8r shortcut powershell|bash|zsh` prints an opt-in `start` function;
-  nothing edits your shell profile.
-
-#### 4. Dependency setup — `sk8r setup`
-
-- **Declared, shown, confirmed.** Each profile's setup (`uv sync`, `poetry install`,
-  `pnpm install`, venv creation…) is printed with its folder and runs only after a yes.
-- **Recorded completion.** Successful setup is recorded with the hashes of its inputs (lock or
-  requirements files), so an empty or outdated `.venv` never counts as ready.
-- **Independent entries.** A failed `pnpm install` doesn't stop the Python environment.
-- **Plain warnings.** Choosing `plain` beside a requirements file warns that dependencies are
-  unmanaged.
-
-#### 5. App settings — `.env` defaults
-
-- **Fills only what your project lists.** The keys come from your `.env.example` (and any you mark
-  required); a key is added only when it is missing or empty. No example file, nothing written.
-- **Local-development defaults** for Django, in the `.env` beside `manage.py`: a generated
-  `SECRET_KEY`, `DEBUG=True` and `ALLOWED_HOSTS=localhost,127.0.0.1`, for the keys your example
-  lists. Never a database URL. Add your own with `sk8r defaults`.
-- **Names only.** Values are never printed, logged or stored by sk8r, and values you set are never
-  changed.
-- **Gated start.** Until required keys are filled, doctor reports `env-missing` and `start` waits.
-
-#### 6. Start check — `sk8r verify`
-
-- **A real HTTP answer,** not a guess: sk8r starts the tab in the background, waits for any HTTP
-  response at its `check_url` (Django: `/admin/login/`, Vite: port 5173), then stops it.
-- **Cleans up after itself.** It stops only its own process tree and confirms the port is free
-  again.
-- **Refuses busy ports** and never touches processes it didn't start.
-- **Useful failures.** When the app doesn't answer, the last log lines are shown and kept under
-  `.git/sk8r/verify/`.
-- **A "check" button per tab** in T3 Code.
-
-#### 7. Editor run buttons — T3 Code
-
-- **Buttons written for you.** One button per tab and one per setup, written straight into T3's
-  project settings when sk8r knows the T3 project, and into a shared `t3.json` otherwise
-  (`--t3 auto|file|settings|both|off`, default `auto`). The model in T3 passes the project id
-  once; sk8r remembers it for the repository.
-- **Only sk8r's entries, only this project.** sk8r writes its own buttons for the one project it
-  was given, and nothing else in T3's settings. Ids fit T3's rule (at most 24 characters).
-- **No clutter.** Backups of T3's settings go into sk8r's own folder, newest 3 kept. `sk8r doctor`
-  reports sk8r buttons left behind (a repository gone, a project id replaced), and
-  `sk8r t3 clean` removes them after showing them.
-- **Project defaults for T3, on request:** the model and thread mode (local or worktree) you
-  prefer, written into a project only with `sk8r run --t3-defaults`; different existing values are
-  kept unless you override them.
-- **A blocked profile doesn't cost the others their buttons:** it is left out with a warning.
-
-#### 8. Readiness check — `sk8r doctor`
-
-- **Read-only.** Changes nothing and runs no project commands.
-- **Checks in order:** Python, sk8r on `PATH`, Git; the repository, `sk8r.toml`, records branch,
-  plan and pack; the terminal launcher; each profile's folders, required paths, programs, setup
-  and app settings; `t3.json` freshness.
-- **Every finding has a fix,** a stable code (`program-missing`, `setup-needed`, `env-missing`…)
-  and a level (`ok`, `warn`, `block`). `--json` gives one machine-readable object.
-
-#### 9. Undo — `sk8r undo`
-
-- **Everything journalled.** `sk8r.toml`, `t3.json`, T3 buttons and project defaults, setup
-  records, created files and folders, `.env` additions, and context-pack adoption (pack, task list,
-  `AGENTS.md` block, hook and reminder).
-- **Reversible in one command.** `sk8r undo --dry-run` lists changes newest first; `--yes`
-  reverses them byte for byte, restoring editor buttons sk8r replaced.
-- **Your edits win.** Anything changed since sk8r wrote it is reported and left alone.
-
-#### 10. Your defaults — `sk8r defaults`
-
-- **One file for your preferences:** preferred tools and ports, terminal launcher, start-check
-  timeout, where buttons go, T3 model and thread mode, and extra `.env` defaults.
-- **Edit safely:** `defaults init`, `defaults set run.launcher tmux` and `defaults unset …` edit one
-  setting atomically, keeping comments and line endings.
-- **Clear precedence,** shown with each value's source: what you type wins over the project's
-  files, your defaults and preset defaults.
-
-#### 11. AI assistant guide — `sk8r guide`
-
-- **Versioned instructions** an assistant follows to set a project up in T3 Code, centred on
-  `sk8r run`'s one-approval plan; `--json` gives the same as data.
-- **No model inside.** sk8r itself never calls a model; the assistant runs sk8r's commands and you
-  approve.
-
-#### 12. Context pack for AI sessions — `sk8r pack`, `sk8r pack init`
-
-- **A short briefing** (`docs/context-pack.md`) a new AI session reads first: agent rules, the next
-  task, open questions, and a generated block of current facts, kept under 10 KB by trimming rules.
-- **One-command adoption:** `sk8r pack init` creates the pack from a template, finds your task list
-  (`TODO.md` or `todo.md`, exact spelling kept) or creates a starter one, sets the plan, pack and
-  records branch in `sk8r.toml`, adds a marked start-here block to `AGENTS.md`, and fills the block —
-  as one numbered plan in plain words, after one yes, and fully undoable.
-- **Safe refresh.** `sk8r pack` rewrites only the generated block between its markers, on the
-  records branch only, and changes no other byte; `--check` exits 3 when the pack is stale.
-- **Stable by design.** The block changes only when the plan's facts change, so a committed pack
-  stays current (an optional recent-commits list is off by default).
-
-#### 13. Project status — `sk8r status`
-
-- **The facts in one place:** current branch or detached HEAD, uncommitted changes, progress per
-  phase, the current phase, next tasks per teammate, branch locks and plan warnings.
-- **Read from the records branch** without switching branches; `--json` gives one versioned object.
-  It never writes.
-
-#### 14. Commit hook and agent reminders — `--hook`, `sk8r hook`, `sk8r remind`
-
-- **Optional pre-commit hook** that refreshes and stages only the pack when you commit plan
-  changes. It respects `core.hooksPath`, keeps an existing hook's lines (inserting its stanza
-  before the final `exit`), and always exits 0, so it never blocks a commit.
-- **Installed only when asked** (`sk8r pack init --hook`) or by hand from `sk8r hook show`.
-- **Claude Code reminder** (`--remind claude`) merges a post-commit reminder into
-  `.claude/settings.json`, keeping your other settings; it tells the model when the pack is stale
-  and never refreshes anything itself.
-- **Portable routine** for other assistants: `sk8r pack --check` after a commit
-  ([details](https://github.com/code-kasha/sk8r/blob/main/docs/hooks.md)).
-
-#### 15. Configuration check — `sk8r config check`
-
-- Validates `sk8r.toml` (versioned schema, unknown keys rejected, repository-relative paths
-  only) without running anything.
-
-#### 16. Repository trust — `sk8r trust`
-
-- **You approve a project's commands once.** Before `sk8r start` (and the editor's run buttons),
-  `sk8r setup` and `sk8r verify` run anything a project's `sk8r.toml` declares, sk8r shows every
-  command with the full path of the program it runs, and asks.
-- **Any change asks again,** with the added and removed lines, so a `git pull` can't slip in new
-  commands.
-- **Approvals live on your machine,** outside every repository, so a cloned or copied project
-  never arrives pre-approved. `sk8r trust --revoke` removes one.
-- **One plan, still one yes.** `sk8r run` lists the commands in its plan when they are new or
-  changed; configuration sk8r writes itself is approved automatically.
-- **Programs are what they say.** Bare names like `git` are found only on `PATH`, never in the
-  project or current folder, and the start check only connects to this machine.
-
-#### 17. A team of AI agents — `sk8r team`, `sk8r step`, `sk8r brief`
-
-- **A registry, not prose.** `[teammates]` in `sk8r.toml` lists each model by its identifier, with
-  its role and where it may create files; `[agents]` names the lead, the records only the lead
-  changes, what nobody commits and the checks to run. `sk8r team` shows it with each teammate's
-  open tasks.
-- **A shared agreement, generated.** `sk8r team init` writes the team agreement into `AGENTS.md`
-  (your own text kept) and a `CLAUDE.md` that imports it, after one approval and undoable;
-  `sk8r team refresh --check` fails in CI when it is stale.
-- **Steps start from a recorded claim.** `sk8r step new <branch> --from <base>` checks the claim
-  committed on `main`, a clean checkout and the base, then creates the branch. It never writes the
-  claim, merges or stashes.
-- **Briefs from the records.** `sk8r brief <task>` prints a builder's first message: scope,
-  permissions, checks, handoff and trailer, with `<to fill: ...>` where a fact is missing.
-- **Reviews that look only at the builder's work.** `sk8r step check` reports files created outside
-  permissions, records changed off `main` and commits without the builder's trailer; work merged in
-  from `main` is not counted. See [running a team of AI agents](docs/agents.md).
-
-#### 18. Projects that aren't code — `sk8r pack init --general`
-
-- **The same briefing for any project:** a game setup, a writing project, a home lab. A new AI
-  session reads what the project is, where its things live outside the folder, its current state
-  and the next step, instead of searching the disk again.
-- **A light setup:** only the briefing, a plan and a dated log, after one yes and fully undoable.
-  No run profiles, tests, lint or step branches; `sk8r status` and `sk8r pack` work as usual.
-- **Backup first, in the rules:** the briefing and `AGENTS.md` tell every session to back up
-  anything outside the folder, and check the backup is complete, before changing it.
-- **Checks that fit:** `sk8r doctor` leaves out the run kit for such a project, and `sk8r run`
-  points to the commands that apply. See the
-  [reference](https://github.com/code-kasha/sk8r/blob/main/docs/reference.md#projects-that-are-not-code-sk8r-pack-init---general).
-
-### Upcoming
-
-Planned, in roughly this order. None of these ship yet.
-
-- **More presets.** More stacks, mostly from contributors; each is a small data file plus a test.
-- **Verification profiles and portable handoffs.** Richer, declared checks beyond "the server
-  answers", and handoffs that move between machines and assistants.
-- **Backup and move — the backup tool.** Move a project between machines: Git history and
-  uncommitted work, folders that live outside the repository, optional data, and project-filtered
-  AI chat history, with an archive manifest, ownership filters, upload to a committed backend and
-  restore validation.
-- **Checkpoints for projects that aren't code.** Named folders anywhere on the machine (saves,
-  settings, mod files) without copying a whole install; verified checkpoints you can switch between,
-  never before the current state is backed up and checked; and lists you can share, with private
-  paths removed.
-- **Workflow playbook.** A `WORKFLOW.md` written from the tested routines: approval, pauses, tests,
-  commits, the pack, status and handoff.
-- **Docs export (optional).** Export project records to Word and Excel.
-- **Browser kit.** Isolated browser environments, sign-in, pinned time and screenshot helpers for
-  checking web apps, while the core stays standard-library only.
-
-## How it works
-
-1. **Identify.** sk8r matches the project against [presets](https://github.com/code-kasha/sk8r/blob/main/docs/presets.md) and infers the
-   choices from the files that are there. It writes one small file, `sk8r.toml`.
-2. **Check.** `sk8r doctor` explains what is missing and how to fix it, without changing anything.
-3. **Install.** Declared setup runs only after your yes: create the venv, install requirements,
-   `pnpm install`. Completion is recorded, so an empty or outdated `.venv` never counts as ready.
-4. **Configure.** Missing local-development settings your example file lists are added to the
-   app's `.env`, named in the plan first. Values you set are never changed, and values are never
-   printed.
-5. **Buttons.** Run buttons go into your editor's project settings (T3 Code today), with a backup
-   first, or into a shared `t3.json` when sk8r doesn't know the project yet.
-6. **Verify.** sk8r starts each server in the background, waits for a real HTTP answer, stops it,
-   and confirms the port is free. It refuses ports already in use and never touches your servers.
-7. **Brief.** Optionally, `sk8r pack init` adds a context pack that the next AI session reads first,
-   kept current by `sk8r pack` and an optional commit hook.
-
-Your preferences live in one file (`sk8r defaults`). A project's own files and anything you type
-always win.
-
-## Safety
-
-- **Nothing changes without a yes.** Every write and install is shown first; without a terminal
-  and without `--yes`, sk8r refuses.
-- **Everything can be undone.** sk8r journals each change in the project and `sk8r undo` reverses
-  it, restoring editor buttons it replaced; anything you changed since is left alone.
-- **Secrets stay secret.** `.env` values are never printed, logged or stored by sk8r.
-- **Your processes are yours.** sk8r never kills, reuses or frees a port it did not open.
-- **A project's commands run only after you approve them,** once per version, with the full
-  path of every program shown (`sk8r trust`).
-- **Your hooks are yours.** Nothing is installed implicitly; an existing hook is extended, never
-  overwritten, and sk8r's hook never blocks a commit.
-- **Atomic writes.** Files are written through a temporary file and one replace; links and
-  non-regular files are refused.
-- **No internet, no model.** sk8r itself calls no online service and no AI model (the start check
-  only talks to your own app on `127.0.0.1`); package managers it runs on your behalf do go online.
-
-## Commands
-
-| Command | What it does |
+| | |
 |---|---|
-| `sk8r run` | Identify, install, configure, add buttons and verify, after one approval |
-| `sk8r start <profile> [variant]` | Launch a profile's processes in terminal tabs (Windows Terminal, tmux, Terminal.app) |
-| `sk8r setup <profile>` | Run a profile's declared setup, after confirmation |
-| `sk8r verify <profile> --tab <t>` | Start one tab, wait for an HTTP answer, stop it |
-| `sk8r doctor [profile]` | Read-only readiness check with fixes (`--json` for tools) |
-| `sk8r undo` | Reverse every change sk8r made in this project |
-| `sk8r trust` | Show, approve (`--yes`) or revoke the commands a project may run |
-| `sk8r t3 clean` | Remove sk8r buttons left in T3's settings, after showing them |
-| `sk8r presets list\|show\|detect` | The preset catalogue, a preset's exact profiles, matching presets |
-| `sk8r init --preset <name>` | Add a preset's profiles to `sk8r.toml` (append-only, atomic) |
-| `sk8r config check` | Validate `sk8r.toml` without running anything |
-| `sk8r defaults` | Your preferences in one file: tools, ports, launcher, T3 model and thread mode |
-| `sk8r guide` | The instructions an AI assistant follows to set a project up |
-| `sk8r status` | Plan progress, next tasks, locks and warnings, read from the records branch |
-| `sk8r pack init` | Adopt the context-pack workflow in one approved, undoable step (`--general` for projects that aren't code) |
-| `sk8r pack` | Refresh the context pack's generated block (`--check`, `--dry-run`) |
-| `sk8r hook show` | The optional pre-commit hook and how to integrate it by hand |
-| `sk8r remind claude` | The optional Claude Code post-commit reminder |
-| `sk8r shortcut <shell>` | Print an opt-in `start` shell function |
-| `sk8r team` | The teammate registry with each teammate's open tasks (`init`, `refresh`) |
-| `sk8r step new <branch> --from <base>` | Start a claimed step on its own branch, after checks |
-| `sk8r step check <branch> --from <base>` | Review a step branch's own work against the records |
-| `sk8r brief <task>` | A task's brief for its builder, filled from the records |
+| **Keep an everyday project together** | A job search, a book, paperwork, a course, a big decision, a game setup. [Ideas and a full example](https://github.com/code-kasha/sk8r/blob/main/docs/general-projects.md) |
+| **Get software running** | One plan and one yes: sk8r finds out how the project starts, installs what it needs, adds run buttons to T3 Code and checks that the app answers. [How it works](#software-that-should-run) |
+| **Change the model at any time** | Claude today, GPT tomorrow, a local model for small things: they all read the same files. You choose one **master** that looks after the plan. [Several models on one project](https://github.com/code-kasha/sk8r/blob/main/docs/agents.md) |
+| **Check a local model's work** | Say what the finished files should look like, such as a table's headings or the facts a summary must keep, and sk8r checks them. [Checks written into a task](https://github.com/code-kasha/sk8r/blob/main/docs/checks.md) |
+| **Answer a local model's question** | When a model on your computer misses a fact, it asks and stops. Your answer is saved in the project, so the next chat carries on. [Questions and answers](https://github.com/code-kasha/sk8r/blob/main/docs/questions.md) |
+| **Review a local model's result** | The model runs its checks and saves a short report. The master reads the result and decides what to accept. [When a local model is done](https://github.com/code-kasha/sk8r/blob/main/docs/finish.md) |
+| **Back up files that live elsewhere** | A manuscript in Documents, or a game's saves. sk8r copies them, checks every file, and can go back to an earlier state. [Folders and checkpoints](https://github.com/code-kasha/sk8r/blob/main/docs/general-projects.md#the-rule-back-up-first) |
+| **Share a list without private details** | Your account name, computer name and home folder are replaced, and likely passwords are refused. [Share a list](https://github.com/code-kasha/sk8r/blob/main/docs/general-projects.md#share-a-list) |
 
-Commands that write offer `--dry-run`; those that report offer `--json`. Every command and setting is in the
-[reference](https://github.com/code-kasha/sk8r/blob/main/docs/reference.md); `sk8r run` in depth is in [docs/run.md](https://github.com/code-kasha/sk8r/blob/main/docs/run.md).
+### Software that should run
 
-## Configuration files
+Downloading a project is easy. Getting it to *run* is the hard part: which version of Python, which tool
+installs the rest, which settings are missing, and did it really start? Your chat shows you one plan:
 
-| File | Where | What it holds |
-|---|---|---|
-| `sk8r.toml` | Repository root, committed | Project name, records branch, plan and pack paths, run profiles, setup and app-settings rules, the team (`[agents]`, `[teammates]`) |
-| `t3.json` | Repository root, committed | Shared T3 Code run buttons (only `sk8r-` entries are sk8r's) |
-| `docs/context-pack.md` | Repository, committed | The AI briefing; sk8r owns only its generated block |
-| `AGENTS.md`, `CLAUDE.md` | Repository root, committed | Agent instructions; sk8r owns only the team agreement block and the `CLAUDE.md` pointer |
-| `defaults.toml` | `%APPDATA%\sk8r\` on Windows, `~/.config/sk8r/` elsewhere | Your personal preferences |
-| `trust.json`, `t3-projects.json`, `t3-backups/` | Beside `defaults.toml` | Approved commands, each repository's T3 project id, the newest 3 backups of T3's settings |
-| Journal, setup records, verify logs | Under Git's own folder (`.git/sk8r/`) | Undo history and local state; never committed |
+```text
+Chat:  1. Write sk8r.toml (preset django, python=uv inferred from uv.lock)
+       2. Write 3 run buttons into T3 Code (backup first)
+       3. Setup: uv sync
+       4. Add app settings for dev to .env: SECRET_KEY, DEBUG (names only)
+       5. Start check: wait for http://127.0.0.1:8000/admin/login/, then stop
+       Approve?
+You:   approve it
+Chat:  configured ✓  dependencies installed ✓  dry-run verified ✓  launched ✓ (HTTP 200)
+```
 
-## Platforms
+This is shortened from a real run on a Django project. It took about 11 seconds from the yes to the app's answer, with the
+dependencies already there. The [results](https://github.com/code-kasha/sk8r/blob/main/results/README.md) include it and
+the runs that went less well.
+
+sk8r knows Django, FastAPI, Next.js, Vite and Expo projects, simple Python servers and PowerShell apps
+([all presets](https://github.com/code-kasha/sk8r/blob/main/docs/presets.md)). You can describe others yourself.
+See [Set up a code project](https://github.com/code-kasha/sk8r/blob/main/docs/run.md) for the plan, the T3 Code buttons and what to do if setup stops.
+Without a chat, use `sk8r run --dry-run` to see the plan and `sk8r run` to carry it out.
+
+## Is it safe?
+
+- **You see the plan first.** Setups, installations and restores wait for your yes.
+- **It can be taken back.** `sk8r undo` reverses the setup. Files that were changed since then are left alone.
+- **Your notes stay in your folder.** sk8r has no account, no server and no AI model of its own. It sends nothing anywhere. The
+  tools that it starts for you, such as uv, do go online to install things.
+- **Your chat's AI does see the files it reads.** So keep passwords and account numbers out of your notes.
+- **Passwords in `.env` files are never shown or copied,** and sk8r never stops a program that it didn't start.
+- **A project's commands run only after you approved them** on your computer. If they change, you are asked again.
+
+**What it doesn't do:** sk8r doesn't make a model smarter, and it doesn't check whether an answer is right. It also doesn't
+record your chats. What nobody writes down, the next chat doesn't know. That is why you end with "Wrap up".
+
+## Documentation
+
+- [Start here](https://github.com/code-kasha/sk8r/blob/main/docs/start.md): install, first project, daily habits, problems
+- [All guides](https://github.com/code-kasha/sk8r/blob/main/docs/README.md), sorted by what you want to do
+- [All commands](https://github.com/code-kasha/sk8r/blob/main/docs/commands.md) in one line each, and the
+  [reference](https://github.com/code-kasha/sk8r/blob/main/docs/reference.md) with every setting
+- [Word list](https://github.com/code-kasha/sk8r/blob/main/docs/words.md) for terms like commit, pack and master
+- [Changelog](https://github.com/code-kasha/sk8r/blob/main/CHANGELOG.md)
+
+## Where it works
 
 | Platform | Status |
 |---|---|
-| Windows | Tested in CI and by hand; Windows Terminal launcher |
-| Linux | Tested in CI and by hand, including a real tmux launch |
-| macOS | Tested in CI; **not yet tried on a real Mac** — your report is welcome |
+| Windows | Tested automatically and by hand |
+| Linux | Tested automatically and by hand |
+| macOS | Not supported yet |
 
-**Have a Mac? Please try sk8r and tell us how it went.** The test suite passes on macOS in CI,
-but nobody has run it on a real Mac yet, so the Terminal.app and tmux launchers, `sk8r run` and the
-start check are unconfirmed there. A [platform report](https://github.com/code-kasha/sk8r/issues/new?template=platform_report.yml) takes a few minutes, and
-problems you hit become fixes.
+I would love to support macOS, but I have no Mac to test on yet. sk8r's automatic tests run on macOS, but I make no
+promise until it has been tested on a real Mac. **Have a Mac? Please try sk8r and tell me how it went.** A
+[platform report](https://github.com/code-kasha/sk8r/issues/new?template=platform_report.yml) takes a few minutes.
 
-Windows limit: npm-style `.cmd` shims such as `pnpm.cmd` go through batch-file parsing, so quotes
-and `%` inside their arguments can't be passed reliably; ordinary arguments are fine.
+## Planned
 
-## Status
+None of this is available yet, and it may change.
 
-sk8r 1.3 is out on [PyPI](https://pypi.org/project/sk8r/). The test suite (558 tests) runs in CI on Linux, macOS and Windows with
-Python 3.11 and 3.15. Field results from real projects are in [results](https://github.com/code-kasha/sk8r/blob/main/results/README.md).
-Changes are listed in the [changelog](https://github.com/code-kasha/sk8r/blob/main/CHANGELOG.md).
+- **A shared workspace** for several projects, computers and people
+- **Backup and move:** take a project to another computer, with its history and unfinished work
+- **Word and Excel export,** tools for checking web apps, and more presets
 
 ## Contributing
 
-The easiest first contribution is a [preset](https://github.com/code-kasha/sk8r/blob/main/docs/contributing-presets.md) for a stack you use:
-it is a small data file plus a test. See [CONTRIBUTING.md](https://github.com/code-kasha/sk8r/blob/main/CONTRIBUTING.md) for the development
-setup and the checks every change passes.
+Tell us about a project you run with sk8r, or add a
+[preset](https://github.com/code-kasha/sk8r/blob/main/docs/contributing-presets.md) for software you use. It is a small
+data file with a test. [CONTRIBUTING.md](https://github.com/code-kasha/sk8r/blob/main/CONTRIBUTING.md) explains how.
 
 ## License
 

@@ -39,6 +39,20 @@ class CliTests(TempDirTestCase):
         self.assertEqual(run_cli("config")[0], 2)
         self.assertEqual(run_cli("bogus")[0], 2)
 
+    def test_action_help_starts_with_the_action_and_shows_its_options(self):
+        for command, action, description, option, omitted in (
+            ("pack", "init", "Set up the project briefing", "--general", "--check"),
+            ("team", "refresh", "Refresh the team agreement", "--check", "--lead"),
+        ):
+            with self.subTest(command=command, action=action):
+                code, out, err = run_cli(command, action, "--help")
+                self.assertEqual(code, 0, err)
+                self.assertTrue(out.startswith(f"usage: sk8r {command} {action} "), out)
+                self.assertIn(description, out)
+                self.assertIn(option, out)
+                self.assertNotIn(omitted, out)
+                self.assertIn(f"usage: sk8r {command} ", run_cli(command, "-h")[1])
+
     def test_config_check_valid(self):
         root = init_repo(self.tmp / "repo")
         write_config(root, SAMPLE_CONFIG)

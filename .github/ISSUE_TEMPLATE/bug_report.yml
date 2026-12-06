@@ -4,7 +4,9 @@ labels: ["bug"]
 body:
   - type: markdown
     attributes:
-      value: Thanks for reporting. Please remove any secrets (such as .env values) from what you paste.
+      value: >-
+        sk8r supports Windows and Linux. For macOS, which is not supported yet, please use the platform report.
+        Please remove any secrets (such as .env values) from what you paste.
   - type: textarea
     id: what
     attributes:
@@ -29,7 +31,7 @@ body:
     id: platform
     attributes:
       label: Platform and Python
-      placeholder: Windows 11, Python 3.13 / Ubuntu 24.04, Python 3.12 / macOS 15, Python 3.11
+      placeholder: Windows 11, Python 3.13 / Ubuntu 24.04, Python 3.12
     validations:
       required: true
   - type: input

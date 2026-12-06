@@ -16,12 +16,15 @@ from pathlib import Path
 from typing import Any
 
 from sk8r.config import ConfigError
+from sk8r.finish import log_name
 from sk8r.git import GitError, find_root, run_git, run_git_bytes
 from sk8r.paths import PathError
 from sk8r.patterns import matches_any
 from sk8r.plan import parse_plan
+from sk8r.questions import FOLDER
 from sk8r.status import gather_snapshot
 from sk8r.step import STEP_VERSION, StepRefused
+from sk8r.taskcheck import uses_checks
 
 
 def _exists(root: Path, branch: str) -> bool:
@@ -73,6 +76,9 @@ def check_step(project: Path, branch: str, base: str) -> dict[str, Any]:
     allowed = tuple(
         dict.fromkeys((*(found[1].may_create if found else ()), *(p for t in claims for p in t.may_create)))
     )
+    if uses_checks(config, assignee):
+        # `sk8r ask` and `sk8r finish` write there for the model.
+        allowed = (*allowed, f"{FOLDER}/*.md", log_name(config, str(assignee)))
     own = [f"refs/heads/{branch}", f"^refs/heads/{base}", f"^{revision}"]
     findings: list[dict[str, str]] = []
     info: list[dict[str, str]] = []

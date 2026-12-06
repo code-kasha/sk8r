@@ -27,6 +27,7 @@ from pathlib import Path
 
 from sk8r.config import PackSettings
 from sk8r.git import run_git_bytes
+from sk8r.instructions import check_single_name
 from sk8r.paths import PathError, resolve_inside
 from sk8r.records import RecordsBranchError
 from sk8r.safewrite import SafeWriteError, read_regular, replace_file
@@ -48,6 +49,7 @@ class PackFacts:
     names: dict[str, str]  # assignee -> display name
     commits: tuple[tuple[str, str], ...]  # (full SHA, subject), newest first; empty unless recent_commits > 0
     settings: PackSettings
+    folders: tuple[tuple[str, str, str], ...] = ()  # (name, declared location, holds) from [folders], Phase 8
 
 
 @dataclass(frozen=True)
@@ -105,7 +107,8 @@ def gather_facts(snapshot: Snapshot) -> PackFacts:
         fields = [item.decode("utf-8", errors="replace") for item in raw.split(b"\0")]
         commits = tuple(zip(fields[0::2], fields[1::2]))
     names = {mate.model or key: mate.display_name for key, mate in config.teammates.items()}
-    return PackFacts(status=data, names=names, commits=commits, settings=config.pack)
+    folders = tuple((name, spec.declared(), spec.holds) for name, spec in config.folders.items())
+    return PackFacts(status=data, names=names, commits=commits, settings=config.pack, folders=folders)
 
 
 # --- rendering (pure) ----------------------------------------------------
@@ -188,6 +191,14 @@ def render_lines(facts: PackFacts) -> list[str]:
         + _text(warning["message"])
         for warning in data["warnings"]
     ] or ["None."]
+    if facts.folders:
+        # Declared locations only: the same on every machine, so the block stays stable. The live
+        # backup state is in `sk8r status` and `sk8r checkpoint guard`.
+        lines += ["", "**Folders outside the project** (back up before changing: `sk8r checkpoint guard`)", ""]
+        lines += [
+            f"- {_code(name)} {_code(where)}" + (f": {_text(holds)}" if holds else "")
+            for name, where, holds in facts.folders
+        ]
     if settings.recent_commits:
         lines += ["", f"**Recent commits on {_code(data['source']['branch'])}**", ""]
         lines += [f"- {_code(sha[:_SHORT])} {_text(subject)}" for sha, subject in facts.commits] or ["None."]
@@ -336,6 +347,7 @@ def plan_pack(project: Path) -> PackPlan | PackSkip:
 def write_pack(plan: PackPlan) -> None:
     """Replace the pack atomically if it still holds the bytes that were read. Never stages."""
     try:
+        check_single_name(plan.target)
         replace_file(plan.target, plan.old_bytes, plan.new_bytes)
-    except SafeWriteError as exc:
+    except (SafeWriteError, ValueError) as exc:
         raise PackError(str(exc).replace(str(plan.target), plan.label) + " sk8r did not modify the pack.") from exc

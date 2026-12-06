@@ -8,11 +8,15 @@ trimmed. Unknown fields survive, duplicate values retain their first occurrence.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
+from collections import Counter
 from dataclasses import dataclass, replace
 
 from sk8r.config import Config, PackSettings
 from sk8r.patterns import PatternError, validate_pattern
+from sk8r.taskcheck import split_notes
 
 _TASK = re.compile(r"^([ \t]*)[-*+] \[([ xX])\] (.*)$")
 
@@ -189,6 +193,21 @@ def parse_plan(text: str, settings: Config) -> Plan:
         for problem in task_patterns(task.field("may_create") or "")[1]:
             warn("may-create-invalid", line, f"may_create pattern {problem}")
     tasks = [replace(task, notes=tuple(notes[task.line])) if task.line in notes else task for task in tasks]
+    local = {mate.identifier(key) for key, mate in settings.teammates.items() if mate.local}
+    for task in tasks:
+        if task.completed or not task.assignee:
+            continue
+        _, checks, problems = split_notes(task.notes)
+        if task.assignee in local:
+            for problem in problems:
+                warn("check-invalid", task.line, f"check {problem}")
+        elif checks:
+            warn("check-ignored", task.line, f"checks are for local models; {task.assignee!r} is not marked local")
+    titles = Counter(task_title(task) for task in tasks)
+    for task in tasks:
+        if task.assignee in local and not task.completed and titles[task_title(task)] > 1:
+            message = "another task has the same title, so questions and results cannot be matched; rename one of them"
+            warn("title-twice", task.line, message)
     branches = {}
     for task in tasks:
         branch = task.field("branch")
@@ -201,7 +220,29 @@ def parse_plan(text: str, settings: Config) -> Plan:
     phases = tuple(
         Phase(title, line, tuple(task for task in tasks if task.phase_line == line)) for title, line in headings
     )
+    if not any(task.top_level and task.phase_line is not None for task in tasks):
+        first = next((task for task in tasks if task.top_level), None)
+        if first is not None:
+            prefixes = " or ".join(repr(prefix) for prefix in settings.pack.phase_prefixes)
+            warn(
+                "no-counted-tasks",
+                first.line,
+                f"no checklist tasks are counted. Put tasks below a ## heading that starts with {prefixes}, "
+                "or set pack.phase_prefixes to match your headings.",
+            )
     return Plan(phases, tuple(tasks), tuple(sorted(warnings, key=lambda item: item.line)))
+
+
+def task_title(task: Task) -> str:
+    """The task's name as a local model's questions and reports record it: its text without bold signs."""
+    return " ".join(task.text.replace("**", "").split()) or "(no title)"
+
+
+def job_code(task: Task) -> str:
+    """Hash the committed assignment, including the set of task-specific file permissions."""
+    fields = (task_title(task), task.assignee or "", task.notes, sorted(set(task.may_create)))
+    encoded = json.dumps(fields, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()[:12]
 
 
 def next_tasks(plan: Plan, settings: PackSettings) -> tuple[Task, ...]:

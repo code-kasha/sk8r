@@ -151,7 +151,8 @@ class TeamInitTests(TempDirTestCase):
         new = self.content("AGENTS.md")
         head = agents.split(b"Tail.\r\n")[0]
         self.assertTrue(new.startswith(head))
-        self.assertTrue(new.endswith(END + b"\nTail.\r\n"))
+        self.assertTrue(new.endswith(END + b"\r\nTail.\r\n"))
+        self.assertNotIn(b"\n", new.replace(b"\r\n", b""))
         self.assertTrue(self.content("CLAUDE.md").startswith(b"# Mine\n<!-- sk8r:entry -->\n"))
 
     def test_lead_choices(self):

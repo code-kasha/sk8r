@@ -2,14 +2,40 @@
 
 from __future__ import annotations
 
+import stat
 import subprocess
+import sys
 from pathlib import Path
 
 from sk8r.programs import tool
+from sk8r.safewrite import SafeWriteError
 
 
 class GitError(RuntimeError):
     """Git is unavailable, or a Git command failed."""
+
+
+class PrivateLinkError(SafeWriteError):
+    """A link makes this worktree's private evidence unsafe to use."""
+
+
+def private_path(root: Path, relative: str | Path) -> Path:
+    """Find a private path, checking for links from the per-worktree sk8r directory down."""
+    name = Path(relative)
+    if name.anchor or ".." in name.parts:
+        raise ValueError(f"invalid private path: {relative}")
+    base = root / run_git(["rev-parse", "--git-path", "sk8r"], root).strip()
+    path = base.parent
+    for part in (base.name, *name.parts):
+        path /= part
+        try:
+            status = path.lstat()
+        except FileNotFoundError:
+            continue
+        junction = sys.platform == "win32" and status.st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+        if stat.S_ISLNK(status.st_mode) or junction:
+            raise PrivateLinkError(f"{path} is a link; sk8r does not write through links")
+    return path
 
 
 def run_git(args: list[str], cwd: Path) -> str:

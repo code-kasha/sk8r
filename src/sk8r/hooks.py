@@ -10,6 +10,7 @@ from pathlib import Path
 
 from sk8r.config import parse_config
 from sk8r.git import GitError, find_root, run_git, run_git_bytes
+from sk8r.instructions import check_single_name
 from sk8r.pack import PackSkip, build, gather_facts, plan_pack
 from sk8r.paths import resolve_inside
 from sk8r.programs import tool
@@ -96,6 +97,7 @@ def _refresh(project: Path) -> None:
     ):
         raise ValueError("inputs changed concurrently; refresh skipped")
     resolve_inside(root, config.project.pack)
+    check_single_name(target)
     replace_file(target, old, new)
     if index_path.read_bytes() != original or read_regular(target) != new:
         raise ValueError("inputs changed before staging; pack left unstaged")

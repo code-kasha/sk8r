@@ -5,8 +5,8 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
-from sk8r.config import Setup
-from sk8r.git import GitError, run_git
+from sk8r.config import Config, Setup
+from sk8r.git import GitError, PrivateLinkError, private_path
 from sk8r.paths import resolve_inside
 from sk8r.safewrite import SafeWriteError, read_regular
 
@@ -23,8 +23,14 @@ def snapshot(root: Path, entry: Setup) -> dict[str, object]:
 
 def record_path(root: Path, profile: str, index: int) -> Path:
     """Ask Git for this worktree's private record directory."""
-    folder = Path(run_git(["rev-parse", "--git-path", "sk8r/setup"], root).strip())
-    return (root / folder) / f"{profile}-{index}.json"
+    return private_path(root, Path("setup") / f"{profile}-{index}.json")
+
+
+def check_record_paths(config: Config, profile: str) -> None:
+    """Check all evidence the profile can use, including entries after the first one."""
+    if selected := config.run.get(profile):
+        for index in range(len(selected.setup)):
+            record_path(config.source.parent, profile, index)
 
 
 def needed(root: Path, profile: str, index: int, entry: Setup) -> str | None:
@@ -41,6 +47,8 @@ def needed(root: Path, profile: str, index: int, entry: Setup) -> str | None:
         if not isinstance(old, dict):
             return "never recorded"
         current = snapshot(root, entry)
+    except PrivateLinkError as exc:
+        return str(exc)
     except (OSError, ValueError, GitError, SafeWriteError):
         return "never recorded"
     if old.get("entry") != current["entry"]:
@@ -53,8 +61,10 @@ def needed(root: Path, profile: str, index: int, entry: Setup) -> str | None:
 def record(root: Path, profile: str, index: int, entry: Setup) -> None:
     """Atomically record a successfully completed entry."""
     path = record_path(root, profile, index)
+    from sk8r.journal import read, write_file
+
+    read(root)
     path.parent.mkdir(parents=True, exist_ok=True)
-    from sk8r.journal import write_file
 
     write_file(
         root,

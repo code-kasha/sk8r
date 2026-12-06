@@ -1,6 +1,6 @@
 [project]
 name = "sk8r"
-version = "1.3.0"
+version = "1.4.0"
 description = "Set a project up so it runs: identify it, install it, fill local settings, add editor run buttons and verify it starts, after one approval."
 readme = "README.md"
 license = "MIT"
@@ -14,7 +14,6 @@ classifiers = [
     "Environment :: Console",
     "Intended Audience :: Developers",
     "Operating System :: Microsoft :: Windows",
-    "Operating System :: MacOS",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",

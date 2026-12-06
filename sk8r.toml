@@ -30,19 +30,34 @@ checks = [
 [teammates.claude-opus-5-5]
 display_name = "Claude Opus 5.5"
 maker = "Anthropic"
-role = "Orchestrator: plans, assigns, reviews and merges; builds the most important steps"
+role = "Default Claude model and orchestrator: plans, assigns, reviews and merges; builds the most important steps"
 strengths = ["design", "security-sensitive code", "review"]
 delivery = "Claude in T3 Code"
 email = "noreply@anthropic.com"
 
-[teammates.gpt-6-1-sol]
-display_name = "GPT-6.1 Sol"
-model = "gpt-6.1-sol"
+[teammates.gpt-6-2-astra]
+display_name = "GPT-6.2 Astra"
+model = "gpt-6.2-astra"
 maker = "OpenAI"
-role = "Builder: assigned steps, with their tests"
+role = "Default top model: the hardest assigned steps, with their tests, and demanding reviews"
+delivery = "Codex task thread in T3 Code"
+email = "noreply@openai.com"
+may_create = ["src/sk8r/**", "tests/**"]
+
+[teammates.gpt-6-2-sol]
+display_name = "GPT-6.2 Sol"
+model = "gpt-6.2-sol"
+maker = "OpenAI"
+role = "Default mid-range model and builder: assigned steps, with their tests"
 delivery = "Codex task thread in T3 Code, medium reasoning"
 email = "noreply@openai.com"
 may_create = ["src/sk8r/**", "tests/**"]
+
+[teammates.gemini-4-hydrogen]
+display_name = "Gemini 4 Hydrogen"
+maker = "Google"
+role = "Default general-purpose model: research, drafts and everyday questions; asks before creating files"
+delivery = "Antigravity task thread in T3 Code"
 
 [teammates.claude-sonnet-5-5]
 display_name = "Claude Sonnet 5.5"
@@ -66,6 +81,20 @@ display_name = "Claude Haiku 5.5"
 maker = "Anthropic"
 role = "Small read-only jobs; asks before creating files"
 email = "noreply@anthropic.com"
+
+[teammates.grok-4-7]
+display_name = "Grok 4.7"
+model = "grok-4.7"
+maker = "xAI"
+role = "Second opinion in reviews; read-only, asks before creating files"
+delivery = "Grok task thread in T3 Code"
+
+[teammates.gpt-6-1-sol]
+display_name = "GPT-6.1 Sol"
+model = "gpt-6.1-sol"
+maker = "OpenAI"
+email = "noreply@openai.com"
+active = false
 
 [teammates.claude-fable-5-2]
 display_name = "Claude Fable 5.2"

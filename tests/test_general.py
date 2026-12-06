@@ -58,7 +58,9 @@ class GeneralAdoptionTests(TempDirTestCase):
         agents = (self.root / "AGENTS.md").read_text(encoding="utf-8")
         self.assertIn("latest entries of `log.md`", agents)
         self.assertIn("back up", agents)
-        self.assertIn("Back up what is there now", (self.root / "TODO.md").read_text(encoding="utf-8"))
+        plan = (self.root / "TODO.md").read_text(encoding="utf-8")
+        self.assertIn("Write down the next thing to do", plan)
+        self.assertNotIn("Back up", plan)
         self.assertEqual(self.git("diff", "--cached"), b"")  # nothing staged
         self.assertEqual((self.root / "README.md").read_text(encoding="utf-8"), "# Lab\n")
         code, out, _ = run_cli("status", "--json", "--project", str(self.root))
@@ -68,6 +70,14 @@ class GeneralAdoptionTests(TempDirTestCase):
         for name in ("sk8r.toml", "TODO.md", "AGENTS.md", "log.md", "docs/context-pack.md"):
             self.assertFalse((self.root / name).exists(), name)
         self.assertFalse((self.root / "docs").exists())
+
+    def test_starter_plan_for_declared_folders_keeps_backup_task(self):
+        write_config(
+            self.root, 'schema_version = 1\n[project]\nname = "lab"\n[folders.saves]\nbase = "home"\npath = "saves"\n'
+        )
+        code, _, error = self.cli("--yes")
+        self.assertEqual(code, 0, error)
+        self.assertIn("Back up what is there now", (self.root / "TODO.md").read_text(encoding="utf-8"))
 
     def test_existing_records_are_kept(self):
         (self.root / "LOG.md").write_text("# My log\n", encoding="utf-8")

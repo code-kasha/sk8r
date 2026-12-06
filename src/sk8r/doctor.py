@@ -14,7 +14,9 @@ repository-invalid/repository-no-commit/repository-ready/repository-unverified, 
 records-branch-missing, plan-missing/pack-missing, launcher-fallback/launcher-ready,
 requires-missing/dir-missing/program-missing/profile-ready, setup-needed, python-deps-unmanaged, t3-file-stale/t3-file-invalid, t3-leftovers, preset-drift/preset-invalid,
 agents-lead-missing, claim-branch-missing, agents-block-stale, entry-file-missing,
-project-general, log-missing, general-run-profiles.
+project-general, log-missing, general-run-profiles,
+folder-missing (warn), checkpoints-invalid (block), backup-missing (block), backup-stale (warn), backup-ready:
+with [folders], the backup gate (D39), checking checkpoints by size (sk8r checkpoint guard hashes every file).
 A general project ([project] kind = "general", Phase 8) ends after the records checks: project-general (ok),
 log-missing and general-run-profiles (warn); no trust, launcher, profile or T3 checks.
 env-missing warns in doctor and blocks start for absent/empty defaulted or explicitly required keys.
@@ -356,6 +358,10 @@ def agents_findings(root: Path, shared: Path, reftable: bool, config: Config, ad
     from sk8r.agreement import block_state
 
     for code, message in block_state(root, config):
+        if code == "master-stale":
+            fix = "Rerun sk8r pack init to update the instructions."
+            add(code, "warn", "team", message, fix, ("sk8r", "pack", "init", "--dry-run"))
+            continue
         add(
             code,
             "warn",
@@ -393,6 +399,48 @@ def agents_findings(root: Path, shared: Path, reftable: bool, config: Config, ad
                 f"Start the step with sk8r step new {branch} --from <base>, or remove the claim from the plan.",
                 ("sk8r", "step", "new", branch, "--from", "<base>", "--dry-run"),
             )
+
+
+def folder_findings(root: Path, config: Config, add: Callable[..., None]) -> None:
+    """The declared folders and the backup gate (D39), for any project with ``[folders]``."""
+    if not config.folders:
+        return
+    from sk8r.checkpoint import CheckpointError, protection, resolve_folders
+
+    try:
+        for folder in resolve_folders(root, config):
+            if folder.problem:
+                add(
+                    "folder-missing",
+                    "warn",
+                    "folders",
+                    f"{folder.spec.name}: {folder.problem}",
+                    "Fix the folder's path in sk8r.toml, or set this machine's path in your defaults.toml.",
+                )
+        state = protection(root, config, quick=True)
+    except (CheckpointError, ValueError, OSError) as exc:
+        add("checkpoints-invalid", "block", "folders", str(exc), "Fix [checkpoints] dir or the folders' paths.")
+        return
+    if not state.protected:
+        add(
+            "backup-missing",
+            "block",
+            "folders",
+            state.line(),
+            "Close the programs that use these folders, then make a checkpoint; change nothing in them before.",
+            ("sk8r", "checkpoint", "save", "baseline", "--dry-run"),
+        )
+    elif not state.current:
+        add(
+            "backup-stale",
+            "warn",
+            "folders",
+            state.line(),
+            "Save a new checkpoint before changing these folders.",
+            ("sk8r", "checkpoint", "save", "<label>", "--dry-run"),
+        )
+    else:
+        add("backup-ready", "ok", "folders", state.line(), "No action needed.")
 
 
 def general_findings(root: Path, config: Config, add: Callable[..., None]) -> None:
@@ -566,6 +614,7 @@ def diagnose(
             add(
                 code, "warn", "repository", str(path), "Restore the configured document when adopting the context pack."
             )
+    folder_findings(root, config, add)
     if config.project.kind == "general":
         general_findings(root, config, add)
         return Report(tuple(findings))

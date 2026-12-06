@@ -37,6 +37,7 @@ def team_facts(config: Config, plan_text: str) -> dict[str, Any]:
                 "maker": mate.maker,
                 "lead": identifier == lead,
                 "active": mate.active,
+                "local": mate.local,
                 "role": mate.role,
                 "strengths": list(mate.strengths),
                 "delivery": mate.delivery,
@@ -109,7 +110,11 @@ def render_team(data: dict[str, Any]) -> str:
         lines.append("No [agents] table: records, permissions and checks are not configured.")
     lines.append("Teammates:")
     for mate in data["teammates"]:
-        tags = [t for t in ("lead" if mate["lead"] else "", "" if mate["active"] else "inactive") if t]
+        tags = [
+            name
+            for name, on in (("lead", mate["lead"]), ("local", mate["local"]), ("inactive", not mate["active"]))
+            if on
+        ]
         heading = f"  {mate['display_name']} ({mate['identifier']}, {mate['maker']})"
         lines.append(heading + (f" [{', '.join(tags)}]" if tags else ""))
         if mate["role"]:

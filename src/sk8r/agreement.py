@@ -17,20 +17,41 @@ import re
 import sys
 import tomllib
 from importlib.resources import files
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from sk8r.config import Config, ConfigError, load_config, parse_config
 from sk8r.git import GitError, find_root, run_git
-from sk8r.journal import read, record, write_file
-from sk8r.packinit import Write, assignment, block, destination, path_label
+from sk8r.instructions import (
+    ENTRY_END,
+    ENTRY_START,
+    block_span,
+    check_markers,
+    check_single_name,
+    entry_block,
+    import_path,
+    imports_file,
+    line_end,
+    marker_lines,
+)
+from sk8r.journal import check_writable, record, write_file
+from sk8r.master import master_lines, named_master, without_master
+from sk8r.packinit import (
+    AGREEMENT_END,
+    AGREEMENT_START,
+    Write,
+    assignment,
+    block,
+    destination,
+    path_label,
+    read_tables,
+)
 from sk8r.records import resolve_records_branch
 from sk8r.safewrite import read_regular, replace_file
 from sk8r.tomlwriter import toml_string
 
-START = b"<!-- sk8r:agents:start -->"
-END = b"<!-- sk8r:agents:end -->"
-ENTRY_START = b"<!-- sk8r:entry -->"
-ENTRY_END = b"<!-- /sk8r:entry -->"
+START = AGREEMENT_START
+END = AGREEMENT_END
+START_HERE = b"<!-- sk8r:start-here -->"
 START_HERE_END = b"<!-- /sk8r:start-here -->"
 LARGE = 4000  # bytes; AGENTS.md is read at the start of every session (R10)
 
@@ -89,32 +110,29 @@ def render_agreement(config: Config, records_branch: str) -> bytes:
     return re.sub(r"\{(\w+)\}", lambda m: values.get(m[1], m[0]), text).encode()
 
 
-def entry_body(name: str, agreement: str) -> bytes:
+def entry_body(entry: PurePosixPath, agreement: PurePosixPath) -> bytes:
     """An entry file's block body: Claude Code imports the agreement; other tools get a pointer."""
-    if name == "CLAUDE.md":
-        return f"@{agreement}\n\nThe team agreement and project rules are in `{agreement}` (imported above).\n".encode()
+    if entry.name == "CLAUDE.md":
+        return f"@{import_path(entry, agreement)}\n\nThe team agreement and project rules are in `{agreement}` (imported above).\n".encode()
     return f"Read `{agreement}` first: it holds the team agreement and the project rules.\n".encode()
 
 
 def place(raw: bytes, body: bytes) -> bytes:
     """Put the agreement block in ``raw``: replace it, or insert it after the start-here block, or append it."""
-    if START in raw or END in raw or START_HERE_END not in raw:
+    check_markers(raw, START, END)
+    here = block_span(raw, START_HERE, START_HERE_END)
+    if here is None or marker_lines(raw, START, END) != ([], []):
         return block(raw, START, END, body)
-    ends = list(re.finditer(rb"^" + re.escape(START_HERE_END) + rb"\r?\n?", raw, re.MULTILINE))
-    if len(ends) != 1:
-        return block(raw, START, END, body)
-    cut = ends[0].end()
-    head = raw[:cut] + (b"" if raw[:cut].endswith(b"\n") else b"\n")
-    return head + b"\n" + START + b"\n" + body + END + b"\n" + raw[cut:]
+    cut = raw.find(b"\n", here[1]) + 1 or len(raw)
+    newline = line_end(raw)
+    head = raw[:cut] + (b"" if raw[:cut].endswith(b"\n") else newline)
+    return head + (b"\n" + START + b"\n" + body + END + b"\n").replace(b"\n", newline) + raw[cut:]
 
 
 def current_block(raw: bytes) -> bytes | None:
     """The body between the agreement markers, or ``None`` when they are absent or ambiguous."""
-    starts = list(re.finditer(rb"^" + re.escape(START) + rb"\r?\n", raw, re.MULTILINE))
-    ends = list(re.finditer(rb"^" + re.escape(END) + rb"\r?$", raw, re.MULTILINE))
-    if len(starts) != 1 or len(ends) != 1 or starts[0].end() > ends[0].start():
-        return None
-    return raw[starts[0].end() : ends[0].start()].replace(b"\r\n", b"\n")
+    span = block_span(raw, START, END)
+    return None if span is None else raw[raw.index(b"\n", span[0]) + 1 : span[1]].replace(b"\r\n", b"\n")
 
 
 def plan_init(root: Path, lead: str | None = None) -> tuple[list[Write], list[str], Config]:
@@ -124,7 +142,7 @@ def plan_init(root: Path, lead: str | None = None) -> tuple[list[Write], list[st
     if old is None:
         raise ValueError("No sk8r.toml yet; run `sk8r run` or `sk8r pack init` first. Nothing written.")
     raw = old
-    data = tomllib.loads(raw.decode("utf-8"))
+    data = read_tables(raw)
     notes: list[str] = []
     if "agents" not in data:
         raw = assignment(raw, "agents", "agreement", toml_string("AGENTS.md"))
@@ -148,13 +166,13 @@ def plan_init(root: Path, lead: str | None = None) -> tuple[list[Write], list[st
         )
     target = destination(root, str(agents.agreement))
     prior = read_regular(target)
-    new = place(prior or b"", render_agreement(config, records_branch))
+    new = place(without_master(prior or b""), render_agreement(config, records_branch))
     label = path_label(target, root)
     if prior is None:
         action = f"Create {label} with the team agreement block"
-    elif START in prior:
+    elif current_block(prior) is not None:
         action = f"Replace the team agreement block in {label} (other content kept)"
-    elif START_HERE_END in prior:
+    elif block_span(prior, START_HERE, START_HERE_END):
         action = f"Insert the team agreement block in {label} after the start-here block (other content kept)"
     else:
         action = f"Append the team agreement block to {label} (other content kept)"
@@ -162,12 +180,12 @@ def plan_init(root: Path, lead: str | None = None) -> tuple[list[Write], list[st
     for entry in agents.entry_files:
         path = destination(root, str(entry))
         prior = read_regular(path)
-        body = entry_body(entry.name, str(agents.agreement))
+        body = entry_body(entry, agents.agreement)
         new = block(prior or b"", ENTRY_START, ENTRY_END, body)
         label = path_label(path, root)
         if prior is None:
             action = f"Create {label} pointing to {agents.agreement}"
-        elif ENTRY_START in prior:
+        elif entry_block(prior):
             action = f"Replace the sk8r entry block in {label} (other content kept)"
         else:
             action = f"Append a pointer to {agents.agreement} to {label} (other content kept)"
@@ -180,15 +198,19 @@ def plan_init(root: Path, lead: str | None = None) -> tuple[list[Write], list[st
         notes.append(
             f"Warning [agents-block-large]: the agreement block is {size} bytes (over {LARGE}); shorter roles help."
         )
-    return [w for w in writes if w.old != w.new], notes, config
+    writes = [w for w in writes if w.old != w.new]
+    for write in writes:
+        check_single_name(write.path)
+    return writes, notes, config
 
 
 def apply_init(root: Path, writes: list[Write]) -> list[str]:
     """Write the approved changes, journalling each for `sk8r undo`."""
-    read(root)  # validate the journal before the first change
+    check_writable(root)
     for write in writes:
         if read_regular(write.path) != write.old:
             raise ValueError(f"{write.path} changed since the preview; nothing written.")
+        check_single_name(write.path)
     results = []
     for write in writes:
         missing = []
@@ -229,7 +251,7 @@ def init_command(args: argparse.Namespace) -> int:
         return 0
     if not args.yes:
         confirmed = False
-        if sys.stdin.isatty():
+        if sys.stdin.isatty() and not args.json:
             try:
                 confirmed = input("Carry out this plan? [y/N] ").strip().lower() in ("y", "yes")
             except EOFError:
@@ -274,6 +296,11 @@ def refresh_command(args: argparse.Namespace) -> int:
     if args.check:
         print(f"sk8r: {config.agents.agreement}'s agreement block is stale; run `sk8r team refresh`.", file=sys.stderr)
         return 3
+    try:
+        check_single_name(target)
+    except ValueError as exc:
+        print(f"sk8r: {exc}", file=sys.stderr)
+        return 1
     # Journalled too, so `sk8r undo` can step back through refreshes to before `team init`.
     write_file(root, target, prior, place(prior, body), command="sk8r team refresh")
     size = len(body)
@@ -297,12 +324,27 @@ def block_state(root: Path, config: Config) -> list[tuple[str, str]]:
     if branch == records_branch:
         prior = read_regular(root / str(agents.agreement))
         current = current_block(prior) if prior is not None else None
-        if current is None:
+        named = named_master(prior) if prior is not None else None
+        if current is None and named is not None:  # `pack init` recorded the models without a team agreement
+            if named != master_lines(config):
+                found.append(("master-stale", f"{agents.agreement} names other models than sk8r.toml."))
+        elif current is None:
             found.append(("agents-block-stale", f"{agents.agreement} has no agreement block."))
         elif current != render_agreement(config, records_branch):
             found.append(("agents-block-stale", f"{agents.agreement}'s agreement block differs from sk8r.toml."))
     for entry in agents.entry_files:
-        prior = read_regular(root / str(entry))
-        if prior is None or ENTRY_START not in prior:
+        path = root / str(entry)
+        if str(entry) == "CLAUDE.md" and path.is_symlink():
+            continue  # sk8r never writes through links; `pack init` says what a linked CLAUDE.md needs
+        prior = read_regular(path) or b""
+        if entry_block(prior) is False:
+            message = f"{entry} has an incomplete or repeated sk8r:entry block; remove the leftover marker lines first."
+            found.append(("entry-file-missing", message))
+            continue
+        if entry.name == "CLAUDE.md":
+            points = imports_file(prior, import_path(entry, agents.agreement))
+        else:
+            points = entry_block(prior)
+        if not points:
             found.append(("entry-file-missing", f"{entry} does not point to {agents.agreement}."))
     return found

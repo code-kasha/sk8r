@@ -179,6 +179,7 @@ class PresetSchemaTests(unittest.TestCase):
             ("port", "65536"): "is not a port",
             ("port", "80.0"): "is not a port",
             ("port", "0080"): "is not a port",
+            ("port", "9" * 5000): "is not a port",
             ("app_dir", "../outside"): "must not contain '..'",
             ("app_dir", "/abs"): "not absolute",
             ("app_dir", "back\\slash"): "forward slashes",

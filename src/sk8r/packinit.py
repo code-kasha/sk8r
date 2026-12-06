@@ -8,18 +8,36 @@ import sys
 import tomllib
 from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from typing import Any
 
-from sk8r.config import load_config, parse_config
+from sk8r.config import Config, load_config, parse_config
 from sk8r.git import GitError, find_root, run_git
 from sk8r.hooks import template
-from sk8r.journal import read, record
+from sk8r.instructions import (
+    ENTRY_END,
+    ENTRY_START,
+    block_span,
+    check_markers,
+    check_single_name,
+    entry_block,
+    import_path,
+    imports_file,
+    line_end,
+    marker_lines,
+)
+from sk8r.journal import check_writable, record
+from sk8r.master import COMMON, Model, ask_models, master_lines, model, teammate_tables
 from sk8r.pack import PackSkip, build, find_block, gather_facts, plan_pack
 from sk8r.paths import resolve_inside, validate_relative
 from sk8r.records import detect_records_branch, resolve_records_branch
 from sk8r.safewrite import read_regular, replace_file
 from sk8r.status import Snapshot, plan_facts
 from sk8r.tomlwriter import toml_string
+
+AGREEMENT_START = b"<!-- sk8r:agents:start -->"
+AGREEMENT_END = b"<!-- sk8r:agents:end -->"
+_TABLES = ("project", "pack", "agents", "teammates", "run")
 
 
 @dataclass(frozen=True)
@@ -33,13 +51,42 @@ class Write:
     description: str = ""
 
 
+def read_tables(raw: bytes) -> dict[str, Any]:
+    """Parse ``sk8r.toml``; refuse a setting where adoption needs a table."""
+    data = tomllib.loads(raw.decode("utf-8"))
+    wrong = [name for name in _TABLES if not isinstance(data.get(name, {}), dict)]
+    if wrong:
+        raise ValueError(f"sk8r.toml: {wrong[0]} must be a table, such as [{wrong[0]}]. Nothing written.")
+    return data
+
+
+def _added(raw: bytes, expected: dict[str, Any], section: str) -> bytes:
+    """``raw`` when it parses to ``expected``; an inline table or dotted keys cannot be extended as text."""
+    try:
+        same = tomllib.loads(raw.decode("utf-8")) == expected
+    except tomllib.TOMLDecodeError:
+        same = False
+    if not same:
+        raise ValueError(
+            f"sk8r.toml writes {section} on one line or with dotted keys, and sk8r cannot add to that safely. "
+            f"Write it as a [{section}] table with one setting per line, then run this again. Nothing written."
+        )
+    return raw
+
+
 def assignment(raw: bytes, section: str, key: str, value: str) -> bytes:
     """Insert an absent assignment, preserving all existing bytes."""
-    text = raw.decode("utf-8")
-    if key in tomllib.loads(text).get(section, {}):
+    data = read_tables(raw)
+    if key in data.get(section, {}):
         return raw
+    data.setdefault(section, {})[key] = tomllib.loads(f"value = {value}")["value"]
+    return _added(_insert(raw, section, key, value), data, section)
+
+
+def _insert(raw: bytes, section: str, key: str, value: str) -> bytes:
+    text = raw.decode("utf-8")
     newline = "\r\n" if b"\r\n" in raw else "\n"
-    for header in re.finditer(r"^\[([^\]\r\n]+)\][ \t]*(?:#[^\r\n]*)?\r?$", text, re.MULTILINE):
+    for header in re.finditer(r"^[ \t]*\[([^\[\]\r\n]+)\][ \t]*(?:#[^\r\n]*)?\r?$", text, re.MULTILINE):
         if header[1].strip().strip("\"'") == section:
             end = text.find("\n", header.end())
             end = len(text) if end < 0 else end + 1
@@ -54,14 +101,25 @@ def assignment(raw: bytes, section: str, key: str, value: str) -> bytes:
 
 def block(raw: bytes, start: bytes, end: bytes, body: bytes) -> bytes:
     """Replace one whole-line owned block or append it; reject ambiguity."""
-    starts = list(re.finditer(rb"^" + re.escape(start) + rb"\r?$", raw, re.MULTILINE))
-    ends = list(re.finditer(rb"^" + re.escape(end) + rb"\r?$", raw, re.MULTILINE))
-    rendered = start + b"\n" + body + end
+    check_markers(raw, start, end)
+    starts, ends = marker_lines(raw, start, end)
+    newline = line_end(raw)
+    rendered = (start + b"\n" + body + end).replace(b"\n", newline)
     if not starts and not ends:
-        return raw + (b"\n" if raw and not raw.endswith(b"\n") else b"") + rendered + b"\n"
-    if len(starts) != 1 or len(ends) != 1 or starts[0].end() >= ends[0].start():
-        raise ValueError("Ambiguous adoption markers; repair them first. Nothing written.")
-    return raw[: starts[0].start()] + rendered + raw[ends[0].end() :]
+        new = raw + (newline if raw and not raw.endswith(b"\n") else b"") + rendered + newline
+        if block_span(new, start, end) is None:
+            raise ValueError(
+                f"The file for {start.decode()} has a code block or comment that is never closed, or whose end is not "
+                "clear, so a block added after it could be part of it. Close it, then run this again. Nothing written."
+            )
+        return new
+    span = block_span(raw, start, end)
+    if span is None:
+        raise ValueError(
+            f"Ambiguous adoption markers: {start.decode()} and {end.decode()} must each be there once, in this order. "
+            "Remove the leftover line, then run this again. Nothing written."
+        )
+    return raw[: span[0]] + rendered + raw[span[1] + len(end) :]
 
 
 def destination(root: Path, label: str) -> Path:
@@ -117,7 +175,15 @@ def detect_log(root: Path) -> str:
 GENERAL_PLAN = (
     b"# Plan\n\n## Phase 1: Getting started\n\n"
     b"- [ ] Describe the project, where its things live and its current state in the briefing.\n"
-    b"- [ ] Back up what is there now, check the backup is complete, and record it in the log.\n"
+)
+GENERAL_NEXT = b"- [ ] Write down the next thing to do and what will count as done.\n"
+GENERAL_BACKUP = b"- [ ] Back up what is there now, check the backup is complete, and record it in the log.\n"
+
+
+# Asked to "save what we decided", a model may write to a memory of its own, which no other model can read (Step 11.8).
+KEEP_HERE = (
+    "When asked to save or remember something about this project, write it into these files,\n"
+    "not into a memory of your own: other chats and models can read only these files.\n"
 )
 
 
@@ -141,6 +207,89 @@ def path_label(path: Path, root: Path) -> str:
     return path.as_posix()
 
 
+def claude_entry(root: Path, config: Config, notes: list[str]) -> Write | None:
+    """The ``CLAUDE.md`` pointer: Claude Code skips ``AGENTS.md`` when any ``CLAUDE.md`` exists (D54)."""
+    if config.agents is not None and "CLAUDE.md" not in map(str, config.agents.entry_files):
+        return None  # the project chose its entry files
+    path = root / "CLAUDE.md"
+    if path.is_symlink():
+        try:
+            same = path.samefile(root / "AGENTS.md")
+        except OSError:
+            same = False
+        if not same:
+            notes.append("CLAUDE.md is a link; left alone. Add a line @AGENTS.md to its target so Claude reads it.")
+        return None
+    prior = read_regular(destination(root, "CLAUDE.md"))
+    if prior is not None and imports_file(prior, "AGENTS.md"):
+        return None
+    elsewhere = import_path(PurePosixPath("CLAUDE.md"), config.agents.agreement) if config.agents else None
+    if prior is not None and elsewhere and entry_block(prior) and imports_file(prior, elsewhere):
+        return None  # `sk8r team init` points it to an agreement elsewhere
+    body = b"@AGENTS.md\n\nThis project's instructions are in `AGENTS.md` (imported above).\n"
+    action = "Create CLAUDE.md, which" if prior is None else "Append a block to CLAUDE.md (other content kept) that"
+    if prior is not None and entry_block(prior):
+        action = "Replace the sk8r entry block in CLAUDE.md (other content kept) with one that"
+    new = block(prior or b"", ENTRY_START, ENTRY_END, body)
+    return Write(
+        path,
+        prior,
+        new,
+        description=f"{action} imports AGENTS.md for Claude",
+    )
+
+
+def add_models(raw: bytes, master: Model | None, others: list[Model], notes: list[str]) -> tuple[bytes, list[str]]:
+    """Add the chosen models to ``sk8r.toml``'s bytes; a configured master is kept."""
+    data = read_tables(raw)
+    lead = data.get("agents", {}).get("lead")
+    if lead is not None and master is not None and master.identifier != lead:
+        notes.append(f"Keeping the configured master: {lead}. To change it, edit [agents] lead in sk8r.toml and rerun.")
+        master = None
+    if lead is None and master is None:
+        if others:
+            raise ValueError("--model adds other models; choose the one master with --master. Nothing written.")
+        common = ", ".join(item.identifier for item in COMMON)
+        notes.append(
+            f"No master model chosen; set one with --master NAME (common: {common}; other names work too). In a chat, ask the user."
+        )
+        return raw, []
+    actions = []
+    if lead is None and master is not None:
+        raw = assignment(raw, "agents", "lead", toml_string(master.identifier))
+        actions.append(f"master {master.name} ({master.identifier})")
+    tables = teammate_tables(data, master, others)
+    if tables:
+        newline = "\r\n" if b"\r\n" in raw else "\n"
+        tables = tables if raw.endswith(b"\n") else "\n" + tables
+        new = tomllib.loads(tables)["teammates"]
+        expected = read_tables(raw)
+        expected.setdefault("teammates", {}).update(new)
+        raw = _added(raw + tables.replace("\n", newline).encode(), expected, "teammates")
+        added = [m["model"] for m in new.values()]
+        extra = [name for name in added if master is None or name != master.identifier]
+        if extra:
+            actions.append("other models " + ", ".join(extra))
+    return raw, actions
+
+
+def refreshed_agreement(root: Path, config: Config, agents: Path, agents_bytes: bytes) -> Write | None:
+    """The team agreement brought up to date with ``config``, or ``None`` without one or when it is current.
+
+    ``agents_bytes`` is what this adoption writes to ``agents`` (``AGENTS.md``), which usually holds the agreement.
+    """
+    from sk8r.agreement import current_block, place, render_agreement  # it imports this module
+
+    if config.agents is None:
+        return None
+    path = destination(root, str(config.agents.agreement))
+    prior = agents_bytes if path == agents else read_regular(path)
+    body = render_agreement(config, resolve_records_branch(root, config.project))
+    if prior is None or current_block(prior) in (None, body):
+        return None
+    return Write(path, prior, place(prior, body))
+
+
 def plan_adoption(
     root: Path,
     *,
@@ -151,18 +300,21 @@ def plan_adoption(
     config_bytes: bytes | None = None,
     general: bool = False,
     log: str | None = None,
+    master: Model | None = None,
+    others: list[Model] | None = None,
 ) -> tuple[list[Write], list[str]]:
     """Validate all destinations and compute adoption without writes.
 
     ``general`` adopts the light setup for a project that is not code (Phase 8): general
     templates, a starter log, and ``kind = "general"`` with ``log`` in ``[project]``.
+    ``master`` and ``others`` are recorded as ``[agents] lead`` and ``[teammates]`` (Step 8.9).
     """
     writes: list[Write] = []
     notes: list[str] = []
     config_path = root / "sk8r.toml"
     old = read_regular(config_path) if config_bytes is None else config_bytes
     raw = old if old is not None else f"schema_version = 1\n\n[project]\nname = {toml_string(root.name)}\n".encode()
-    data = tomllib.loads(raw.decode())
+    data = read_tables(raw)
     project = data.get("project", {})
     chosen_plan = project.get("plan") or plan or detect_plan(root)
     chosen_pack = project.get("pack") or pack or "docs/context-pack.md"
@@ -200,7 +352,7 @@ def plan_adoption(
             Write(
                 plan_path,
                 None,
-                GENERAL_PLAN
+                GENERAL_PLAN + (GENERAL_BACKUP if data.get("folders") else GENERAL_NEXT)
                 if general
                 else b"# Task list\n\n## Phase 1: Getting started\n\n- [ ] Define the first task.\n- [ ] Review the result.\n",
             )
@@ -214,6 +366,7 @@ def plan_adoption(
             body = re.sub(r"(?ms)^([ \t]*phase_prefixes[ \t]*=[ \t]*)\[.*?\]", r'\g<1>["Phase "]', section[1], count=1)
             raw = (text[: section.start(1)] + body + text[section.end(1) :]).encode()
         raw = assignment(raw, "pack", "phase_prefixes", '["Phase "]')
+    raw, chosen_models = add_models(raw, master, others or [], notes)
     config = parse_config(tomllib.loads(raw.decode()), source=config_path, root=root)
     writes.append(Write(config_path, old, raw))
     existing_pack = read_regular(pack_path)
@@ -236,18 +389,34 @@ def plan_adoption(
             writes.append(Write(log_path, None, general_log(date.today().isoformat())))
     agents = destination(root, "AGENTS.md")
     prior = read_regular(agents)
-    body = f"Read `{chosen_pack}` and `{chosen_plan}` first. Check `git status` and recent commits.\nGit wins when sources disagree. Commit at task boundaries; after each commit,\nupdate the pack looking forward to the next task.\n".encode()
+    body = (
+        f"Read `{chosen_pack}` and `{chosen_plan}` first. Check `git status` and recent commits.\n"
+        "Git wins when sources disagree. Commit at task boundaries; after each commit,\n"
+        "update the pack looking forward to the next task.\n" + KEEP_HERE
+    ).encode()
     if chosen_log is not None:
         body = (
             f"Read `{chosen_pack}`, `{chosen_plan}` and the latest entries of `{chosen_log}` first.\n"
             "Before changing anything outside this folder (settings, saves, installed files), back up\n"
             "what is there now and check the backup is complete; an incomplete backup is no backup.\n"
+            "With folders declared in sk8r.toml, change none of them until `sk8r checkpoint guard` passes.\n"
             f"Record what you did, decided or found in `{chosen_log}`, and update the pack's current\n"
-            "state and next step. Commit these records at task boundaries.\n"
+            "state and next step. Commit these records at task boundaries.\n" + KEEP_HERE
         ).encode()
-    writes.append(
-        Write(agents, prior, block(prior or b"", b"<!-- sk8r:start-here -->", b"<!-- /sk8r:start-here -->", body))
-    )
+    if not marker_lines(prior or b"", AGREEMENT_START, AGREEMENT_END)[
+        0
+    ]:  # a team agreement already names the lead and the team
+        body += master_lines(config)
+    new_agents = block(prior or b"", b"<!-- sk8r:start-here -->", b"<!-- /sk8r:start-here -->", body)
+    agreement = refreshed_agreement(root, config, agents, new_agents)
+    if agreement is not None and agreement.path == agents:
+        new_agents = agreement.new
+    writes.append(Write(agents, prior, new_agents))
+    if agreement is not None and agreement.path != agents:
+        writes.append(agreement)
+    entry = claude_entry(root, config, notes)
+    if entry is not None:
+        writes.append(entry)
     if hook:
         folder = Path(run_git(["rev-parse", "--git-path", "hooks"], root).strip())
         target = (root / folder / "pre-commit").absolute()
@@ -307,13 +476,19 @@ def plan_adoption(
     described = []
     for write in writes:
         label = path_label(write.path, root)
-        if write.path == config_path:
+        if write is entry:
+            action = write.description
+        elif agreement is not None and write is agreement:
+            action = f"Update the team agreement in {label} to match sk8r.toml (other content kept)"
+        elif write.path == config_path:
             general_keys = f', kind = "general", log = {toml_string(chosen_log)}' if chosen_log is not None else ""
             action = (
                 f"Set plan = {toml_string(chosen_plan)}, pack = {toml_string(chosen_pack)}{general_keys} "
                 f"and records_branch = {toml_string(chosen_branch)} "
                 f"in {label} ({'create it' if write.old is None else 'keep other settings'})"
             )
+            if chosen_models:
+                action += "; record " + " and ".join(chosen_models)
         elif write.path == log_path:
             action = f"Create {label}, the project's dated log, with its first entry"
         elif write.path == plan_path:
@@ -327,6 +502,8 @@ def plan_adoption(
                 action = f"Replace the start-here block in {label} (other content kept)"
             else:
                 action = f"Append the start-here block to {label}"
+            if agreement is not None and agreement.path == agents:
+                action += ", and update its team agreement to match sk8r.toml"
         elif write.path.name == "pre-commit":
             if write.old is None:
                 action = f"Create the pre-commit hook ({label}) with the sk8r stanza"
@@ -344,6 +521,7 @@ def plan_adoption(
                 else f"Merge the commit reminder into {label} (other settings kept)"
             )
         if write.old != write.new:
+            check_single_name(write.path)
             described.append(Write(write.path, write.old, write.new, write.executable, action))
     return described, notes
 
@@ -356,13 +534,28 @@ def _has_head(root: Path) -> bool:
     return True
 
 
+def _refresh(root: Path, target: Path, old: bytes, new: bytes, label: str) -> str:
+    """Write the refreshed pack. A hard-linked one is left alone: only now is it known whether it must change."""
+    if new == old:
+        return f"Refreshed {label}"
+    if target.lstat().st_nlink > 1:
+        return (
+            f"Refresh skipped: {label} is out of date, and it is hard-linked: the same file also has another name, and sk8r would "
+            "separate the two. Replace it with its own copy, then run `sk8r pack`."
+        )
+    replace_file(target, old, new)
+    record(root, target, "modified", old, new, command="sk8r pack init")
+    return f"Refreshed {label}"
+
+
 def apply(root: Path, writes: list[Write]) -> list[str]:
     """Write approved changes and refresh without staging, recording each change."""
     results = []
-    read(root)  # Validate reversal evidence before the first destination changes.
+    check_writable(root)
     for write in writes:
         if read_regular(write.path) != write.old:
             raise ValueError(f"{write.path} changed since preview; nothing written.")
+        check_single_name(write.path)
     for write in writes:
         missing = []
         parent = write.path.parent
@@ -405,25 +598,33 @@ def apply(root: Path, writes: list[Write]) -> list[str]:
         target = root / str(config.project.pack)
         prior = target.read_bytes()
         new, _, _ = build(prior, gather_facts(Snapshot(root, config, data)))
-        if new != prior:
-            replace_file(target, prior, new)
-            record(root, target, "modified", prior, new, command="sk8r pack init")
-        return [*results, f"Refreshed {config.project.pack}"]
+        return [*results, _refresh(root, target, prior, new, str(config.project.pack))]
     refresh = plan_pack(root)
     if isinstance(refresh, PackSkip):
         results.append(refresh.reason)
     else:
-        if refresh.changed:
-            replace_file(refresh.target, refresh.old_bytes, refresh.new_bytes)
-            record(root, refresh.target, "modified", refresh.old_bytes, refresh.new_bytes, command="sk8r pack init")
-        results.append(f"Refreshed {refresh.label}")
+        results.append(_refresh(root, refresh.target, refresh.old_bytes, refresh.new_bytes, refresh.label))
     return results
 
 
 def command(args: argparse.Namespace) -> int:
     """Show one approval plan; noninteractive callers must explicitly consent."""
     root = find_root(args.project or Path.cwd())
-    general = bool(getattr(args, "general", False))
+    existing = read_regular(root / "sk8r.toml")
+    data = read_tables(existing) if existing is not None else {}
+    # A rerun in a general project keeps its kind of instructions without repeating --general.
+    general = bool(args.general) or data.get("project", {}).get("kind") == "general"
+    if len(args.master or []) > 1:
+        raise ValueError("A project has one master: pass --master once, and --model for each other model.")
+    master = model(args.master[0]) if args.master else None
+    others = [model(name) for name in args.model or []]
+    interactive = sys.stdin.isatty() and not (args.yes or args.dry_run or args.json)
+    if interactive and (master is None or not others) and data.get("agents", {}).get("lead") is None:
+        try:
+            master, others = ask_models(input, print, master, others)
+        except EOFError:
+            print("sk8r: no answer; nothing written.", file=sys.stderr)
+            return 1
     writes, notes = plan_adoption(
         root,
         plan=args.plan,
@@ -431,7 +632,9 @@ def command(args: argparse.Namespace) -> int:
         hook=args.hook,
         remind=bool(args.remind),
         general=general,
-        log=getattr(args, "log", None),
+        log=args.log,
+        master=master,
+        others=others,
     )
     steps = [write.description for write in writes] + [
         "Refresh the pack's generated block on the records branch (never stage)"
@@ -448,10 +651,7 @@ def command(args: argparse.Namespace) -> int:
         return 0
     if not args.yes:
         try:
-            confirmed = sys.stdin.isatty() and input("Carry out this whole plan? [y/N] ").strip().lower() in (
-                "y",
-                "yes",
-            )
+            confirmed = interactive and input("Carry out this whole plan? [y/N] ").strip().lower() in ("y", "yes")
         except EOFError:
             confirmed = False
         if not confirmed:

@@ -4,6 +4,94 @@ All notable changes to sk8r are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and sk8r uses
 [semantic versioning](https://semver.org/) from 1.0 onwards.
 
+## [1.4.0] — 2026-12-06
+
+Local models can check their work, ask a question and record a result for the lead to review.
+The new start guide and birthday walkthrough show how project files carry decisions into the next chat.
+
+### Added
+
+- `AGENTS.md`'s start-here block tells a model to save decisions in the project's files and not in a memory of its own, which no other model can
+  read. Run `sk8r pack init` again to add it to an existing project.
+- Checks written into a task, for models on your own computer (`local = true` in `[teammates]`): lines such as
+  `check: results/berries.csv rows 5` under a task, tested by `sk8r check <task>` and shown in `sk8r brief`. There are
+  kinds for any file (`exists`, `header`), tables (`rows`, `filled`, `decimals`, `dates`, `one-of`, `sorted`, `unique`,
+  `same-as`), texts (`mentions`, `without`, `max-words`) and the form of JSON, TOML and Python files (`valid`). They
+  are read from the committed plan, and nothing is run. Guide: `docs/checks.md`.
+- Questions from models on your own computer: `sk8r ask <task> "..."` saves one in `.team/questions/`, `sk8r status` shows it, and
+  `sk8r answer` adds the answer with its source, a committed file or the owner. `sk8r brief` tells a local model how to ask and
+  starts the next session with the answers. Guide: `docs/questions.md`; agent guide version 14.
+- The last command of a model on your own computer: `sk8r finish <task> "..."` runs the task's checks, refuses with one clear next step,
+  or adds an entry to the model's own log in `.team/logs/` (`log` in its `[teammates]` table) and tells it to stop. Its message from
+  `sk8r brief` has no Git steps any more; the lead commits the result. `sk8r status` lists tasks that are reported as done and those given out without
+  a result. Guide: `docs/finish.md`; agent guide version 16.
+- Folders outside the project and verified checkpoints: `[folders.<name>]`
+  with a known base or an absolute path, patterns and a size limit, overridable per machine in
+  `defaults.toml`; `[checkpoints] dir`; `sk8r checkpoint save`, `list`, `verify` and `guard`. The
+  backup gate: `guard` exits 0 only when a reliable checkpoint covers every declared folder and the
+  live files still match it; `sk8r status` shows `Protection:`, doctor reports `backup-missing`,
+  `backup-stale`, `backup-ready`, `folder-missing` and `checkpoints-invalid`, and the briefing lists
+  the declared folders.
+- `sk8r checkpoint switch LABEL` makes the declared folders match a checkpoint: it verifies the
+  target, backs up and verifies the current state first, refuses while a file is in use, and puts
+  the previous state back if anything fails. Hard-linked files, as mod managers deploy them, are
+  refused unless `--allow-hard-links`.
+- `sk8r share` previews and creates a local, scrubbed export of the text files in `[share] include`.
+  It refuses likely secrets, links, private folders and existing destinations, and writes a README
+  summarizing replacements.
+  For JSON files, it checks decoded strings and preserves the surrounding formatting.
+- `sk8r pack init` asks for the project's one master model and then for its other models, from a list
+  of common ones or a name you type, such as a local model's. `--master NAME` and `--model NAME` answer
+  without a terminal. They are saved as `[agents] lead` and `[teammates]` and named in `AGENTS.md`;
+  doctor reports `master-stale` when the two differ. Agent guide version 13 asks the same questions.
+- `sk8r pack init` creates or extends `CLAUDE.md` to import `AGENTS.md`. Without it, Claude Code skipped
+  sk8r's instructions in a project that already had a `CLAUDE.md`.
+- Running `sk8r pack init` again in a general project keeps its general instructions without `--general`,
+  and updates an outdated team agreement.
+- A walkthrough for projects that aren't code, `docs/general-projects.md`, with a worked example, and
+  a step for them in the agent guide (version 12).
+
+### Changed
+
+- Local reports, questions and briefs are tied to one job. The committed task title, model, notes and allowed paths
+  identify the job. Status uses their recorded order and keeps a task waiting while it has an open question.
+- The local model's brief gives it one command to finish or one command to ask for missing information. The lead reviews
+  the files and commits them with the model's work log. See [the local-model guide](docs/agents.md#give-a-small-task-to-a-local-model).
+- The [start guide](docs/start.md), [birthday walkthrough](docs/first-try.md), [word list](docs/words.md) and
+  [command reference](docs/reference.md) cover the first setup, the daily routine and command options.
+- `sk8r pack init` gives a notes-only project a starter task for its next action. It includes a backup task when the project
+  declares outside folders. `sk8r pack init --help` and `sk8r team refresh --help` explain their own actions.
+- The package lists Windows and Linux as the supported platforms. Automated macOS tests continue while hands-on testing is pending.
+
+### Fixed
+
+- `sk8r pack init`, `pack`, `team init` and `team refresh` refuse to change a hard-linked file instead of
+  separating its two names, which `sk8r undo` could not restore. At the end of `pack init`, a hard-linked pack that is
+  out of date is left alone, with a message.
+- `pack init --json` and `team init --json` never ask in a terminal, so their output is always valid JSON.
+- `pack init` explains settings it cannot add to, such as `agents = { lead = "x" }`, instead of failing
+  with a duplicate-table error or a traceback, and accepts an indented `[agents]`.
+- `CLAUDE.md` files in other folders import the agreement by its path from there, and paths with spaces work.
+- Markers inside a Markdown example are no longer taken for sk8r's own blocks, and nothing is added after
+  a code block that is never closed. When it is not clear where an example ends, sk8r refuses.
+- Blocks added to instruction files with Windows line endings use them too.
+- Doctor reports `entry-file-missing` when `CLAUDE.md` only mentions the agreement in an example or a
+  comment, or when its sk8r block is incomplete.
+- `sk8r pack init` checks that it can save undo history in Git's private folder before writing the project files.
+  A read-only Git folder gives a message with the next step instead of leaving part of the setup behind.
+- sk8r checks its private Git paths before reading or writing the undo journal, setup records and start-check logs.
+  A symbolic link or Windows junction in those paths stops the operation.
+- `sk8r finish` protects the lead's records and saves the hashes of the files it actually checked. It checks compared files
+  again before saving the report. Tasks without checks need evidence of a new or changed result since the first brief.
+- Concurrent `ask`, `answer` and `finish` calls wait for one writer at a time. Invalid question files, unsafe result paths
+  and conflicting job records produce a refusal or warning.
+- Questions from different branches can be renumbered without hiding each other. A deleted committed question no longer
+  brings an older report back as current. Oversized numbers in question files and work logs are reported as damaged records.
+- `sk8r status` warns when plan headings leave all tasks uncounted, or when a reported result's `same-as` comparison fails
+  against the current source file.
+- `sk8r undo` prints what it reversed and what it left. It keeps changed or older non-empty setup folders and keeps older
+  changes that overlap a skipped change.
+
 ## [1.3.0] — 2026-11-28
 
 A preset for PowerShell 7 desktop apps.
@@ -21,8 +109,8 @@ project or a home lab, with backup-first rules for every session.
 
 ### Added
 
-- `sk8r pack init --general`: the light setup for a project that is not code (general projects,
-  Phase 8). A briefing from a general template, a plan and a dated log, with no run kit; `[project]`
+- `sk8r pack init --general`: the light setup for a project that is not code. A briefing from a general
+  template, a plan and a dated log, with no run kit; `[project]`
   gains `kind = "general"` and `log`. Doctor leaves out the run kit for such a project
   (`project-general`, `log-missing`, `general-run-profiles`), and `sk8r run` refuses it.
 
@@ -33,7 +121,7 @@ a step helper. See [running a team of AI agents](docs/agents.md).
 
 ### Added
 
-- The teammate registry (agents kit, Phase 4): an `[agents]` table in `sk8r.toml` names the lead,
+- The teammate registry: an `[agents]` table in `sk8r.toml` names the lead,
   the agreement and entry files, the records, what nobody may commit and the checks to show;
   teammates gain `role`, `strengths`, `delivery`, `email`, `trailer`, `may_create` and `active`.
   Tasks may carry their own `may_create` patterns. Files using these keys need this version.

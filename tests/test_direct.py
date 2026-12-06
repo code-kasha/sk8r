@@ -136,15 +136,99 @@ class DirectTests(unittest.TestCase):
         owned = self.root / ".venv"
         existing = self.root / "node_modules"
         outside = Path(self.temp.name) / ".venv"
-        for path in (owned, existing, outside):
+        legacy = self.root / "old-cache"
+        owned.mkdir()
+        for path in (existing, outside, legacy):
             path.mkdir()
             (path / "file").write_bytes(b"x")
         journal.record(self.root, owned, "dir-created")
         journal.record(self.root, outside, "dir-created")
-        self.assertEqual(self.undo(yes=True), 1)
+        journal.record(self.root, legacy, "dir-created")
+        code, out, err = run_cli("undo", "--yes", "--project", str(self.root))
+        self.assertEqual((code, err), (1, ""))
+        self.assertIn(f"Left in place: {legacy}", out)
+        self.assertIn("no fingerprint for this non-empty folder", out)
+        self.assertIn(f"Reversed dir-created: {owned}", out)
         self.assertFalse(owned.exists())
         self.assertTrue(existing.exists())
         self.assertTrue(outside.exists())
+        self.assertEqual((legacy / "file").read_bytes(), b"x")
+
+    def test_setup_fingerprints_folders_after_all_entries_and_undo_preserves_edits(self):
+        from sk8r.config import parse_config
+        from sk8r.setup import setup_profile
+
+        script = (
+            "from pathlib import Path\n"
+            "for name in ('edited', 'added', 'unchanged'):\n"
+            "    folder = Path(name) / 'inside'\n"
+            "    folder.mkdir(parents=True)\n"
+            "    (folder / 'data').write_bytes(b'setup')\n"
+        )
+        config = parse_config(
+            {
+                "schema_version": 1,
+                "project": {"name": "test"},
+                "run": {
+                    "dev": {
+                        "tabs": [{"title": "test", "commands": [[sys.executable, "--version"]]}],
+                        "setup": [
+                            {"description": "create folders", "commands": [[sys.executable, "-c", script]]},
+                            {
+                                "description": "write another result in a setup folder",
+                                "commands": [
+                                    [
+                                        sys.executable,
+                                        "-c",
+                                        "from pathlib import Path; Path('unchanged/later').write_bytes(b'setup')",
+                                    ]
+                                ],
+                                "ready": ["unchanged/later"],
+                            },
+                        ],
+                    }
+                },
+            },
+            source=self.root / "sk8r.toml",
+            root=self.root,
+        )
+        self.assertEqual(setup_profile(config, "dev", yes=True), 0)
+        entries = journal.read(self.root)[1]
+        folders = [entry for entry in entries if entry["kind"] == "dir-created"]
+        self.assertEqual({Path(entry["path"]).name for entry in folders}, {"edited", "added", "unchanged"})
+        for entry in folders:
+            self.assertRegex(entry["tree_sha256"], r"^[0-9a-f]{64}$")
+        edited = self.root / "edited" / "inside" / "data"
+        added = self.root / "added" / "notes.txt"
+        edited.write_bytes(b"OWNER")
+        added.write_bytes(b"My notes")
+
+        code, out, err = run_cli("undo", "--yes", "--project", str(self.root))
+        self.assertEqual((code, err), (1, ""))
+        self.assertIn(f"Reversed dir-created: {self.root / 'unchanged'}", out)
+        self.assertFalse((self.root / "unchanged").exists())
+        for directory in ("edited", "added"):
+            self.assertIn(
+                f"Left in place: {self.root / directory} (dir-created). its contents changed after setup", out
+            )
+            self.assertIn("Delete it yourself if you don't need what is inside", out)
+        self.assertEqual(edited.read_bytes(), b"OWNER")
+        self.assertEqual(added.read_bytes(), b"My notes")
+        self.assertEqual({Path(entry["path"]).name for entry in journal.read(self.root)[1]}, {"edited", "added"})
+
+    def test_undo_fingerprinted_folder_does_not_follow_nested_links(self):
+        from support import symlink_or_skip
+
+        folder = self.root / "generated"
+        folder.mkdir()
+        outside = self.root.parent / "outside.txt"
+        outside.write_bytes(b"old")
+        symlink_or_skip(self, folder / "link", outside, directory=False)
+        journal.record(self.root, folder, "dir-created", tree_sha256=journal.directory_fingerprint(folder))
+        outside.write_bytes(b"later edit through a separate path")
+        self.assertEqual(self.undo(yes=True), 0)
+        self.assertFalse(folder.exists())
+        self.assertEqual(outside.read_bytes(), b"later edit through a separate path")
 
     def test_settings_edited_owned_entries_skip(self):
         self.apply()
@@ -346,3 +430,33 @@ class DirectTests(unittest.TestCase):
         self.assertEqual(self.settings.read_bytes(), b"[]")
         self.assertEqual(len(journal.read(self.root)[1]), 1)
         self.assertEqual(old, b"{}\n")
+
+    def test_undo_skips_older_changes_to_an_edited_file(self):
+        path = self.root / "plan.md"
+        journal.write_file(self.root, path, None, b"first setup", command="test")
+        journal.write_file(self.root, path, b"first setup", b"second setup", command="test")
+        path.write_bytes(b"first setup")
+        before = journal.location(self.root).read_bytes()
+
+        for _ in range(2):
+            code, out, err = run_cli("undo", "--yes", "--project", str(self.root))
+            self.assertEqual((code, err), (1, ""))
+            self.assertIn("A newer overlapping change could not be reversed.", out)
+            self.assertIn("It left 2 in place.", out)
+            self.assertEqual(path.read_bytes(), b"first setup")
+            self.assertEqual(journal.location(self.root).read_bytes(), before)
+
+    def test_undo_skips_a_folder_containing_a_file_it_left_in_place(self):
+        folder = self.root / "generated"
+        folder.mkdir()
+        edited = folder / "notes.txt"
+        edited.write_bytes(b"original")
+        journal.record(self.root, folder, "dir-created", tree_sha256=journal.directory_fingerprint(folder))
+        journal.write_file(self.root, edited, b"original", b"later setup", command="test")
+        edited.write_bytes(b"original")
+
+        code, out, err = run_cli("undo", "--yes", "--project", str(self.root))
+        self.assertEqual((code, err), (1, ""))
+        self.assertIn(f"Left in place: {folder} (dir-created). A newer overlapping change", out)
+        self.assertEqual(edited.read_bytes(), b"original")
+        self.assertEqual(len(journal.read(self.root)[1]), 2)

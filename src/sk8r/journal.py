@@ -3,14 +3,18 @@
 import base64
 import hashlib
 import json
+import os
 import shutil
+import stat
 import sys
 import uuid
+from contextlib import ExitStack
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 
-from sk8r.git import run_git
+from sk8r.git import private_path, run_git
 from sk8r.safewrite import SafeWriteError, read_regular, replace_file
 from sk8r.t3settings import owned, settings_path, write
 
@@ -20,8 +24,8 @@ class JournalError(ValueError):
 
 
 def location(root: Path) -> Path:
-    """Resolve the journal through Git, including linked worktrees."""
-    return root / run_git(["rev-parse", "--git-path", "sk8r/journal.json"], root).strip()
+    """Locate the index and check its companion folder before any journalled operation."""
+    return private_path(root, "journal").with_name("journal.json")
 
 
 def read(root: Path) -> tuple[bytes | None, list[dict[str, Any]]]:
@@ -31,6 +35,30 @@ def read(root: Path) -> tuple[bytes | None, list[dict[str, Any]]]:
     if not isinstance(entries, list):
         raise JournalError("invalid sk8r journal")
     return raw, entries
+
+
+def check_writable(root: Path) -> None:
+    """Validate the journal and probe both write directories without leaving files behind."""
+    try:
+        read(root)
+        folder = location(root).parent
+        with ExitStack() as cleanup:
+            for directory in (folder, folder / "journal"):
+                try:
+                    directory.mkdir()
+                except FileExistsError:
+                    if not directory.is_dir():
+                        raise
+                else:
+                    cleanup.callback(directory.rmdir)
+                with NamedTemporaryFile(dir=directory, prefix=".sk8r-probe-") as probe:
+                    probe.write(b"sk8r")
+                    probe.flush()
+    except OSError as exc:
+        raise SafeWriteError(
+            "Cannot write undo history in the project's .git folder. "
+            "Allow your chat to write in the project, including .git, or run the command in a terminal."
+        ) from exc
 
 
 def record(
@@ -73,7 +101,7 @@ def write_file(root: Path, path: Path, old: bytes | None, new: bytes, *, command
     """Write a file and record the exact before and after bytes."""
     if old == new:
         return
-    read(root)  # Refuse malformed journal data before changing the destination.
+    check_writable(root)
     replace_file(path, old, new)
     kind = "created" if old is None else "appended" if new.startswith(old) else "modified"
     record(
@@ -101,11 +129,49 @@ def safe_directory(root: Path, path: Path) -> None:
         raise ValueError("setup directory outside repository")
 
 
+def directory_fingerprint(directory: Path) -> str:
+    """Hash the tree's relative paths, kinds, modes and contents without following links."""
+    tree = hashlib.sha256()
+    pending = [directory]
+    while pending:
+        path = pending.pop()
+        status = path.lstat()
+        mode = status.st_mode
+        if stat.S_ISLNK(mode) or getattr(status, "st_file_attributes", 0) & 0x400:
+            kind, contents = "link", os.readlink(path)
+        elif stat.S_ISDIR(mode):
+            kind, contents = "directory", ""
+            pending.extend(sorted(path.iterdir(), key=lambda child: child.name, reverse=True))
+        elif stat.S_ISREG(mode):
+            kind = "file"
+            with path.open("rb") as handle:
+                contents = hashlib.file_digest(handle, "sha256").hexdigest()
+        else:
+            raise ValueError(f"{path} is a special file")
+        if path == directory and kind != "directory":
+            raise ValueError(f"{directory} is no longer a directory")
+        node = (path.relative_to(directory).as_posix(), kind, stat.S_IMODE(mode), contents)
+        tree.update(json.dumps(node, separators=(",", ":")).encode("ascii") + b"\n")
+    return tree.hexdigest()
+
+
 def undo(root: Path, *, dry_run: bool = False, yes: bool = False, t3_settings: Path | None = None) -> int:
     """Show the complete reversal plan, confirm, and retain skipped evidence."""
     raw, entries = read(root)
-    for entry in reversed(entries):
-        print(f"Undo {entry['kind']}: {entry['path']}")
+    private = location(root).parent
+    for entry in entries:
+        # Check private evidence for the whole undo before applying its newest entry.
+        target = Path(entry["path"])
+        if target.is_relative_to(private):
+            private_path(root, target.relative_to(private))
+        if saved := entry.get("previous"):
+            previous = Path(saved)
+            if previous.parent != private / "journal":
+                raise JournalError(f"{previous} is outside this worktree's saved undo history")
+            private_path(root, previous.relative_to(private))
+    if dry_run or not yes:
+        for entry in reversed(entries):
+            print(f"Undo {entry['kind']}: {entry['path']}")
     if dry_run or not entries:
         return 0
     if not yes:
@@ -116,11 +182,22 @@ def undo(root: Path, *, dry_run: bool = False, yes: bool = False, t3_settings: P
         if not confirmed:
             print("sk8r: confirmation required; use --yes.", file=sys.stderr)
             return 1
+    check_writable(root)
     remaining = list(entries)
+    folder_kinds = {"dir-created", "empty-dir-created"}
+    blocked: dict[Path, bool] = {}
     for entry in reversed(entries):
         path = Path(entry["path"])
+        kind = entry["kind"]
+        folder = kind in folder_kinds
+        if path in blocked or any(
+            (folder and other.is_relative_to(path)) or (other_is_folder and path.is_relative_to(other))
+            for other, other_is_folder in blocked.items()
+        ):
+            blocked[path] = folder or blocked.get(path, False)
+            print(f"Left in place: {path} ({kind}). A newer overlapping change could not be reversed.")
+            continue
         try:
-            kind = entry["kind"]
             if kind == "t3-entries":
                 if path != settings_path(t3_settings):
                     raise ValueError("settings path differs; pass --t3-settings")
@@ -198,20 +275,32 @@ def undo(root: Path, *, dry_run: bool = False, yes: bool = False, t3_settings: P
             elif kind == "dir-created":
                 if path.exists() or path.is_symlink():
                     safe_directory(root, path)
-                    shutil.rmtree(path)
+                    if "tree_sha256" in entry:
+                        if directory_fingerprint(path) != entry["tree_sha256"]:
+                            raise ValueError(
+                                "its contents changed after setup. Delete it yourself if you don't need what is inside"
+                            )
+                        shutil.rmtree(path)
+                    else:
+                        if any(path.iterdir()):
+                            raise ValueError(
+                                "the undo record has no fingerprint for this non-empty folder. "
+                                "Delete it yourself if you don't need what is inside"
+                            )
+                        path.rmdir()
             else:
                 # Only repository files and private setup evidence may be reversed.
-                private = location(root).parent / "setup"
+                setup = private / "setup"
                 hooks = Path(run_git(["rev-parse", "--git-path", "hooks"], root).strip())
                 hook = (root / hooks / "pre-commit").absolute()
                 if (
                     not path.is_relative_to(root)
-                    and not path.is_relative_to(private)
+                    and not path.is_relative_to(setup)
                     and not (entry.get("command") == "sk8r pack init" and path == hook)
                 ):
                     raise ValueError("file outside repository")
                 for ancestor in path.parents:
-                    if ancestor == root or ancestor == private.parent:
+                    if ancestor == root or ancestor == private:
                         break
                     status = ancestor.lstat()
                     if ancestor.is_symlink() or getattr(status, "st_file_attributes", 0) & 0x400:
@@ -240,18 +329,27 @@ def undo(root: Path, *, dry_run: bool = False, yes: bool = False, t3_settings: P
                             restored = restored[:start] + base64.b64decode(prior) + restored[start + length :]
                         replace_file(path, current, restored)
                     elif previous is None:
+                        if read_regular(path) != current:
+                            raise ValueError("changed while sk8r was working")
                         path.unlink(missing_ok=True)
                     else:
                         replace_file(path, current, previous)
-            remaining.remove(entry)
         except (OSError, ValueError, SafeWriteError) as exc:
-            print(f"{path}: {exc}")
+            blocked[path] = folder
+            print(f"Left in place: {path} ({kind}). {exc}")
+            continue
+        print(f"Reversed {kind}: {path}")
+        remaining.remove(entry)
         # Persist each successful reversal so a later failure cannot replay it.
         new_raw = (json.dumps(remaining, indent=2) + "\n").encode()
         replace_file(location(root), raw, new_raw)
         raw = new_raw
-        if entry not in remaining and entry.get("previous"):
+        if entry.get("previous"):
             saved = Path(entry["previous"])
             if saved.parent == location(root).parent / "journal":
                 saved.unlink(missing_ok=True)
+    print(
+        f"Undo took back {len(entries) - len(remaining)} of {len(entries)} recorded changes. "
+        f"It left {len(remaining)} in place."
+    )
     return 1 if remaining else 0
