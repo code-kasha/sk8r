@@ -94,6 +94,7 @@ class HooksTests(PackCase):
         code, out, _ = run_cli("hook", "show", "--json")
         self.assertEqual(code, 0)
         self.assertIn("core.hooksPath", json.loads(out)["instructions"])
+        self.assertIn("review them before it writes", json.loads(out)["instructions"])
         self.assertIn("exit 0", json.loads(out)["wrapper"])
         self.assertIn(".claude/settings.json", run_cli("remind", "claude", "--show-config")[1])
 

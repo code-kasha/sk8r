@@ -37,6 +37,8 @@ class DoctorTests(TempDirTestCase):
         finding = next(f for f in data["findings"] if f["code"] == "config-invalid")
         self.assertEqual(set(finding), {"code", "level", "subject", "message", "fix"})
         self.assertTrue(finding["fix"]["text"])
+        passing = next(f for f in data["findings"] if f["code"] == "python-ready")
+        self.assertEqual(passing["fix"], {"text": "Use Python 3.11 or later.", "command": None, "dir": None})
 
     def test_selected_variant_and_missing_program(self):
         config = load_config(self.root)
@@ -149,6 +151,62 @@ class DoctorTests(TempDirTestCase):
         )
         self.assertLess(report.describe().index("[b]"), report.describe().index("[a]"))
         self.assertTrue(Report(report.findings[:1]).ready)
+
+    def test_all_ok_summary_and_one_line_per_check(self):
+        report = Report(
+            (
+                Finding("python-ready", "ok", "sk8r", "3.11.16", Fix("Use Python 3.11 or later.")),
+                Finding("git-ready", "ok", "sk8r", "Git is available.", Fix("Use Git 2.15 or later.")),
+            )
+        )
+        self.assertEqual(
+            report.describe(summary=True),
+            "2 ok\n\nsk8r:\n  ok [python-ready] 3.11.16\n  ok [git-ready] Git is available.",
+        )
+
+    def test_warning_only_summary_and_success_exit(self):
+        report = Report((Finding("config-missing", "warn", "repository", "Config is missing.", Fix("Run sk8r run.")),))
+        with mock.patch("sk8r.doctor.diagnose", return_value=report):
+            code, out, err = run_cli("doctor", "--project", str(self.root))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(
+            out, "0 ok, 1 warning\n\nrepository:\n  warn [config-missing] Config is missing.\n    Fix: Run sk8r run.\n"
+        )
+
+    def test_text_groups_blocks_then_warnings_then_passes_across_subjects(self):
+        report = Report(
+            (
+                Finding("python-ready", "ok", "sk8r", "Python is ready.", Fix("Use Python 3.11 or later.")),
+                Finding("sk8r-not-on-path", "warn", "sk8r", "sk8r is absent from PATH.", Fix("Update PATH.")),
+                Finding("repository-no-commit", "block", "repository", "No commit.", Fix("Create the first commit.")),
+                Finding("trust-needed", "warn", "trust", "Approval needed.", Fix("Review commands.")),
+                Finding("git-missing", "block", "sk8r", "Git is absent from PATH.", Fix("Install Git.")),
+                Finding("config-invalid", "block", "repository", "Config is invalid.", Fix("Correct sk8r.toml.")),
+            )
+        )
+        with mock.patch("sk8r.doctor.diagnose", return_value=report):
+            code, out, err = run_cli("doctor", "--project", str(self.root))
+        self.assertEqual((code, err), (1, ""))
+        self.assertEqual(
+            out,
+            "1 ok, 2 warnings, 3 blocks\n\n"
+            "repository:\n"
+            "  block [repository-no-commit] No commit.\n"
+            "    Fix: Create the first commit.\n"
+            "  block [config-invalid] Config is invalid.\n"
+            "    Fix: Correct sk8r.toml.\n"
+            "sk8r:\n"
+            "  block [git-missing] Git is absent from PATH.\n"
+            "    Fix: Install Git.\n\n"
+            "sk8r:\n"
+            "  warn [sk8r-not-on-path] sk8r is absent from PATH.\n"
+            "    Fix: Update PATH.\n"
+            "trust:\n"
+            "  warn [trust-needed] Approval needed.\n"
+            "    Fix: Review commands.\n\n"
+            "sk8r:\n"
+            "  ok [python-ready] Python is ready.\n",
+        )
 
     def test_gitdir_indirection(self):
         actual = self.root / "metadata"

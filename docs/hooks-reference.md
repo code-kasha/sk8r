@@ -5,10 +5,10 @@
 `sk8r hook show` prints the shell wrapper and instructions. Use `--json` for the same information as data.
 Make sure sk8r is on PATH so Git can find it. Inspect `git config --get core.hooksPath`
 and `git rev-parse --git-path hooks`; respect the configured hooks directory.
-If pre-commit already exists, add the wrapper's if/else stanza before its final
-exit; preserve its existing checks and failure policy. Otherwise save the wrapper
-as pre-commit in that directory and make it executable on POSIX. Never overwrite
-an existing hook. The wrapper always exits 0 and warns when sk8r is unavailable.
+Ask your AI to show the proposed change before it writes the hook. If pre-commit already exists, have the AI add
+the wrapper's if/else stanza before its final exit and preserve its existing checks and failure policy. Otherwise
+have it save the wrapper as pre-commit in that directory and make it executable on POSIX. Never overwrite an
+existing hook. The wrapper always exits 0 and warns when sk8r is unavailable.
 
 ## What the hook uses
 
@@ -38,7 +38,8 @@ With recent_commits enabled the list describes commits preceding this commit.
 ## Optional Claude Code adapter
 
 `sk8r remind claude --show-config` prints a settings snippet and its destination.
-Manually merge it into `.claude/settings.json`, keeping other settings and hooks.
+Ask your AI to propose the merge into `.claude/settings.json`, keeping other settings and hooks. Review it before
+the AI writes it.
 It writes no settings. The command consumes event JSON on stdin. For example:
 
 ```json

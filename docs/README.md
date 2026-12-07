@@ -1,14 +1,15 @@
 # sk8r documentation
 
-New here? Read [Start here](start.md). It needs ten minutes and no programming.
+New here? Read [Start here](start.md) to set up your first project in about ten minutes.
 
 ## I want to ...
 
 | ... | Page |
 |---|---|
+| ask my AI whether sk8r fits the way I work | [Does sk8r fit my workflow?](evaluate.md) |
 | install sk8r and set up my first project | [Start here](start.md) |
 | see what a new chat remembers with sk8r | [Your first try](first-try.md) |
-| keep a trip, a job search, a book or a game setup together | [Everyday projects](general-projects.md) |
+| keep a side project, a job search or a learning plan together | [Everyday projects](general-projects.md) |
 | get software running with one yes | [Set up a code project](run.md) |
 | use several AI models on one project | [Several AI models on one project](agents.md) |
 | spell out what a local model's finished files should look like | [Checks written into a task](checks.md) |

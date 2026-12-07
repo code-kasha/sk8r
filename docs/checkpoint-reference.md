@@ -2,31 +2,31 @@
 
 ## Folders outside the project and checkpoints: `sk8r checkpoint`
 
-A project can declare folders it owns elsewhere on the machine, such as a game's saves, its
-settings and its mod files, and keep verified checkpoints of them outside the project.
+A project can declare folders it owns elsewhere on the machine, such as a manuscript in Documents or an app's
+settings in AppData. Tell your AI which folders to declare in `sk8r.toml` and review the paths before checkpointing.
 
 ```toml
-[folders.saves]
-base = "saved_games"                      # home, documents, appdata, localappdata or saved_games
-path = "CD Projekt Red/Cyberpunk 2077"    # relative to the base
-holds = "Save slots"                      # shown in the briefing
+[folders.editor-settings]
+base = "appdata"                          # home, documents, appdata, localappdata or saved_games
+path = "DraftDesk"                        # relative to the base
+holds = "Editor settings"                 # shown in the briefing
 
-[folders.game-mods]
-path = "D:/Games/Cyberpunk 2077"          # absolute (a drive or / path, or ~/) when there is no base
-include = ["archive/pc/mod/**", "r6/**"]  # default: everything
+[folders.manuscript]
+path = "D:/Writing/Field Notes"           # absolute (a drive or / path, or ~/) when there is no base
+include = ["chapters/**", "notes/**"]     # default: everything
 exclude = ["**/*.log"]
 max_size = "5 GB"                         # default 2 GB; decimal units
 
 [checkpoints]
-dir = "E:/Checkpoints/game-lab"           # default: sk8r's user folder, checkpoints/<project>/
+dir = "E:/Checkpoints/field-notes"         # default: sk8r's user folder, checkpoints/<project>/
 ```
 
 - **Bases** are found per platform. On Windows, `documents` and `saved_games` are the known
   folders (they follow redirection such as OneDrive), `appdata` is `%APPDATA%` and `localappdata`
   `%LOCALAPPDATA%`. On Linux, `appdata` is `XDG_CONFIG_HOME` or `~/.config` and `localappdata`
   `XDG_DATA_HOME` or `~/.local/share`. The `saved_games` base is available on Windows.
-- **Another machine** sets its own location in the user's `defaults.toml`:
-  `[folders."<project>".<name>] path = "E:/Games/Cyberpunk 2077"`. `[checkpoints] dir` there is
+- **Another machine** can use its own location. Ask your AI to set it in the user's `defaults.toml`, for example
+  `[folders."<project>".manuscript] path = "E:/Writing/Field Notes"`. `[checkpoints] dir` there is
   used (with `/<project>` added) when `sk8r.toml` sets none.
 - **Refused:** a folder that is missing, the home folder or a drive root itself, the project or a
   folder inside it, a folder containing the project, and a checkpoint folder inside the project or
@@ -44,7 +44,7 @@ sk8r checkpoint switch LABEL [--folder NAME]... [--allow-hard-links] [--dry-run]
 files or is over its `max_size`. It shows the plan and asks once. Each file is hashed while it is
 read, written with its modification time, then read back and hashed again; the checkpoint is
 written as `<UTC time>-<label>.partial` and renamed when finished. A file that cannot be read (for
-example, locked by a running game or mod manager), changes while it is read, or does not read
+example, locked by a running app), changes while it is read, or does not read
 back the same makes its folder *incomplete*. Exit 0 only when the checkpoint is reliable.
 
 A checkpoint folder holds `folders/<name>/...`, `checkpoint.json` (version 1: label, note, kind,
@@ -80,10 +80,10 @@ back what was changed from the safety checkpoint and checks the result. If sk8r 
 the power goes, run `sk8r checkpoint switch <safety checkpoint>`, whose name was printed before the
 first change.
 
-**Hard links.** Some programs, such as mod managers, deploy one file under two names. A switch would
+**Hard links.** Some programs use hard links to keep one file under two names. A switch would
 replace one name with a separate copy: both contents are safe, but the link is lost and switching back
 does not rejoin it, so that program may report changed files. `switch` therefore refuses when a file to
-be replaced or removed is hard-linked; the plan counts them. Use the program's own profiles for those
+be replaced or removed is hard-linked; the plan counts them. Use the program's own tools for those
 folders, choose others with `--folder`, or accept the loss with `--allow-hard-links`.
 
 Only files your patterns cover are touched, and a file is removed only if the checkpoint's own

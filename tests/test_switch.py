@@ -124,8 +124,10 @@ class SwitchTests(SwitchTestCase):
         self.assertEqual(code, 0)
         self.assertIn("1 of these are hard-linked", out)
         self.assertIn("Would stop: 1 file(s)", out)
+        self.assertIn("Some programs keep one file under two names.", out)
         code, _, err = self.switch()
         self.assertEqual(code, 1)
+        self.assertIn("Some programs keep one file under two names.", err)
         self.assertIn("--allow-hard-links", err)
         self.assertEqual((self.live(), tree(self.store)), (self.b, stored))  # not even a safety checkpoint
         self.assertTrue(os.path.samefile(live, staging))

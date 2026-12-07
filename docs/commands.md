@@ -42,7 +42,7 @@ scripts and AI models. `--yes` skips the question, for a chat that already has y
 | `sk8r verify <profile> --tab <tab>` | Starts one part, waits for an answer and stops it again | Only a log |
 | `sk8r trust` | Shows the commands a project may run on this computer, and asks for your approval | Only your approvals |
 | `sk8r presets list`, `show`, `detect` | Shows the kinds of software that sk8r knows, and which one fits | No |
-| `sk8r init --preset <name>` | Adds one of them to `sk8r.toml` by hand | `sk8r.toml` |
+| `sk8r init --preset <name>` | Copies a preset's profiles into `sk8r.toml` | `sk8r.toml` |
 | `sk8r config check` | Looks for mistakes in `sk8r.toml` | No |
 | `sk8r t3 clean` | Removes old sk8r buttons from T3 Code's settings | After your yes, with a backup |
 | `sk8r shortcut <shell>` | Prints an optional `start` command for your terminal | No |

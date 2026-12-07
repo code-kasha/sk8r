@@ -104,8 +104,10 @@ class AdapterTests(unittest.TestCase):
         self.assertIn("function start { sk8r start @args }", shortcut("powershell"))
         self.assertIn("Remove-Item Alias:start -Force -ErrorAction Stop", shortcut("powershell"))
         self.assertIn("Custom start alias exists", shortcut("powershell"))
+        self.assertIn("propose adding this to $PROFILE", shortcut("powershell"))
         for shell in ("bash", "zsh"):
             self.assertIn('start() { sk8r start "$@"; }', shortcut(shell))
+            self.assertIn(f"propose adding this to ~/.{shell}rc", shortcut(shell))
 
 
 class ExecutionTests(unittest.TestCase):

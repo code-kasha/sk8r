@@ -72,7 +72,9 @@ def render_agreement(config: Config, records_branch: str) -> bytes:
     if found:
         lead_line = f"**Lead:** {found[1].display_name} (`{lead}`) owns the records, plans, reviews and merges."
     else:
-        lead_line = "**Lead:** none yet. Set `[agents] lead` in `sk8r.toml` to a teammate's identifier."
+        lead_line = (
+            "**Lead:** none yet. Tell your AI who should lead and review its change to `[agents] lead` in `sk8r.toml`."
+        )
     active = [(k, m) for k, m in config.teammates.items() if m.active]
     former = [(k, m) for k, m in config.teammates.items() if not m.active]
     if active:
@@ -89,7 +91,10 @@ def render_agreement(config: Config, records_branch: str) -> bytes:
             )
         table = "\n".join(rows)
     else:
-        table = "No teammates yet: add a `[teammates.<key>]` table per model to `sk8r.toml` (`display_name`, `maker`, `model`)."
+        table = (
+            "No teammates yet. Tell your lead AI who is on the team. Review the proposed `[teammates.<key>]` tables "
+            "in `sk8r.toml` (`display_name`, `maker`, `model`) before the lead writes them."
+        )
     if former:
         table += (
             "\n\nFormer teammates (kept for history): "

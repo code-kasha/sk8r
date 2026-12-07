@@ -29,7 +29,8 @@ def hook_info() -> dict[str, str | int]:
     return {
         "hook_version": 1,
         "wrapper": template("pre-commit.sh"),
-        "instructions": "Inspect `git config --get core.hooksPath` and `git rev-parse --git-path hooks` first. "
+        "instructions": "Ask your AI to propose the hook changes and review them before it writes. "
+        "Inspect `git config --get core.hooksPath` and `git rev-parse --git-path hooks` first. "
         "Use the configured hooks directory (relative hooksPath is relative to the checkout). "
         "If pre-commit exists, preserve it and add the wrapper's if/else stanza before its final exit, "
         "without replacing its checks or exit policy. Otherwise save the wrapper as pre-commit there "

@@ -4,9 +4,8 @@ A preset is a ready-made set of commands for a kind of software. For example, th
 how to start a Django app. During [code project setup](run.md), sk8r looks at the files and suggests a preset.
 Ask your chat to show you what it would use if the choice is unclear.
 
-`sk8r init --preset <name>`
-copies it into the repository's `sk8r.toml`; after that the copy is yours to edit, and the preset
-is never read again. Presets are data only: no code, no hooks, no network.
+`sk8r init --preset <name>` copies it into the repository's `sk8r.toml`. Ask your AI to adjust that local copy
+and show you the changes. sk8r uses the local copy from then on. Presets are data only: no code, no hooks, no network.
 
 ```text
 sk8r presets list                              names, descriptions, tags and parameters
@@ -93,8 +92,8 @@ Notes:
   script arguments when `--` comes before the script name, so this preset's `npm` choice is
   `npm run --` (`npm run -- dev --host`); pnpm and yarn forward them as written. Checked with
   npm 11.16 and pnpm 12.3 using a script that prints its arguments; yarn was not checked.
-- `python-server` with `python=plain` needs a `python` command; where only `python3` exists,
-  use `--set python=uv` or edit the command after adding it.
+- `python-server` with `python=plain` needs a `python` command. If only `python3` exists, ask your AI to use
+  `--set python=uv` or adjust the command in the local copy and show you the change.
 - `powershell-gui` is for a PowerShell 7 desktop app whose script builds its window with
   WinForms or WPF. Both ship with PowerShell 7 on Windows and load with `Add-Type`, and `pwsh`
   starts in the single-threaded apartment WPF needs, so `pwsh -NoProfile -File <script>`
@@ -119,7 +118,8 @@ Every preset in the catalogue is **plan-tested**, and none is launch-tested.
   stack, and the launch was recorded. No preset has such a record yet.
 
 The recorded plan tests ran on Windows 11 and WSL Ubuntu with Python 3.11 and 3.14.
-sk8r supports Windows and Linux. macOS is not supported yet. See [where sk8r works](../README.md#where-it-works).
+sk8r supports Windows and Linux. macOS testing is limited to GitHub Actions. sk8r has yet to be tested on a real Mac.
+See [where sk8r works](../README.md#where-it-works).
 
 `written_for` in each preset names the tool versions its commands were written for. It is not a
 test record. `django-expo` follows a real Django + Expo project's development setup; the preset itself has not

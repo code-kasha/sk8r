@@ -109,8 +109,9 @@ class SwitchPlan:
         if not linked or self.allow_hard_links:
             return None
         return (
-            f"{len(linked)} file(s) to replace or remove are hard-linked (for example {linked[0]}), as mod managers "
-            "deploy them. Switching would break those links for good; use the program that made them, choose other "
+            f"{len(linked)} file(s) to replace or remove are hard-linked (for example {linked[0]}). "
+            "Some programs keep one file under two names. Switching would break those links for good; "
+            "use the program that made them, choose other "
             "folders with --folder, or accept it with --allow-hard-links."
         )
 

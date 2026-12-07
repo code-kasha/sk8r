@@ -1,8 +1,6 @@
 schema_version = 1
 [project]
 name = "sk8r"
-plan = "TODO.md"
-pack = "docs/context-pack.md"
 [run.test]
 description = "Run the test suite and validate project settings"
 [[run.test.tabs]]
@@ -12,13 +10,8 @@ commands = [["uv", "run", "python", "-m", "unittest", "discover", "-s", "tests"]
 title = "config"
 commands = [["uv", "run", "sk8r", "config", "check"]]
 
-[pack]
-phase_prefixes = ["Before Phase", "Phase ", "Product research"]
-
 [agents]
 lead = "claude-opus-5-5"
-log = "log.md"
-records = ["README.md", "DESIGN.md", "research/**"]
 never_create = [".env", "**/*.pem"]
 checks = [
   "uv run ruff format --check",

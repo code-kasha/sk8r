@@ -11,8 +11,8 @@ What you are working on and what a good result looks like.
 
 Each place this project uses outside this folder, with what it holds. For example:
 
-- The application or game: its install folder.
-- Saves, settings or data: their folders (Saved Games, AppData, Documents).
+- The application: its install folder.
+- Settings or data: their folders (AppData, Documents, Saved Games).
 - Backups: where they are kept and the newest one known to be complete.
 
 ## Current state

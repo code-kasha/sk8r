@@ -179,7 +179,15 @@ class SaveTests(CheckpointTestCase):
         self.assertEqual(copy.read_bytes(), b"save-32")
         source = self.saves / "ManualSave-5" / "sav.dat"
         self.assertEqual(copy.stat().st_mtime_ns, source.stat().st_mtime_ns)
-        self.assertIn("Private", (made / "README.md").read_text(encoding="utf-8"))
+        readme = (made / "README.md").read_text(encoding="utf-8")
+        self.assertIn("Private", readme)
+        self.assertIn(
+            "Ask your AI to show which files it would copy back from `folders/<name>/` "
+            "and approve the plan before it copies them.\n\n"
+            "If neither sk8r nor an AI is available, close the programs that use the folder and back up what is there now.\n"
+            "Copy the files from `folders/<name>/` back into the folder they came from.",
+            readme,
+        )
         self.assertEqual(cp.verify(cp.read_checkpoint(made)), [])
         self.assertEqual(source.read_bytes(), b"save-32")  # the live folder is untouched
 

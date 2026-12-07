@@ -7,7 +7,7 @@
 | **Model** | The AI you choose for a chat. A **local model** runs on your computer. |
 | **Master** | The model you choose to look after the plan and review other models' work. The settings call it the **lead**. You decide what to accept. |
 | **Briefing** or **pack** | A short file with what the project is, where things stand and what comes next. Your chat writes the notes. `sk8r pack` updates the marked part with progress from the plan. |
-| **Plan** | The list of tasks in `TODO.md`. Tick a task when you accept its work. |
+| **Plan** | The list of tasks in `TODO.md`. Ask your AI to tick a task when you accept the work. |
 | **Log** | Dated notes about what happened or what you decided. In an everyday project the main log is `log.md`. Each local model can also have its own work log. |
 | **Git** | A program that keeps a history of versions of files. A project folder with a Git history is a **repository**. |
 | **`git init`** | Starts a Git repository in the current folder. It creates the hidden `.git` folder where Git keeps its records. |
@@ -21,7 +21,7 @@
 | **Records branch** | The branch sk8r reads for the project's committed plan and team settings when you work on another branch. |
 | **Check** | A rule for a local model's result, such as the headings a table needs. It is written under the task as a `check:` line. |
 | **Job** | One committed version of a local model's task. A change to the title, model, notes or allowed paths starts a new job. |
-| **Checkpoint** | A verified copy of files in folders your project uses outside its own folder, such as a manuscript or game saves. |
+| **Checkpoint** | A verified copy of files in folders your project uses outside its own folder, such as a manuscript or an app's settings. |
 | **Checksum** | A short value calculated from a file's contents. sk8r uses SHA-256 checksums to tell if copied files match the originals. |
 | **Hard link** | Another name for the same file. Editing the file through either name changes the same data. |
 | **Symbolic link or Windows junction** | A file or folder entry that points somewhere else. A junction points to a folder on Windows. |

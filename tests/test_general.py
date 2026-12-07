@@ -52,6 +52,8 @@ class GeneralAdoptionTests(TempDirTestCase):
         pack = (self.root / "docs/context-pack.md").read_text(encoding="utf-8")
         for text in ("Where things live", "Current state", "Rules for sessions", "incomplete backup is no backup"):
             self.assertIn(text, pack)
+        self.assertIn("- The application: its install folder.", pack)
+        self.assertIn("- Settings or data: their folders (AppData, Documents, Saved Games).", pack)
         self.assertIn("0/2", pack)  # the generated block was filled
         log = (self.root / "log.md").read_text(encoding="utf-8")
         self.assertRegex(log, r"## 1\. \d{4}-\d{2}-\d{2} — Started")

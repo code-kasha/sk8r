@@ -63,6 +63,8 @@ class RenderTests(unittest.TestCase):
         text = render_agreement(parse(BASE + "[agents]\n"), "trunk").decode()
         self.assertIn("**Lead:** none yet.", text)
         self.assertIn("No teammates yet", text)
+        self.assertIn("Tell your AI who should lead", text)
+        self.assertIn("before the lead writes them", text)
         self.assertIn("No `never_create` patterns are set.", text)
         self.assertIn("none listed yet", text)
         self.assertIn("change only on `trunk`", text)

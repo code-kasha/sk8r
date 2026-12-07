@@ -244,7 +244,10 @@ def add_models(raw: bytes, master: Model | None, others: list[Model], notes: lis
     data = read_tables(raw)
     lead = data.get("agents", {}).get("lead")
     if lead is not None and master is not None and master.identifier != lead:
-        notes.append(f"Keeping the configured master: {lead}. To change it, edit [agents] lead in sk8r.toml and rerun.")
+        notes.append(
+            f"Keeping the configured master: {lead}. To change it, tell your AI who should lead and review its "
+            "proposed update to [agents] lead in sk8r.toml. After approval, it can write the change and rerun."
+        )
         master = None
     if lead is None and master is None:
         if others:
@@ -435,7 +438,9 @@ def plan_adoption(
                 or b"\r" in prior
             ):
                 raise ValueError(
-                    "Cannot safely edit this non-shell hook. Use `sk8r hook show` and manually integrate its stanza before the final exit; inspect core.hooksPath. Nothing written."
+                    "Cannot safely edit this non-shell hook. Ask your AI to inspect core.hooksPath and use "
+                    "`sk8r hook show` to propose how to integrate its stanza before the final exit. "
+                    "Review the proposal before it writes. Nothing written."
                 )
             if b"# >>> sk8r pack hook" in prior or b"# <<< sk8r pack hook" in prior:
                 new = block(

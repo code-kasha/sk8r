@@ -87,17 +87,34 @@ class Report:
         """Return JSON-ready version-one data."""
         return {"doctor_version": 1, "ready": self.ready, "findings": [asdict(f) for f in self.findings]}
 
-    def describe(self) -> str:
-        """Group by subject, showing blocks before warnings and successes."""
-        subjects = dict.fromkeys(f.subject for f in self.findings)
+    def describe(self, *, summary: bool = False) -> str:
+        """Group findings by subject, with a problems-first summary for doctor."""
+        if not summary:
+            return self._describe_groups(self.findings)
+
+        by_level = {level: tuple(f for f in self.findings if f.level == level) for level in ("block", "warn", "ok")}
+        counts = [f"{len(by_level['ok'])} ok"]
+        for level, label in (("warn", "warning"), ("block", "block")):
+            count = len(by_level[level])
+            if count:
+                counts.append(f"{count} {label}{'s' if count != 1 else ''}")
+
+        sections = [", ".join(counts)]
+        sections.extend(self._describe_groups(group) for group in by_level.values() if group)
+        return "\n\n".join(sections)
+
+    @staticmethod
+    def _describe_groups(findings: tuple[Finding, ...]) -> str:
+        subjects: dict[str, list[Finding]] = {}
+        for finding in findings:
+            subjects.setdefault(finding.subject, []).append(finding)
         lines = []
-        for subject in subjects:
+        for subject, group in subjects.items():
             lines.append(subject + ":")
-            for f in sorted(
-                (f for f in self.findings if f.subject == subject),
-                key=lambda f: {"block": 0, "warn": 1, "ok": 2}[f.level],
-            ):
-                lines.extend((f"  {f.level} [{f.code}] {f.message}", f"    Fix: {f.fix.text}"))
+            for f in sorted(group, key=lambda f: {"block": 0, "warn": 1, "ok": 2}[f.level]):
+                lines.append(f"  {f.level} [{f.code}] {f.message}")
+                if f.level in ("block", "warn"):
+                    lines.append(f"    Fix: {f.fix.text}")
         return "\n".join(lines)
 
 

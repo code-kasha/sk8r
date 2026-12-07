@@ -207,7 +207,10 @@ def plan_replace(
             )
         )
         if actual != expected and not own:
-            raise InitError("Generated block was modified; edit manually. Nothing written.\n" + diff)
+            raise InitError(
+                "Generated block was modified. Ask your AI to propose a repair from the diff for your review. "
+                "Nothing written.\n" + diff
+            )
         parse_config(tomllib.loads(new.decode()), source=target, root=root)
         return InitPlan(target, False, (profile,), diff, old, new)
     raise InitError("No generated block for that profile; nothing written.")

@@ -2,11 +2,11 @@
 
 ## Shareable lists: `sk8r share`
 
-Declare the repository-relative UTF-8 files to export in `sk8r.toml`. Each entry names one file.
+Tell your AI which repository-relative UTF-8 files to list in `sk8r.toml` and review the list. Each entry names one file.
 
 ```toml
 [share]
-include = ["inventory/mods.csv", "BUILDS.csv"]
+include = ["notes/reading-list.csv", "progress.md"]
 ```
 
 Run `sk8r share --dry-run` to check the files and preview replacements. Run `sk8r share --yes`

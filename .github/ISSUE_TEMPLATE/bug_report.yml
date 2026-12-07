@@ -5,7 +5,8 @@ body:
   - type: markdown
     attributes:
       value: >-
-        sk8r supports Windows and Linux. For macOS, which is not supported yet, please use the platform report.
+        sk8r supports Windows and Linux. macOS testing is limited to GitHub Actions. sk8r has yet to be tested on a real Mac.
+        For macOS, please use the [platform report](https://github.com/code-kasha/sk8r/issues/new?template=platform_report.yml).
         Please remove any secrets (such as .env values) from what you paste.
   - type: textarea
     id: what

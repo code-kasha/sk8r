@@ -1,4 +1,4 @@
-# Your first try: ten minutes, no programming
+# Your first try in ten minutes
 
 AI chats forget. You explain your plans, get good answers, close the window, and the next chat knows nothing about it.
 This page lets you see that happen, and then see it stop, with a small made-up example: planning a birthday.

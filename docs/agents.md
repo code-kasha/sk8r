@@ -6,7 +6,7 @@ pick the other model. Both read the same files. Ask the first chat to wrap up be
 Choose one **master** to look after the plan and review the work. The settings call it the **lead**. In T3 Code, use **New thread**, pick the
 same project, and choose a model in the new thread's model picker. Try the switch with [the birthday example](first-try.md).
 
-For regular work with several models, write down who takes each task and where they can work. sk8r can print
+For regular work with several models, tell your lead AI who takes each task and where they can work. sk8r can print
 the instructions for a task, show you who has work, and check that a branch followed the agreement. You decide who does what.
 
 ## Give a small task to a local model
@@ -16,8 +16,8 @@ the instructions for a task, show you who has work, and check that a branch foll
 3. If it needs a fact, it [saves a question](questions.md). You or the master answer, then start a fresh chat with a new brief.
 4. When it has a result, it [runs the checks and files a report](finish.md). The master reads the result and decides whether to accept it.
 
-Local models are the ones you run on your computer. Register one with `local = true` and set its `may_create` paths
-as shown in [the checks guide](checks.md#set-it-up-once).
+Local models are the ones you run on your computer. Tell your lead to register one with `local = true` and set its
+`may_create` paths as shown in [the checks guide](checks.md#set-it-up-once).
 
 ## The idea
 
@@ -32,7 +32,7 @@ as shown in [the checks guide](checks.md#set-it-up-once).
 
 ## Set it up
 
-1. List the team in `sk8r.toml`, one table per model, using the identifiers your tools report:
+1. Tell your lead AI who is on the team and review the tables it adds to `sk8r.toml`. Use the identifiers your tools report:
 
    ```toml
    [teammates.claude-opus-5-5]
@@ -50,8 +50,8 @@ as shown in [the checks guide](checks.md#set-it-up-once).
    may_create = ["src/**", "tests/**"]
    ```
 
-   `sk8r pack init` can write these tables for you: it asks for the master (the lead) and the other
-   models. Add `may_create` and roles yourself.
+   `sk8r pack init` can write these tables. It asks for the master (the lead) and the other models. Tell the lead
+   what roles and `may_create` paths to add.
 
 2. Preview and adopt the kit in one approved step:
 
@@ -63,9 +63,10 @@ as shown in [the checks guide](checks.md#set-it-up-once).
    This adds an `[agents]` table, writes a generated team agreement into `AGENTS.md` (your own text
    is kept) and a `CLAUDE.md` that imports it. `sk8r undo` reverses it.
 
-3. Add what your project needs to `[agents]`: `checks` (project commands such as a test suite, shown in briefs for models that commit), `never_create` (what nobody commits, such as `.env`), and `records` (more files
-   that only the lead changes). Use `check:` lines in `TODO.md` to test a local model's result. Commit, then `sk8r team refresh` keeps the agreement in step;
-   `sk8r team refresh --check` in CI fails when it is stale.
+3. Tell the lead what to add to `[agents]`. Set `checks` for project commands shown in briefs for models that commit,
+   `never_create` for files nobody commits, and `records` for extra files only the lead changes. Ask it to use
+   `check:` lines in `TODO.md` for local-model results. Review the changes before the lead commits. Run
+   `sk8r team refresh` to keep the agreement in step. In CI, `sk8r team refresh --check` fails when it is stale.
 
 `sk8r team` shows the result: the lead, each teammate's role, permissions, trailer and open tasks.
 
@@ -100,7 +101,7 @@ workflow for a model that makes its own commits.
 - Plan warnings: `unknown-teammate`, `assignee-inactive`, `duplicate-branch`, `may-create-invalid`,
   `check-invalid`, `check-ignored`.
 
-Keep former teammates with `active = false`: old tasks still resolve, and new assignments to them
+Tell the lead to mark former teammates with `active = false`. Old tasks still resolve, and new assignments to them
 are flagged.
 
 For the settings and command options, see [the team reference](team-reference.md#team-the-registry-and-sk8r-team).

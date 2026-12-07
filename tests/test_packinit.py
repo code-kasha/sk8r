@@ -184,7 +184,10 @@ class AdoptionTests(TempDirTestCase):
         target = self.root / "custom-hooks/pre-commit"
         target.parent.mkdir()
         target.write_bytes(b"#!/usr/bin/python\nprint(1)\n")
-        self.assertEqual(self.cli("--yes", "--hook")[0], 1)
+        code, _, err = self.cli("--yes", "--hook")
+        self.assertEqual(code, 1)
+        self.assertIn("Review the proposal before it writes. Nothing written.", err)
+        self.assertEqual(target.read_bytes(), b"#!/usr/bin/python\nprint(1)\n")
         self.assertFalse((self.root / "sk8r.toml").exists())
         target.unlink()
         self.assertEqual(self.cli("--yes", "--hook")[0], 0)

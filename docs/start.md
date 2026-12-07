@@ -1,7 +1,6 @@
 # Start here
 
-This page takes you from nothing to a first project. It takes about ten minutes, and you don't need to know
-how to program.
+This page takes you from installation to a first project in about ten minutes.
 
 Want to see what changes first? Try [the birthday example](first-try.md). You'll ask the same question in a new chat
 before and after setup.
@@ -22,8 +21,9 @@ before and after setup.
   commands there, as chats in [T3 Code](https://github.com/pingdotgg/t3code), Claude Code and Codex can. A chat on a
   website usually can't.
 - **Two free programs,** which you install once: uv, which installs sk8r, and Git, which keeps the history of your
-  notes. You don't have to learn Git. The chat runs it for you.
-- **Windows or Linux.** macOS is not supported yet. See [where sk8r works](../README.md#where-it-works).
+  project files. Your AI can run the Git commands for you.
+- **Windows or Linux.** macOS testing is limited to GitHub Actions. sk8r has yet to be tested on a real Mac.
+  See [where sk8r works](../README.md#where-it-works).
 
 ## Install sk8r
 
@@ -101,8 +101,8 @@ You get one numbered plan and say yes once. [Set up a code project](run.md) expl
 A code project gets the settings file first. The briefing and the plan come when you want them: ask the chat for `sk8r pack init`.
 It has no `log.md`, because Git already keeps the history of the code.
 
-All of them are ordinary text files. You can read and change them with any editor, and they stay yours if you
-stop using sk8r.
+These are ordinary text files. Tell your AI what to change and review its edits. You can also open them in any
+editor, and the files stay yours if you stop using sk8r.
 
 ## Four habits that make it work
 

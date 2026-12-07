@@ -700,8 +700,11 @@ def _readme(data: dict[str, Any]) -> str:
         "",
         "`folders/<name>/` holds each folder's files at their own relative paths; `checkpoint.json` lists",
         "every file's size, modification time and SHA-256. Check it with `sk8r checkpoint verify`.",
-        "To restore by hand, close the programs that use the folder, back up what is there now, and copy",
-        "the files from `folders/<name>/` back into the folder they came from.",
+        "To restore without `sk8r checkpoint switch`, close the programs that use the folder and back up what is there now.",
+        "Ask your AI to show which files it would copy back from `folders/<name>/` and approve the plan before it copies them.",
+        "",
+        "If neither sk8r nor an AI is available, close the programs that use the folder and back up what is there now.",
+        "Copy the files from `folders/<name>/` back into the folder they came from.",
         "",
     ]
     return "\n".join(lines)

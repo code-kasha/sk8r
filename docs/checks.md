@@ -44,7 +44,7 @@ If this is a new everyday project, run `sk8r pack init --general --master claude
 For code, run `sk8r pack init --master claude-opus-5-5`. Use the name of the model you want as master.
 The task message from `sk8r brief` needs this choice to fill in the model's instructions.
 
-Tell sk8r which model is local. In `sk8r.toml`:
+Tell your lead AI which model is local and which paths it may write to. Review its changes to `sk8r.toml`:
 
 ```toml
 [teammates.bonsai]
@@ -55,23 +55,23 @@ local = true                   # its tasks may carry checks
 may_create = ["results/**"]
 ```
 
-Commit the file. `sk8r team` then shows `[local]` beside the model.
+Ask the lead to commit the file after your review. `sk8r team` then shows `[local]` beside the model.
 
 ## Use it, step by step
 
-You don't have to write any of this yourself. The chat that leads your project can do it. Send it:
+Tell the AI that leads your project what the result needs to look like:
 
 > Give this task to my local model. Under the task in TODO.md, add `check:` lines that say what the finished
 > files must look like, following docs/checks.md of sk8r. Show me the task, and commit it after my OK.
 
-1. **Write the checks.** They are indented lines right under the task, each starting with `check:`. A blank line
+1. **Review the checks.** Your lead AI puts them right under the task, indented and starting with `check:`. A blank line
    ends the task's notes, so don't leave one in between.
-2. **Commit the plan.** Checks are read from the committed plan. Changes that are not committed don't count, so
+2. **Ask the lead to commit the plan.** Checks are read from the committed plan. Changes that are not committed don't count, so
    a model cannot pass by editing its own task.
 3. **Give the task to the model.** `sk8r brief TODO.md:12` prints its first message. For a local model, the message lists the
    checks in plain words and ends with the command to run when the result is saved.
 4. **The model works and runs `sk8r finish TODO.md:12 "..."`.** It runs the checks, and [refuses](finish.md#when-it-refuses) until they pass.
-5. **Run `sk8r check TODO.md:12` yourself** before you accept the work. It takes a second and changes nothing.
+5. **Ask your lead to run `sk8r check TODO.md:12` independently** before you accept the work. It takes a second and changes nothing.
 6. **Read the result.** Passing means it has the right form. It does not mean the facts are right.
 
 A task can be named by its line (`12` or `TODO.md:12`) or, when it has one, by its branch. Lines move when the plan is
@@ -138,7 +138,7 @@ Every check is `check: <file> <kind> <value>`. The file is a path inside the pro
 
 ## Which checks to write
 
-Write what you know **before** the work starts. Most checks are already in your task, in other words:
+Tell your lead what you know **before** the work starts. Most checks are already described in the task:
 
 | Your task says | Check |
 |---|---|

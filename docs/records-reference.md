@@ -6,10 +6,10 @@
 plan was read from, progress per phase, the current phase, next tasks per teammate, branch
 locks and plan warnings.
 
-If the plan contains checklist tasks but none are counted, look for `no-counted-tasks`. Place the tasks below
-a `##` heading starting with `Phase ` or `Before Phase`, or set `[pack] phase_prefixes` to match your headings.
+If the plan contains checklist tasks but none are counted, look for `no-counted-tasks`. Ask your AI to put the tasks
+below a `##` heading starting with `Phase ` or `Before Phase`, or set `[pack] phase_prefixes` to match your headings.
 
-**The records branch.** Set it with `[project] records_branch`. When it is not set, sk8r uses the
+**The records branch.** Ask your AI to set `[project] records_branch` if you need to choose it. When it is not set, sk8r uses the
 local `main` branch if it exists, otherwise `master`, otherwise the branch you have checked out
 (even before its first commit); `sk8r config check` marks that choice `(inferred)`. A detached
 HEAD in a repository with neither `main` nor `master` needs the setting: `status` says so, and
@@ -80,8 +80,8 @@ local model's; Enter skips. An answer given with `--master` or `--model` isn't a
 sk8r pack init --master claude-opus-5-5 --model gpt-6.2-sol --model qwen3:8b --yes
 ```
 
-- The master is saved as `[agents] lead`, and every model as a `[teammates.<key>]` table. A configured
-  master is kept; to change it, edit `lead` and run `sk8r pack init` again, which also updates
+- The master is saved as `[agents] lead`, and every model as a `[teammates.<key>]` table. To replace a configured
+  master, tell your AI to update `lead`, show you the change, and run `sk8r pack init` again, which also updates
   `AGENTS.md` and the team agreement. `--model` on a later run adds models. Doctor warns `master-stale` when `AGENTS.md` and
   `sk8r.toml` name different models.
 - A custom name starts with a letter or digit and uses letters of any language, digits, single spaces and
@@ -109,7 +109,7 @@ refresh of a hard-linked pack at the end of `pack init` is skipped instead, with
 
 ### Projects that are not code: `sk8r pack init --general`
 
-For a project that is not code, such as a game setup, a writing project or a home lab,
+For an everyday project, such as a job search, a learning plan or a manuscript,
 `sk8r pack init --general` adopts the light setup: the briefing, a plan and a dated log, with no run
 profiles, tests, lint or step branches. The adoption uses the same preview, approval and undo as the
 code setup. See [Everyday projects](general-projects.md).

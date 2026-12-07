@@ -138,6 +138,7 @@ class MasterTests(TempDirTestCase):
         code, out, _ = self.cli("--yes", "--master", "gpt-6.2-sol", "--model", "gpt-6.2-sol")
         self.assertEqual(code, 0)
         self.assertIn("Keeping the configured master: claude-opus-5-5", out)
+        self.assertIn("review its proposed update to [agents] lead in sk8r.toml", out)
         self.assertEqual(self.lead(), "claude-opus-5-5")
         config = self.root / "sk8r.toml"
         config.write_bytes(config.read_bytes().replace(b'lead = "claude-opus-5-5"', b'lead = "gpt-6.2-sol"'))

@@ -742,7 +742,7 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
 
         try:
             report = diagnose(args.project or Path.cwd(), args.profile, args.variant)
-            print(json.dumps(report.data()) if args.json else report.describe())
+            print(json.dumps(report.data()) if args.json else report.describe(summary=True))
             return EXIT_OK if report.ready else EXIT_ERROR
         except PlanError as exc:
             parser.error(str(exc))

@@ -5,7 +5,8 @@ def shortcut(shell: str) -> str:
     """Return the ``start`` shell function for ``shell`` (``powershell``, ``bash`` or ``zsh``), with where to put it."""
     if shell == "powershell":
         return (
-            "# Add to $PROFILE (create it if needed), then reload your profile.\n"
+            "# Ask your AI to propose adding this to $PROFILE (create it if needed).\n"
+            "# Review before it writes, then reload your profile.\n"
             "# This replaces the standard start alias; use Start-Process to launch other programs.\n"
             "$startAlias = Get-Alias start -ErrorAction SilentlyContinue\n"
             "if ($startAlias) {\n"
@@ -15,7 +16,7 @@ def shortcut(shell: str) -> str:
             "function start { sk8r start @args }"
         )
     return (
-        "# Add to ~/"
+        "# Ask your AI to propose adding this to ~/"
         + (".bashrc" if shell == "bash" else ".zshrc")
-        + ', then reload your shell.\nstart() { sk8r start "$@"; }'
+        + '.\n# Review before it writes, then reload your shell.\nstart() { sk8r start "$@"; }'
     )

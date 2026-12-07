@@ -4,6 +4,16 @@ All notable changes to sk8r are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and sk8r uses
 [semantic versioning](https://semver.org/) from 1.0 onwards.
 
+## [Unreleased]
+
+### Changed
+
+- The guide, templates and messages now say "ask your AI, then review". The checkpoint README includes a manual restore fallback.
+
+### Fixed
+
+- `sk8r doctor` now opens with a summary and puts blocks and warnings first. Text check reports from `doctor`, `start`, `setup`, and `run` show fix hints only for blocks and warnings.
+
 ## [1.4.0] — 2026-12-06
 
 Local models can check their work, ask a question and record a result for the lead to review.

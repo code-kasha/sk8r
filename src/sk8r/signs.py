@@ -4,7 +4,7 @@ This module only counts. It reads no files, runs nothing, stops nothing and know
 hands it each command with its result, each reply, and the end of the session. No command uses it yet.
 
 The signs are about form and behaviour. They cannot tell whether a thought or a result is right. The limits were
-set before they were compared with the results of 106 saved sessions (``research/watcher-signs-2026-12-04.md``).
+set before a 2026-12-04 study compared them with the results of 106 saved sessions.
 """
 
 from __future__ import annotations

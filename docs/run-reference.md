@@ -264,9 +264,10 @@ anything; the committed file stays the only thing that runs. See
 Launchers: Windows Terminal with a PowerShell 7 tab per process (your profile loads);
 and a detached tmux session on Linux when tmux is installed. Attach with the printed
 `tmux attach-session` or use `switch-client` inside tmux. An existing session with the same name
-is left in place. The `terminal` setting selects the experimental Terminal.app launcher. macOS is
-not supported yet. With `auto`, a missing terminal prints the commands to run by hand; an explicitly requested
-launcher that is missing is an error. sk8r never kills processes or frees ports.
+is left in place. The `terminal` setting selects the experimental Terminal.app launcher. macOS testing is
+limited to GitHub Actions. sk8r has yet to be tested on a real Mac. With `auto`, a missing terminal makes sk8r
+print the commands to run by hand. An explicitly requested launcher that is missing is an error.
+sk8r never kills processes or frees ports.
 
 On Windows, npm-style `.cmd` shims such as `pnpm.cmd` go through batch-file parsing.
 Quotes and `%` inside arguments to these shims cannot be passed reliably.
@@ -288,19 +289,24 @@ named): tab folders, `requires` paths and whether each command's program is foun
 `python.exe`).
 
 ```text
-sk8r doctor                 every check, grouped, blocks first
-sk8r doctor dev [variant]   only the dev profile's checks after the general ones
+sk8r doctor                 every check, with a summary and problems first
+sk8r doctor dev [variant]   general checks and checks for the selected profile or variant
 sk8r doctor --json          one object: doctor_version 1, ready, findings
 ```
 
-Each finding has a stable `code` (for example `program-missing`, `requires-missing`,
+The text report opens with counts such as `8 ok, 1 warning`. Blocks come first, followed by
+warnings. Both are grouped by subject and include a `Fix:` line. Passing checks follow, with
+one line per check.
+
+In JSON, each finding has a stable `code` (for example `program-missing`, `requires-missing`,
 `launcher-fallback`), a `level` (`ok`, `warn`, `block`), a subject, a message and a fix; the
 codes are listed in `src/sk8r/doctor.py`. A missing plan or pack, a terminal fallback and a
 reftable repository it cannot read are warnings. Exit 0 when nothing blocks, 1 when
 something does, 2 on usage errors.
 
 `sk8r start` runs the selected profile's checks first and starts nothing while one blocks,
-printing the findings and fixes; `--dry-run` shows them with the plan, and `--no-check` skips
-them. A declared setup whose `ready` paths are missing gives a `setup-needed` warning with
+printing the findings with `Fix:` lines for blocks and warnings. `--dry-run` shows the checks
+with the plan, with one line per passing check. `--no-check` skips the checks.
+A declared setup whose `ready` paths are missing gives a `setup-needed` warning with
 `sk8r setup <profile>` as its fix. A ready check cannot promise an application starts: configuration, credentials and
 application bugs can still stop it.

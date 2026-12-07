@@ -92,20 +92,28 @@ class GuideTests(unittest.TestCase):
         data = load_guide()
         step = data["steps"][6]
         for text in (
+            "Propose the teammate tables in `sk8r.toml` for the user to review.",
+            "The lead writes them only after the user approves.",
             "sk8r team init --lead <identifier> --dry-run",
             "only after approval",
             "sk8r brief",
             "sk8r step check",
         ):
             self.assertIn(text, step)
-        self.assertIn("never add teammates or claims yourself", " ".join(data["rules"]))
+        rules = " ".join(data["rules"])
+        self.assertIn("Claims and the registry belong to the lead.", rules)
+        self.assertIn("without editing the registry or claims", rules)
+        self.assertIn("only after the user approved its plan", rules)
 
     def test_general_project_instructions(self):
         data = load_guide()
         self.assertIn("not code, go to step 8", data["text"].split("## Steps")[0])
         step = data["steps"][7]
         for text in (
+            "(a side project, a job search, a learning plan)",
             "sk8r pack init --general --master <name> --model <name> --dry-run",
+            "write them only after the user approves",
+            "draft the briefing and plan, and show them for review",
             "sk8r checkpoint save <label> --dry-run",
             "sk8r checkpoint switch <label> --dry-run",
             "only after the user approved that plan",

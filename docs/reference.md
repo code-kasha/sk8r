@@ -1,6 +1,7 @@
 # sk8r reference
 
-sk8r supports Windows and Linux. macOS is not supported yet. See [where sk8r works](../README.md#where-it-works).
+sk8r supports Windows and Linux. macOS testing is limited to GitHub Actions. sk8r has yet to be tested on a real Mac.
+See [where sk8r works](../README.md#where-it-works).
 
 | Topic | Commands and settings |
 |---|---|

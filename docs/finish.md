@@ -38,7 +38,7 @@ If this is a new everyday project, run `sk8r pack init --general --master claude
 For code, run `sk8r pack init --master claude-opus-5-5`. Use the name of the model you want as master.
 The task message from `sk8r brief` needs this choice to fill in the model's instructions.
 
-Tell sk8r which model is local. In `sk8r.toml`:
+Tell your lead AI which model is local and which paths it may write to. Review its changes to `sk8r.toml`:
 
 ```toml
 [teammates.bonsai]
@@ -50,7 +50,7 @@ may_create = ["results/**"]    # where its results belong
 email = "noreply@example.com"  # example address for the commit credit
 ```
 
-Commit the file. Nothing else is needed: the first message from `sk8r brief` tells the model what to run.
+Ask the lead to commit the file after your review. The first message from `sk8r brief` tells the model what to run.
 
 ## A full example
 
@@ -156,15 +156,15 @@ If you printed the message only to read it, the task shows up too. That does no 
 
 ## When the result is not good enough
 
-1. Write what is wrong into the task, for example "Flat B: the new reading is 219, not 210", and commit the plan. That makes it a new job, so the old
-   report leaves `Reported done` at once.
+1. Tell your lead what is wrong, for example "Flat B: the new reading is 219, not 210". Review the task update and ask
+   the lead to commit it. That makes it a new job, so the old report leaves `Reported done` at once.
 2. Run `sk8r brief` again and start a new session with it. The status then shows the task as given out.
 3. When the model finishes, its log gets a second entry. The first one stays.
 
 Running `sk8r finish` twice in one session adds nothing. If the new session leaves the old result unchanged, it is reported again, and the status says
 `the same result as in an earlier report`. So say clearly in the task what has to change.
 
-**Giving the task to another model:** change `assigned_to`, commit, and run `sk8r brief` again. That is a new job too. The first model's report stays in its log,
+**Giving the task to another model:** ask the lead to change `assigned_to`, commit after review, and run `sk8r brief` again. That is a new job too. The first model's report stays in its log,
 but it no longer counts, and a file that it left is not taken for the new model's result until the new model changes it. If the task has checks, they look at the file as
 it is, whoever made it. If the task goes back to the first model with exactly the same words, it is the first job again, and its last report counts again until you run `sk8r brief`.
 
@@ -188,7 +188,7 @@ Entries are added and never changed.
 - What was done: Worked out the water for both flats.
 ```
 
-- **The name** comes from the model's key in `sk8r.toml`. To choose another, set `log = "water.md"` in its table. Two models can't share one.
+- **The name** comes from the model's key in `sk8r.toml`. To choose another, ask the lead to set `log = "water.md"` in its table. Two models can't share one.
 - **The short code** after `sha256` is made from the file's contents. It is how sk8r sees that a file was changed later.
 - **Commit it with the result.** The command doesn't commit anything.
 - **Job and Sequence** say which [job](#which-job-a-report-belongs-to) the entry belongs to and where it comes in it. The line in `Task` is only for people, because lines move.

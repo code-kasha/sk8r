@@ -50,7 +50,7 @@ class LaunchTests(TempDirTestCase):
         self.assertEqual(code, 1)
         self.assertIn("profile: dev", _out)
         self.assertIn("frontend/package.json", err)
-        self.assertIn(self.config.run["dev"].hint, err)
+        self.assertIn(f"    Fix: {self.config.run['dev'].hint}\n", err)
 
     def test_unknown_names(self):
         for profile, variant, expected in [
@@ -71,6 +71,10 @@ class LaunchTests(TempDirTestCase):
             launch.assert_called_once()
         self.assertEqual(dry[0], 0)
         self.assertEqual(normal[0], 0)
+        self.assertTrue(
+            dry[1].startswith("profile:dev:\n  ok [profile-ready] Paths and command programs are available.\n")
+        )
+        self.assertNotIn("Fix:", dry[1])
         self.assertIn(describe_plan(build_plan(self.config, "dev", "phone"), self.root), dry[1])
         self.assertEqual(normal[2], "")
         self.assertIn(str(self.root), dry[1])

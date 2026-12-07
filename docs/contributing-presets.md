@@ -62,10 +62,13 @@ intent, not a test record: it does not claim that anyone started those commands.
 is not a valid key. It is reserved for a later format that records real launches, and will be
 added only when there is a recorded launch to put in it.
 
-Comments in the file are for maintainers; they are not copied into `sk8r.toml`. Put what users
-need into descriptions and hints.
+Comments in the file are for maintainers and stay in the preset. Ask your AI to put what users need into
+descriptions and hints, then review the rendered TOML.
 
 ## The bar
+
+Tell your AI what stack the preset should cover and ask it to prepare the preset, tests and catalogue entries.
+Review the changes against this checklist.
 
 1. One TOML file, with no code, hooks, network access or shell strings. Commands are argument
    lists.
@@ -78,11 +81,10 @@ need into descriptions and hints.
 5. Script arguments must work for every `node` choice. npm drops arguments unless `--` comes
    before the script name, so a preset that passes script arguments uses
    `npm = ["npm", "run", "--"]`.
-6. The test suite passes on Windows and Linux. macOS is not supported yet. Its automatic test run
-   helps catch problems before hands-on testing is possible. The suite renders every catalogue preset for
-   every prefix choice, validates it and builds a plan from a sample tree, so a new file is
-   covered as soon as it is added. Add the name to `STARTERS` in `tests/test_presets.py` and a
-   short test of the commands you expect.
+6. The test suite passes on Windows and Linux. macOS testing is limited to GitHub Actions. sk8r has yet to be
+   tested on a real Mac. The suite renders every catalogue preset for every prefix choice, validates it and builds
+   a plan from a sample tree, so a new file is covered as soon as it is added. Add the name to `STARTERS` in
+   `tests/test_presets.py` and include a short test of the commands you expect.
 7. Add a row to the catalogue and the verification table in [presets.md](presets.md). A new
    preset starts as "plan-tested" on the platforms where the suite ran. Do not call it
    launch-tested.

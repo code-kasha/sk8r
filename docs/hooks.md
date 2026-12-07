@@ -10,7 +10,8 @@ Run `sk8r pack init --hook --dry-run` to see what will change. Then run the same
 `--yes` in place of `--dry-run` after you approve the plan. To include the Claude Code reminder,
 add `--remind claude` to both commands. Use `sk8r undo --dry-run` to see what sk8r can reverse.
 
-Git runs the hook on Windows (with Git for Windows) and Linux. macOS is not supported yet.
+Git runs the hook on Windows (with Git for Windows) and Linux. macOS testing is limited to GitHub Actions.
+sk8r has yet to be tested on a real Mac.
 See [where sk8r works](../README.md#where-it-works).
 
 ## Check the briefing by hand

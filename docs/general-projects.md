@@ -1,11 +1,10 @@
 # Everyday projects
 
-A trip, a job search, a book or a game setup has the same problem as a codebase: every new AI
-chat starts cold. sk8r gives such a project a briefing, a plan and a dated log, so the next chat picks
-up where the last one stopped. Most projects need nothing more.
+A side project, a job search or a learning plan can span several AI chats. sk8r gives the project a
+briefing, a plan and a dated log, so the next chat picks up where the last one stopped.
 
 If your notes live in the project folder, start with [the simple version](#the-simple-version-notes-only).
-If your project uses files elsewhere, such as game saves or a manuscript, [add checkpoints](#add-folders-and-checkpoints)
+If your project uses files elsewhere, such as a manuscript or app settings, [add checkpoints](#add-folders-and-checkpoints)
 for those folders. You can also [make a local copy of a list to share](#share-a-list).
 
 New to sk8r? [Start here](start.md) explains how to install it and set up a project through a chat.
@@ -33,7 +32,7 @@ Every key and command is in
    instructions in `AGENTS.md`, and a `CLAUDE.md` that loads them for Claude. Existing files are kept,
    and `sk8r undo` reverses it.
 
-2. **Fill in the briefing and the plan,** or let the chat ask you and do it. For a trip:
+2. **Ask your AI to fill in the briefing and plan.** Tell it what you know and review what it writes. For a trip:
 
    ```markdown
    ## Current state
@@ -45,7 +44,7 @@ Every key and command is in
    Day 1, Alfama and the castle. Done when the review and the day's expenses are written down.
    ```
 
-   Then commit. Run `sk8r pack` to update the progress in the briefing and commit that update.
+   After your review, ask your AI to commit, run `sk8r pack` to update the progress in the briefing, and commit that update.
    At any point after the first commit, `sk8r status` shows the plan's progress.
 
 3. **Work in chats.** Ask "What's next?" in a new one. At the end, ask it to wrap up: add a log entry,
@@ -164,10 +163,19 @@ without private paths, see [Share a list](#share-a-list).
 | **A big decision** | "Add this laptop to the comparison." | What matters to you, the options so far and why some were dropped |
 | **Organising an event** | "Who hasn't answered yet?" | Guests, suppliers, costs and deadlines |
 | **Home computers and network** | "The printer is offline again." | Your devices, and what fixed it last time |
-| **A game setup** | "Try a stealth build." | Your mods, saves, builds and the last good backup |
+| **A side project** | "Where did I leave off last weekend?" | What's done, what you decided and the next task |
 
 This works as long as it is written down. End each chat with "Wrap up", as in the
 [four habits](start.md#four-habits-that-make-it-work).
+
+### Job search
+
+- **Why not a spreadsheet?** Keep it. A spreadsheet tracks applications; sk8r tracks the work around them (the CV
+  tailored per company, the prep for each interview, what's next), and any AI you open already knows it.
+- **Why not one long chat?** Chats fill up, hit limits and forget; a job search runs for weeks.
+- **Is my data private?** Everything stays in a folder on your computer. sk8r has no server and no account; only what
+  your AI tool sends anyway leaves your computer.
+- **Do I need to learn something new?** No. You talk to your AI as usual; sk8r keeps the record.
 
 The rest of this page is for projects with important files elsewhere.
 
@@ -186,8 +194,8 @@ code: 0 for yes, 1 for no. It cannot stop a program that does not ask.
 A commit saves the plan and notes in Git. A checkpoint copies the files in the outside folders you name.
 Ask your chat to help you set up the paths and show you what will be copied.
 
-1. **Name the folders** that matter in `sk8r.toml`, with patterns that leave out what you can
-   download again:
+1. **Tell your AI which folders to add to `sk8r.toml`.** Review the paths and the patterns that leave out files
+   you can download again. For example:
 
    ```toml
    [folders.manuscript]
@@ -221,7 +229,7 @@ Ask your chat to help you set up the paths and show you what will be copied.
    Protection: protected (2026-12-03T06:57:03Z); current state saved
    ```
 
-Commit the notes and `sk8r.toml`. Checkpoints stay outside the repository; they are private copies
+Ask your AI to commit the reviewed notes and `sk8r.toml`. Checkpoints stay outside the repository. They are private copies
 and may hold account details.
 
 ## Day to day with checkpoints
@@ -245,11 +253,11 @@ and may hold account details.
   ```
 
   If a step fails, sk8r puts the previous state back.
-- **At the end of a session:** add a log entry, update the briefing, run `sk8r pack` and commit.
+- **At the end of a session:** ask your AI to add a log entry, update the briefing, run `sk8r pack` and commit after review.
 
 ## Share a list
 
-List the project files to export, then preview and create a local copy:
+Tell your AI which project files to list in `sk8r.toml` and review the change. Then preview and create a local copy.
 
 ```toml
 [share]
@@ -265,32 +273,14 @@ sk8r replaces your home folder, user name and machine name with placeholders, an
 secrets and private folders. Read the export before you post it: the checks cannot recognise every
 secret. sk8r sends nothing anywhere.
 
-## Advanced example: a modded Cyberpunk 2077
-
-Nothing in sk8r is made for games. This was simply the first real trial, on Windows 11 in December
-2026. Details and limits are in [the result](../results/cyberpunk-2077.md).
-
-- **Folders:** saves, game settings, the mod manager's data, its staging folder, and the deployed
-  mod files without the game install.
-- **Checkpoint:** 6,242 files (1.48 GB) in five folders, every file verified.
-- **Switch and back:** the saves went to an older checkpoint (12 files replaced, 9 removed) and
-  straight back. All 84 files had their original checksums, and the saves loaded in the game.
-- **Shared list:** 112 mods with versions and source links. The owner published the collection
-  themselves, in their own mod manager.
-
-**What it taught us: mod managers use hard links.** Vortex deploys a mod by giving one file two
-names, one in its staging folder and one in the game. Replacing one name splits the pair, so
-`sk8r checkpoint switch` refuses hard-linked files unless you pass `--allow-hard-links`. Use checkpoints of such
-folders as backups and change mods with the manager's own profiles; switch folders such as saves and
-settings with sk8r.
-
 ## Limits
 
 - `sk8r checkpoint switch` needs the programs that use the folders to be closed. It stops if a file is in use.
 - Checkpoints are full copies. Large folders take time and space, and sk8r never deletes old
   checkpoints, including safety ones. Remove the ones you don't need yourself.
 - Links inside a folder are recorded, not followed or recreated.
-- sk8r does not understand save formats, mod lists or databases. It copies and compares files; only
-  the program itself can show that a restored state works.
-- Switching has been tried on real data only on Windows, and only for saves. Linux is covered by the
-  test suite.
+- [Switching hard-linked files](checkpoint-reference.md#folders-outside-the-project-and-checkpoints-sk8r-checkpoint)
+  can break the link between two names for the same file.
+- sk8r copies and compares files. Open the restored files in the program that uses them to check that they work.
+- Hands-on switching trials with real data have been limited to Windows and one kind of folder. Linux is covered
+  by the test suite.

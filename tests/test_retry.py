@@ -94,8 +94,10 @@ class RetryTests(TempDirTestCase):
         self.assertIn("venv_python", repaired.addition)
         self.assertTrue(repaired.new_bytes.endswith(b"\r\n# unrelated comment\r\n"))
         target.write_bytes(raw.replace(b"migrate", b"check"))
-        with self.assertRaisesRegex(InitError, "modified"):
+        with self.assertRaisesRegex(InitError, "Generated block was modified") as caught:
             plan_replace(self.root, self.preset, {}, {}, "dev")
+        self.assertIn("Ask your AI to propose a repair from the diff for your review.", str(caught.exception))
+        self.assertIn("Nothing written.", str(caught.exception))
 
     def test_plain_warning(self):
         self.assertIn("WARNING", self.preset.preview(self.root, {"python": "plain"}))

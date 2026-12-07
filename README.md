@@ -7,22 +7,59 @@
 
 # sk8r
 
-**Your AI chats forget. Your project shouldn't.** Every new chat starts from zero: it doesn't know what you are
-working on, what you decided last week or what comes next. sk8r keeps that in a few short text files in your
-project's folder. The next chat reads them and carries on, even if it is a different model.
-**Keep your momentum.**
-
-It is free, runs on your own computer, and you talk to it through the AI chat you already use. You don't need
-to know how to program.
-
-Pronounced *skat-r*. Made for [T3 Code](https://github.com/pingdotgg/t3code), and usable with other chats that
-work in a folder on your computer, such as Claude Code and Codex.
-
 [![CI](https://github.com/code-kasha/sk8r/actions/workflows/ci.yml/badge.svg)](https://github.com/code-kasha/sk8r/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/code-kasha/sk8r/blob/main/LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 
-## The difference
+## Keep your momentum
+
+Use any AI, switch whenever you like. The plan and the next step stay in your project, not in a chat.
+
+Hit a usage limit? Open another AI. It reads your project and carries on.
+
+Free, and it runs on your own computer. Pronounced *skat-r*. Made for [T3 Code](https://github.com/pingdotgg/t3code),
+and usable with other AIs that work in a folder on your computer, such as Claude Code and Codex.
+
+**How a project moves with sk8r**
+
+| Step | Who | What happens | Where it's kept |
+|---|---|---|---|
+| Plan | You and your main AI | Write the task and what "done" means | `TODO.md` |
+| Build | The same AI, or another one | Reads the brief (`sk8r brief`), builds, tests | Its own branch |
+| Small jobs | Optional: an AI on your computer | Does a job from a short task card; sk8r checks its files | A task card |
+| Review | Your lead AI, then you | Checks the work (`sk8r step check`); you accept it | `log.md` |
+| Next day | Any chat, any AI | "What's next?" → the next task, no explaining | All of the above |
+
+*One example: sk8r itself is built with Claude leading, GPT models building and a local model trying small jobs. Yours can look completely different.*
+
+**"My agent already resumes sessions."** Resuming works inside one tool. sk8r works across tools, models and providers, and keeps working when a session is gone.
+
+**"I keep my own context files."** sk8r keeps them short and current for any agent, and adds what plain files can't: assignments, reviews, checks and a guided setup.
+
+## Built with sk8r
+
+sk8r is built with sk8r: six AI models, one month, over 80 recorded handoffs.
+
+Claude Opus leads: it plans each step, assigns it, reviews the work and merges it. GPT models build the steps they are
+given, with their tests, and the strongest one takes the hardest steps and the demanding reviews. Other models give
+second opinions, and a local model tries small jobs. Every handoff is a short message on record, so any chat can see
+who did what and what comes next. A person approves every step.
+
+**Keep your team current.** When a newer model arrives, tell your lead AI, for example: "A newer GPT is out; use it
+for new work instead of the old one." The lead updates the team list, keeps the old model on record as a former
+teammate and refreshes the team agreement; you review the change. New work goes to the new model, sk8r flags anything
+still assigned to the old one, and past work still shows who did it. sk8r's own team has moved on this way several times.
+
+That is how sk8r is meant to be used: your AIs make the edits, and you review them. If something isn't right, say what
+you'd like changed and let them fix it. Editing sk8r's files by hand works too, but it is easier to get wrong.
+
+## Everyday uses
+
+- **Side projects.** Most side projects die between evenings. sk8r remembers where you stopped.
+- **Job search.** Your AI knows each tailored CV, each interview's prep and what's next. It works alongside [your spreadsheet](https://github.com/code-kasha/sk8r/blob/main/docs/general-projects.md#job-search).
+- **Learning.** sk8r doesn't teach; it manages your learning plan. Each lesson has a clear finish, so any AI knows where you stopped.
+
+## See it work
 
 You are planning a trip. Yesterday you told a chat about your budget and your bookings. Today you open a new one:
 
@@ -39,6 +76,20 @@ shows the files.
 
 Want to see the difference yourself? [Try sk8r on a birthday plan](https://github.com/code-kasha/sk8r/blob/main/docs/first-try.md):
 ask the same question in a new chat before and after setup.
+
+<a name="where-it-works"></a>
+
+## Where sk8r runs today
+
+| | Status |
+|---|---|
+| T3 Code, Claude Code, Codex | ✅ Tested daily |
+| Windows, Linux | ✅ Tested on every release |
+| Gemini CLI, Cursor, Copilot, Kiro and other file-editing AIs | 🟡 Should work, not yet tested. Tell us how it goes |
+| macOS | 🟡 Not tested on a real Mac. Automatic tests run on macOS, but nothing is promised until someone tries it on one |
+| AIs that can't read or write your files | ❌ Not supported |
+
+**Help wanted:** if you use sk8r with a tool or system marked 🟡, [open a platform report](https://github.com/code-kasha/sk8r/issues/new?template=platform_report.yml) with what worked and what didn't. Each report moves it toward ✅ and shapes where sk8r goes next.
 
 ## Start in three steps
 
@@ -105,13 +156,13 @@ Next tasks:
 
 | | |
 |---|---|
-| **Keep an everyday project together** | A job search, a book, paperwork, a course, a big decision, a game setup. [Ideas and a full example](https://github.com/code-kasha/sk8r/blob/main/docs/general-projects.md) |
+| **Keep an everyday project together** | A side project's plan, a job search, a course, a book, paperwork, a big decision. [Ideas and a full example](https://github.com/code-kasha/sk8r/blob/main/docs/general-projects.md) |
 | **Get software running** | One plan and one yes: sk8r finds out how the project starts, installs what it needs, adds run buttons to T3 Code and checks that the app answers. [How it works](#software-that-should-run) |
 | **Change the model at any time** | Claude today, GPT tomorrow, a local model for small things: they all read the same files. You choose one **master** that looks after the plan. [Several models on one project](https://github.com/code-kasha/sk8r/blob/main/docs/agents.md) |
 | **Check a local model's work** | Say what the finished files should look like, such as a table's headings or the facts a summary must keep, and sk8r checks them. [Checks written into a task](https://github.com/code-kasha/sk8r/blob/main/docs/checks.md) |
 | **Answer a local model's question** | When a model on your computer misses a fact, it asks and stops. Your answer is saved in the project, so the next chat carries on. [Questions and answers](https://github.com/code-kasha/sk8r/blob/main/docs/questions.md) |
 | **Review a local model's result** | The model runs its checks and saves a short report. The master reads the result and decides what to accept. [When a local model is done](https://github.com/code-kasha/sk8r/blob/main/docs/finish.md) |
-| **Back up files that live elsewhere** | A manuscript in Documents, or a game's saves. sk8r copies them, checks every file, and can go back to an earlier state. [Folders and checkpoints](https://github.com/code-kasha/sk8r/blob/main/docs/general-projects.md#the-rule-back-up-first) |
+| **Back up files that live elsewhere** | A manuscript in Documents, or an app's settings folder. sk8r copies them, checks every file, and can go back to an earlier state. [Folders and checkpoints](https://github.com/code-kasha/sk8r/blob/main/docs/general-projects.md#the-rule-back-up-first) |
 | **Share a list without private details** | Your account name, computer name and home folder are replaced, and likely passwords are refused. [Share a list](https://github.com/code-kasha/sk8r/blob/main/docs/general-projects.md#share-a-list) |
 
 ### Software that should run
@@ -154,24 +205,13 @@ record your chats. What nobody writes down, the next chat doesn't know. That is 
 
 ## Documentation
 
+- [Ask your AI whether sk8r fits your work](https://github.com/code-kasha/sk8r/blob/main/docs/evaluate.md)
 - [Start here](https://github.com/code-kasha/sk8r/blob/main/docs/start.md): install, first project, daily habits, problems
 - [All guides](https://github.com/code-kasha/sk8r/blob/main/docs/README.md), sorted by what you want to do
 - [All commands](https://github.com/code-kasha/sk8r/blob/main/docs/commands.md) in one line each, and the
   [reference](https://github.com/code-kasha/sk8r/blob/main/docs/reference.md) with every setting
 - [Word list](https://github.com/code-kasha/sk8r/blob/main/docs/words.md) for terms like commit, pack and master
 - [Changelog](https://github.com/code-kasha/sk8r/blob/main/CHANGELOG.md)
-
-## Where it works
-
-| Platform | Status |
-|---|---|
-| Windows | Tested automatically and by hand |
-| Linux | Tested automatically and by hand |
-| macOS | Not supported yet |
-
-I would love to support macOS, but I have no Mac to test on yet. sk8r's automatic tests run on macOS, but I make no
-promise until it has been tested on a real Mac. **Have a Mac? Please try sk8r and tell me how it went.** A
-[platform report](https://github.com/code-kasha/sk8r/issues/new?template=platform_report.yml) takes a few minutes.
 
 ## Planned
 

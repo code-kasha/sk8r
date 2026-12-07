@@ -35,7 +35,7 @@ If this is a new everyday project, run `sk8r pack init --general --master claude
 For code, run `sk8r pack init --master claude-opus-5-5`. Use the name of the model you want as master.
 The task message from `sk8r brief` needs this choice to fill in the model's instructions.
 
-Tell sk8r which model is local. In `sk8r.toml`:
+Tell your lead AI which model is local and which paths it may write to. Review its changes to `sk8r.toml`:
 
 ```toml
 [teammates.bonsai]
@@ -46,7 +46,7 @@ local = true                   # it may ask with sk8r ask, and its tasks may car
 may_create = ["results/**"]
 ```
 
-Commit the file. Nothing else is needed: the first message from `sk8r brief` tells the model how to ask.
+Ask the lead to commit the file after your review. The first message from `sk8r brief` tells the model how to ask.
 
 ## A full example
 
@@ -150,8 +150,8 @@ older report as current again.
   What is it, or should the row stay empty?"
 - **It asks for facts and decisions,** not for help with the work.
 
-If a model keeps asking, the task is probably missing something. Add what you know to the task before you start it, and keep the
-facts in files that the task names.
+If a model keeps asking, the task is probably missing something. Tell your lead what you know before it hands out the task.
+Ask it to keep the facts in files that the task names.
 
 ## Where questions are kept
 
@@ -183,14 +183,14 @@ How many guests signed up for the soup evening?
 - **Commit it with the project.** Save the question and its answer when each is ready.
 - **Open the branch with the question.** sk8r reads the question files in the folder as it is now. A question
   committed on another branch shows up when you open that branch. To see it on this branch too, the file has to be here.
-- `sk8r answer` adds the answer once. After that, sk8r doesn't change the file again. To correct an answer before the work starts, edit the
-  file by hand and keep its form.
+- `sk8r answer` adds the answer once. To correct it before work starts, tell the lead AI what to change in the answer file
+  and review the edit. Keep the file's form.
 - **Job and the sequence numbers** say which [job](finish.md#which-job-a-report-belongs-to) the question belongs to.
   When the master adds the answer to the task, the next brief is a new job. It no longer lists the question, because the fact is in the task now.
-- Give every task its own title. With two open tasks of the same title, `sk8r ask` refuses, because the answer could reach the wrong one.
+- Ask your lead to give every task its own title. With two open tasks of the same title, `sk8r ask` refuses, because the answer could reach the wrong one.
 - The plan is never changed by these commands. Only the master changes the plan.
-- When a merge conflicts because two branches asked different questions under the same file name, keep both.
-  Give the incoming question an unused file name and update its first line to match, for example
+- When a merge conflicts because two branches asked different questions under the same file name, ask the lead to keep both.
+  It gives the incoming question an unused file name and updates its first line to match, for example
   `0002.md` and `# Question 2`. Keep the `Sequence` lines as written. Questions from the same job and model
   may share a `Sequence` once their file numbers differ. Answer each open question by its file number.
   Ties involving an answer, report or brief still warn and block the job.
