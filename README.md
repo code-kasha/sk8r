@@ -93,7 +93,7 @@ ask the same question in a new chat before and after setup.
 
 ## Start in three steps
 
-This guide covers sk8r 1.4.0, a beta release. You can find sk8r on [PyPI](https://pypi.org/project/sk8r/).
+This guide covers sk8r 1.4.1, a beta release. You can find sk8r on [PyPI](https://pypi.org/project/sk8r/).
 
 1. **Install it once.** It needs [uv](https://docs.astral.sh/uv/getting-started/installation/) and
    [Git](https://git-scm.com/downloads), which are both free:

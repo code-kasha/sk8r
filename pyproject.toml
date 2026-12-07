@@ -1,7 +1,7 @@
 [project]
 name = "sk8r"
-version = "1.4.0"
-description = "Set a project up so it runs: identify it, install it, fill local settings, add editor run buttons and verify it starts, after one approval."
+version = "1.4.1"
+description = "Switch AI tools without starting over. sk8r keeps the plan and the next step in your project folder, where any AI can read them."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

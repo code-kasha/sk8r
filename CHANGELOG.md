@@ -4,7 +4,9 @@ All notable changes to sk8r are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and sk8r uses
 [semantic versioning](https://semver.org/) from 1.0 onwards.
 
-## [Unreleased]
+## [1.4.1] — 2026-12-07
+
+Readiness reports make problems easier to spot, and the guides clarify how to work with your AI.
 
 ### Changed
 
