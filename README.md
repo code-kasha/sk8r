@@ -227,6 +227,12 @@ Tell us about a project you run with sk8r, or add a
 [preset](https://github.com/code-kasha/sk8r/blob/main/docs/contributing-presets.md) for software you use. It is a small
 data file with a test. [CONTRIBUTING.md](https://github.com/code-kasha/sk8r/blob/main/CONTRIBUTING.md) explains how.
 
+## Support
+
+Donations help pay for the AI subscriptions used to build sk8r. You can give through
+[GitHub Sponsors](https://github.com/sponsors/code-kasha), or by UPI from India on
+[akashdamle.in/support](https://akashdamle.in/support). Donations are voluntary and come with no perks. Thank you.
+
 ## License
 
 [MIT](https://github.com/code-kasha/sk8r/blob/main/LICENSE) © 2026 Akash Damle
