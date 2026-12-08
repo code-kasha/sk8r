@@ -21,7 +21,7 @@ can use tomorrow, hand to a teammate, or give to another model.
 
 sk8r is a free command-line tool for programmers who work with AI. It runs on your own computer.
 Pronounced *skat-r*. Made for [T3 Code](https://github.com/pingdotgg/t3code).
-Works with Claude Code and Codex.
+Works with Claude Code and Codex. Website: [akashdamle.in/sk8r](https://akashdamle.in/sk8r).
 
 **How a project moves with sk8r**
 
