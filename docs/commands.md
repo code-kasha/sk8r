@@ -21,6 +21,8 @@ scripts and AI models. `--yes` skips the question, for a chat that already has y
 | `sk8r guide` | Prints the instructions that an AI chat follows | No |
 | `sk8r defaults` | Shows your own preferences for all projects (`path`: where they are; `init`, `set`, `unset`: change them) | Only your preferences |
 | `sk8r hook show`, `sk8r remind claude --show-config` | Print the optional [hook and reminder](hooks.md) | No |
+| `sk8r context install claude\|codex`, `sk8r context remove claude\|codex` | Add or remove a [project chat length hook](context-warning.md) with `--dry-run` and `--yes` | Yes |
+| `sk8r context observed [--tool claude\|codex] [--json]` | Show aggregate automatic compactions and refresh local estimates | Private cache only |
 
 ## Folders outside the project
 

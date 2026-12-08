@@ -50,6 +50,8 @@ You can also ask a chat that is allowed to run commands to do these steps for yo
 
 ## Set up your first project
 
+For a work or client repo, check the team's rules first. See [Using sk8r in work and client repos](work-repos.md).
+
 Is your project **software that should run**, such as a website? Then go to [Code projects](#code-projects) below.
 For anything else:
 

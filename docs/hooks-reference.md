@@ -35,6 +35,33 @@ can leave a refreshed pack unstaged; review it manually. Git handles lock failur
 sk8r never removes Git locks.
 With recent_commits enabled the list describes commits preceding this commit.
 
+## Chat length settings
+
+Use `sk8r context install claude|codex` or `sk8r context remove claude|codex` in a Git project. Both take
+`--project <directory>`, `--dry-run` and `--yes`. Changes are recorded for `sk8r undo`. Claude Code uses
+`.claude/settings.local.json` and Codex uses `.codex/hooks.json`. The synchronous `UserPromptSubmit` hook has a
+one-second host timeout. It exits successfully with a fixed `systemMessage` or empty output. See the
+[guide](context-warning.md) for Codex's project and hook approvals.
+
+To supply a compaction point in `sk8r.toml`, use the tool (`claude` or `codex`) and the exact model ID.
+Each value is a positive integer token count. Quote model IDs that contain dots.
+
+```toml
+[context.compaction_tokens.codex]
+"gpt-6.2-sol" = 450000
+```
+
+The hook prefers a tool's setting or recorded window with a known rule, then this explicit project setting.
+It falls back to a learned point, the bundled model estimate, and finally 100,000 tokens. The warning threshold
+is 75% of the selected point.
+
+`sk8r context observed [--tool claude|codex] [--json]` reports aggregate observations. It and installation scan
+bounded tails from up to 64 recently modified transcripts per tool for automatic compactions from the last 30 days.
+The cache retains only a hashed profile key, the lowest of at least three comparable observations, and its expiry.
+Comparisons use the model and runtime, including the window when the tool records it. Claude Code transcripts
+without a window are grouped by project and entry point. Tool version is reported separately. At prompt time,
+the hook reads the current transcript and the private cache. Other transcripts are scanned only during refresh.
+
 ## Optional Claude Code adapter
 
 `sk8r remind claude --show-config` prints a settings snippet and its destination.

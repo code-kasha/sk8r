@@ -7,7 +7,7 @@ import shutil
 import subprocess
 from unittest import mock
 
-from support import run_cli
+from support import git_hook_env, run_cli
 from test_pack import PackCase
 
 from sk8r.hooks import template
@@ -143,7 +143,11 @@ class HooksTests(PackCase):
         self.git("add", "TODO.md", "other.txt")
         staged = self.git("ls-files", "-s", "--", "TODO.md", "other.txt", "sk8r.toml")
         done = subprocess.run(
-            ["git", "commit", "-m", "hooked refresh"], cwd=self.root, capture_output=True, check=False
+            ["git", "commit", "-m", "hooked refresh"],
+            cwd=self.root,
+            env=git_hook_env(self.tmp / "hook bin"),
+            capture_output=True,
+            check=False,
         )
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertNotIn(b"warning", done.stderr)

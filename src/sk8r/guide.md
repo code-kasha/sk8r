@@ -1,4 +1,4 @@
-# sk8r agent guide (version 16)
+# sk8r agent guide (version 17)
 
 For a model in a T3 Code thread. These are instructions only. For a project that is not code, go to step 8.
 
@@ -17,6 +17,7 @@ Use `sk8r defaults` to inspect user preferences. Previews label their choices `f
 
 ## Rules
 
+- Before setup in a work or client repo, check the team's rules and follow the [work-repo guide](https://github.com/code-kasha/sk8r/blob/main/docs/work-repos.md). Until the team agrees, never stage, commit or merge sk8r's files or edit an existing `AGENTS.md` or `CLAUDE.md` for sk8r.
 - Never print .env values. Show key names only; fill missing or empty defaults, preserve non-empty values.
 - One approval covers only the shown plan. Ask before additional writes, installs or launches.
 - Never stop, kill or reuse a process already listening on a port. Verification refuses occupied ports and stops only its own process tree.

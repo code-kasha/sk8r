@@ -1,0 +1,38 @@
+name: Context limit report
+description: Share an observed or documented compaction point for a model and tool.
+body:
+  - type: input
+    id: tool
+    attributes:
+      label: Tool and version
+      placeholder: Claude Code 2.1.339 or Codex 0.174.0
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Host and operating system
+      placeholder: T3 Code 0.1.14 on Windows or the Codex CLI on Linux
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model ID
+      placeholder: claude-opus-5-5
+    validations:
+      required: true
+  - type: input
+    id: date
+    attributes:
+      label: Date checked
+      placeholder: YYYY-MM-DD
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Aggregate output or vendor citation
+      description: Paste the output of sk8r context observed or link to vendor documentation. Include any custom context-window settings that affect the result. Leave out chat text, paths and session IDs.
+    validations:
+      required: true

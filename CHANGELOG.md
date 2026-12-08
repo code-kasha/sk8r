@@ -4,6 +4,24 @@ All notable changes to sk8r are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and sk8r uses
 [semantic versioning](https://semver.org/) from 1.0 onwards.
 
+## [1.4.2] — 2026-12-08
+
+Optional chat length warnings help you start a fresh chat before compaction, and a new guide explains how to use sk8r in work and client repos.
+
+### Added
+
+- Optional [chat length warning](docs/context-warning.md) for Claude Code and Codex, once per chat at 75% of the estimated compaction point. Preview it with `sk8r context install claude --dry-run` and see local compaction counts with `sk8r context observed`. T3 Code 0.1.14 does not display Codex hook warnings yet.
+- A [guide for work and client repos](docs/work-repos.md) explains how to keep sk8r local until the team agrees to share its files.
+
+### Changed
+
+- The package description leads with starting a fresh AI chat and picking up from the saved project plan.
+- Agent guide version 17 and the generated `AGENTS.md` block tell agents to check the team's rules first. Until the team agrees, agents must keep sk8r's files out of staging, commits and merges and leave existing `AGENTS.md` and `CLAUDE.md` files alone during sk8r setup. Run `sk8r pack init` again to refresh an existing block.
+
+### Fixed
+
+- The `python-server` preset binds to `127.0.0.1` by default and checks HTTP on the configured port. Use the `lan` variant to listen on all IPv4 interfaces.
+
 ## [1.4.1] — 2026-12-07
 
 Readiness reports make problems easier to spot, and the guides clarify how to work with your AI.

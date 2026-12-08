@@ -1,0 +1,45 @@
+# The table describes tool runtimes, not model API limits.
+
+[claude.claude-opus-5-5]
+version = "2.1.339"
+runtime = "Claude Code via T3 Code"
+metric = "compactMetadata.preTokens"
+source_type = "observed"
+checked = 2026-12-08
+compaction_tokens = 364966
+observations = 15
+observed_median = 368404
+observed_max = 383784
+source = "Local Claude Code transcripts, December 2026"
+
+[codex."gpt-6.2-sol"]
+version = "0.174.0"
+runtime = "Codex via T3 Code"
+metric = "payload.info.model_context_window"
+source_type = "observed"
+checked = 2026-12-08
+meter_tokens = 475000
+rule = "90_percent_of_resolved_window_from_95_percent_meter"
+observations = 1
+observed_compaction = 451919
+source = "Local Codex rollouts; https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/protocol/src/openai_models.rs"
+
+[codex."gpt-6.2-astra"]
+version = "0.174.0"
+runtime = "Codex via T3 Code"
+metric = "payload.info.model_context_window"
+source_type = "inferred"
+checked = 2026-12-08
+meter_tokens = 258400
+rule = "90_percent_of_resolved_window_from_95_percent_meter"
+source = "Local Codex rollouts; https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/protocol/src/openai_models.rs"
+
+[codex."gpt-6.1-terra"]
+version = "0.174.0"
+runtime = "Codex via T3 Code"
+metric = "payload.info.model_context_window"
+source_type = "inferred"
+checked = 2026-12-08
+meter_tokens = 475000
+rule = "90_percent_of_resolved_window_from_95_percent_meter"
+source = "Local Codex rollouts; https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/protocol/src/openai_models.rs"

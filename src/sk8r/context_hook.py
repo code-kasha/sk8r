@@ -1,0 +1,169 @@
+"""Fail-open ``sk8r-context-hook claude|codex`` entry point."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import stat
+import sys
+import tomllib
+from pathlib import Path, PurePosixPath
+from time import monotonic, time
+
+from sk8r import context, context_cache
+from sk8r.config import CONFIG_FILE, CONTEXT_TOOLS, parse_context_settings
+from sk8r.paths import resolve_inside
+
+WARNING = "This chat is getting long. Wrap up and start a new chat."
+HOOK_COMMAND = "sk8r-context-hook"
+HOOK_TIMEOUT_SECONDS = 1  # The host enforces this, including startup and blocking I/O.
+_WORK_SECONDS = 0.7  # Leave the host time for startup, output and teardown.
+_INPUT_BYTES = 1024 * 1024
+_SETTINGS_BYTES = 256 * 1024
+
+
+def _absolute(value: object) -> Path | None:
+    if isinstance(value, str) and value and "\0" not in value:
+        path = Path(value)
+        return path if path.is_absolute() else None
+    return None
+
+
+def _settings(path: Path, *, toml: bool) -> context.Record:
+    try:
+        mode = path.stat().st_mode
+    except FileNotFoundError:
+        return {}
+    if not stat.S_ISREG(mode):
+        raise ValueError("settings must be a regular file")
+    with path.open("rb") as stream:
+        data = stream.read(_SETTINGS_BYTES + 1)
+    if len(data) > _SETTINGS_BYTES:
+        raise ValueError("settings exceed the hook's read budget")
+    raw = data.decode("utf-8" if toml else "utf-8-sig")
+    return context.table(tomllib.loads(raw) if toml else json.loads(raw))
+
+
+def _project(cwd: Path, deadline: float) -> Path:
+    # Avoid launching git in a hook. A .git file also marks the root of a worktree.
+    for directory in (cwd, *cwd.parents):
+        if monotonic() >= deadline:
+            break
+        if (directory / ".git").exists() or (directory / CONFIG_FILE).is_file():
+            return directory
+    return cwd
+
+
+def _claude_window(value: object) -> int | None:
+    if tokens := context.positive_int(value):
+        return max(100_000, tokens)
+    match = re.fullmatch(r"([0-9]{1,12})([kKmM]?)", value.strip()) if isinstance(value, str) else None
+    if not match:
+        return None
+    digits, suffix = match.groups()
+    return max(100_000, int(digits) * {"": 1, "k": 1_000, "m": 1_000_000}[suffix.lower()])
+
+
+def _claude_point(root: Path, model: str) -> int | None:
+    window = _claude_window(os.environ.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW"))
+    if window is None:
+        user = context_cache.home("CLAUDE_CONFIG_DIR", Path.home() / ".claude")
+        for path in (root / ".claude/settings.local.json", root / ".claude/settings.json", user / "settings.json"):
+            data = _settings(path, toml=False)
+            specific = context.table(context.table(data.get("modelSettings")).get(model))
+            configured = specific.get("autoCompactWindow", data.get("autoCompactWindow"))
+            if configured == "auto":
+                break
+            window = _claude_window(configured)
+            if window is not None:
+                break
+    pct = os.environ.get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "")
+    if window is not None and re.fullmatch(r"[0-9]{1,3}", pct) and 1 <= int(pct) <= 100:
+        return window * int(pct) // 100
+    return window
+
+
+def _codex_point(root: Path, usage: context.Usage) -> int | None:
+    home = context_cache.home("CODEX_HOME", Path.home() / ".codex")
+    settings = _settings(home / "config.toml", toml=True)
+    settings.update(_settings(root / ".codex/config.toml", toml=True))
+    configured = context.positive_int(settings.get("model_auto_compact_token_limit"))
+    raw_window = context.positive_int(settings.get("model_context_window"))
+    window_point = None
+    if usage.version == context.CODEX_RULE_VERSION:
+        if usage.window is not None:
+            window_point = context.positive_int(context.codex_meter_point(usage.window))
+        elif raw_window is not None:
+            window_point = context.positive_int(raw_window * 90 // 100)
+    if configured is not None and window_point is not None:
+        return min(configured, window_point)
+    return configured or window_point
+
+
+def _marker(tool: str, session: str) -> Path:
+    key = hashlib.sha256(f"{tool}\0{session}".encode()).hexdigest()
+    return context_cache.state_directory() / "context-warnings" / key
+
+
+def _warn(tool: str, event: context.Record, deadline: float) -> None:
+    if event.get("hook_event_name") != "UserPromptSubmit" or event.get("agent_id") or monotonic() >= deadline:
+        return
+    transcript = _absolute(event.get("transcript_path"))
+    cwd = _absolute(event.get("cwd"))
+    session = context.string(event.get("session_id"))
+    if transcript is None or cwd is None or not session or len(session) > 256 or "\0" in session:
+        return
+    marker = _marker(tool, session)
+    if marker.exists():
+        return
+    records = context.read_transcript(tool, transcript, deadline)
+    usage = records.current
+    model = context.string(event.get("model"))
+    if usage is None or (model and model != usage.model) or monotonic() >= deadline:
+        return
+    root = _project(cwd, deadline)
+    tool_point = _claude_point(root, usage.model) if tool == "claude" else _codex_point(root, usage)
+    configured = None
+    learned = None
+    if tool_point is None and monotonic() < deadline:
+        project_file = resolve_inside(root, PurePosixPath(CONFIG_FILE))
+        if data := _settings(project_file, toml=True):
+            configured = parse_context_settings(data, project_file).get(tool, {}).get(usage.model)
+        if configured is None and monotonic() < deadline:
+            learned = context_cache.learned_point(tool, usage, transcript, time())
+    point = context.resolve_point(tool, usage.model, tool_point, configured, learned)
+    if point is None or usage.tokens * 4 < point * 3 or monotonic() >= deadline:
+        return
+    marker.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if monotonic() >= deadline:
+        return
+    # Exclusive creation is the only point at which an invocation wins the warning.
+    with marker.open("xb"):
+        pass
+    # Write straight to the pipe so a failed write cannot surface again during Python's stdout flush.
+    os.write(sys.stdout.fileno(), (json.dumps({"systemMessage": WARNING}) + "\n").encode())
+
+
+def command(args: list[str]) -> int:
+    """Read one hook payload and emit either the fixed JSON notice or nothing."""
+    deadline = monotonic() + _WORK_SECONDS
+    if len(args) != 1 or args[0] not in CONTEXT_TOOLS:
+        return 0
+    try:
+        raw = sys.stdin.buffer.read(_INPUT_BYTES + 1)
+        if len(raw) <= _INPUT_BYTES:
+            _warn(args[0], context.table(json.loads(raw.decode("utf-8"))), deadline)
+    except Exception:  # noqa: BLE001 - The hook must fail open without exposing exception or chat text.
+        return 0
+    return 0
+
+
+def main() -> int:
+    """Run the prompt hook without importing the CLI."""
+    return command(sys.argv[1:])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

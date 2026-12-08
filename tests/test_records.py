@@ -3,7 +3,7 @@
 import json
 import subprocess
 
-from support import TempDirTestCase, init_repo, run_cli, write_config
+from support import TempDirTestCase, git_hook_env, init_repo, run_cli, write_config
 
 from sk8r.config import load_config
 from sk8r.records import resolve_records_branch
@@ -22,10 +22,11 @@ class RecordsTests(TempDirTestCase):
         self.git("add", ".")
         self.git("commit", "-qm", "initial")
 
-    def git(self, *args):
+    def git(self, *args, env=None):
         return subprocess.run(
             ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", *args],
             cwd=self.root,
+            env=env,
             capture_output=True,
             check=True,
         )
@@ -41,7 +42,7 @@ class RecordsTests(TempDirTestCase):
         )
         (self.root / "TODO.md").write_text("## Phase 1\n- [x] original\n", encoding="utf-8")
         self.git("add", ".")
-        self.git("commit", "-qm", "hook refresh")
+        self.git("commit", "-qm", "hook refresh", env=git_hook_env(self.tmp / "hook bin"))
         self.assertIn(b"1/1", self.git("show", "HEAD:docs/context-pack.md").stdout)
         self.assertEqual(gather_status(self.root)["source"]["branch"], "master")
         result = run_cli("pack", "--dry-run", "--project", str(self.root))

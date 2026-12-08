@@ -406,6 +406,10 @@ def plan_adoption(
             f"Record what you did, decided or found in `{chosen_log}`, and update the pack's current\n"
             "state and next step. Commit these records at task boundaries.\n" + KEEP_HERE
         ).encode()
+    body += (
+        b"In a work or client repo, check the team's rules. Until the team agrees, never stage, commit or merge "
+        b"sk8r's files or edit an existing `AGENTS.md` or `CLAUDE.md` for sk8r.\n"
+    )
     if not marker_lines(prior or b"", AGREEMENT_START, AGREEMENT_END)[
         0
     ]:  # a team agreement already names the lead and the team

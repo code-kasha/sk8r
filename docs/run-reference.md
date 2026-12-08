@@ -207,7 +207,8 @@ confirms the port is free. It never reuses or stops an existing server.
 Tabs can declare `check_url` (HTTP or HTTPS) and `check_timeout` (positive seconds,
 default 60). The URL defaults to `preview_url`; without either verification is
 unavailable. Django presets check `/admin/login/` via loopback, including LAN
-commands; Vite presets check loopback port 5173 (Vite's default).
+commands; Vite presets check loopback port 5173 (Vite's default). The `python-server`
+preset checks `/` on `127.0.0.1` at its configured port, including in the `lan` variant.
 
 Results distinguish configured (configuration exists), dependencies installed
 (setup records current), dry-run verified (doctor paths and programs passed),

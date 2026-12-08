@@ -1,0 +1,236 @@
+"""Preview and journal project-local chat length hook changes."""
+
+from __future__ import annotations
+
+import json
+import re
+import stat
+import sys
+from argparse import Namespace
+from contextlib import suppress
+from dataclasses import dataclass
+from pathlib import Path
+
+from sk8r import context_cache, context_history, journal
+from sk8r.config import CONTEXT_TOOLS
+from sk8r.context import Record
+from sk8r.context_hook import HOOK_COMMAND, HOOK_TIMEOUT_SECONDS
+from sk8r.git import GitError, find_root
+from sk8r.instructions import check_single_name, line_end
+from sk8r.safewrite import SafeWriteError, locked, read_regular, replace_file
+
+_TARGETS = {"claude": ".claude/settings.local.json", "codex": ".codex/hooks.json"}
+_EVENT = "UserPromptSubmit"
+_OWNED = re.compile(rf"\b{HOOK_COMMAND}\b|\bsk8r(?:\.exe)?\s+context\s+hook\b", re.IGNORECASE)
+
+
+class SettingsError(ValueError):
+    """The project settings do not describe an unambiguous hook configuration."""
+
+
+@dataclass(frozen=True)
+class Plan:
+    """The bytes and parent identity the user is approving."""
+
+    old: bytes | None
+    new: bytes | None
+    parent: tuple[int, int] | None
+
+
+def _group(tool: str) -> Record:
+    handler: Record = {"type": "command", "timeout": HOOK_TIMEOUT_SECONDS, "async": False}
+    if tool == "claude":
+        handler.update(command=HOOK_COMMAND, args=[tool], onFailure="continue")
+    else:
+        handler["command"] = f"{HOOK_COMMAND} {tool}"
+    return {"hooks": [handler]}
+
+
+def _directory(path: Path) -> tuple[int, int] | None:
+    try:
+        status = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISDIR(status.st_mode) or getattr(status, "st_file_attributes", 0) & 0x400:
+        raise SafeWriteError(f"{path} must be a real project directory.")
+    return status.st_dev, status.st_ino
+
+
+def _check_scope(tool: str, target: Path) -> None:
+    default = Path.home() / f".{tool}"
+    configured = context_cache.home("CLAUDE_CONFIG_DIR" if tool == "claude" else "CODEX_HOME", default)
+    try:
+        overlaps = target.parent.resolve() in (default.resolve(), configured.resolve())
+    except RuntimeError as exc:
+        raise SafeWriteError("Could not resolve the project or user settings directory.") from exc
+    if overlaps:
+        raise SafeWriteError("The project hook directory is also a user settings directory.")
+
+
+def _unique_object(pairs: list[tuple[str, object]]) -> Record:
+    data: Record = {}
+    for key, value in pairs:
+        if key in data:
+            raise ValueError("duplicate JSON field")
+        data[key] = value
+    return data
+
+
+def _invalid_constant(_: str) -> None:
+    raise ValueError("invalid JSON number")
+
+
+def _json_object(raw: bytes | None) -> Record:
+    try:
+        data = (
+            json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_unique_object, parse_constant=_invalid_constant)
+            if raw is not None
+            else {}
+        )
+    except (ValueError, RecursionError) as exc:
+        raise SettingsError("Settings must be valid UTF-8 JSON with unique object keys.") from exc
+    if not isinstance(data, dict):
+        raise SettingsError("Settings must be a JSON object.")
+    return data
+
+
+def _managed_groups(hooks: Record) -> list[tuple[str, Record]]:
+    found = []
+    for event, groups in hooks.items():
+        if not isinstance(groups, list):
+            raise SettingsError("Each hook event must contain a list of matcher groups.")
+        for group in groups:
+            handlers = group.get("hooks") if isinstance(group, dict) else None
+            if not isinstance(handlers, list) or any(not isinstance(handler, dict) for handler in handlers):
+                raise SettingsError("Each matcher group must contain a list of hook objects.")
+            if any(
+                isinstance(handler.get("command"), str) and _OWNED.search(handler["command"]) for handler in handlers
+            ):
+                found.append((event, group))
+    return found
+
+
+def _plan(tool: str, target: Path, *, install: bool) -> Plan:
+    parent = _directory(target.parent)
+    _check_scope(tool, target)
+    check_single_name(target)
+    old = read_regular(target)
+    data = _json_object(old)
+    hooks = data.get("hooks", {})
+    if not isinstance(hooks, dict):
+        raise SettingsError("Settings must use a JSON object for hooks.")
+    managed = _managed_groups(hooks)
+    expected = _group(tool)
+    if managed and (
+        len(managed) != 1
+        or managed[0][0] != _EVENT
+        or json.dumps(managed[0][1], sort_keys=True) != json.dumps(expected, sort_keys=True)
+    ):
+        raise SettingsError("Found a changed or ambiguous sk8r chat length hook. Review it in the settings file.")
+    if bool(managed) == install:
+        return Plan(old, old, parent)
+    if install:
+        data.setdefault("hooks", hooks).setdefault(_EVENT, []).append(expected)
+    else:
+        hooks[_EVENT].remove(managed[0][1])
+    text = json.dumps(data, indent=2, ensure_ascii=True, allow_nan=False) + "\n"
+    new = text.encode("utf-8").replace(b"\n", line_end(old or b""))
+    if old and old.startswith(b"\xef\xbb\xbf"):
+        new = b"\xef\xbb\xbf" + new
+    return Plan(old, new, parent)
+
+
+def _trust_steps() -> None:
+    print(
+        "In the Codex CLI, open this project and approve the project trust prompt. "
+        f"Then run /hooks, review the UserPromptSubmit hook ({HOOK_COMMAND} codex) in .codex/hooks.json, "
+        "and trust that hook.\nT3 Code 0.1.14 does not display Codex hook warnings yet."
+    )
+
+
+def _record_change(
+    root: Path, target: Path, before: bytes | None, after: bytes, parent: tuple[int, int] | None, label: str
+) -> None:
+    try:
+        journal.record(root, target, "created" if before is None else "modified", before, after, command=label)
+    except (GitError, OSError, ValueError, SafeWriteError) as exc:
+        try:
+            if _directory(target.parent) != parent or read_regular(target) != after:
+                raise SafeWriteError("settings changed concurrently")
+            if before is None:
+                target.unlink()
+            else:
+                replace_file(target, after, before)
+        except (OSError, SafeWriteError) as rollback_error:
+            raise SafeWriteError(
+                f"Could not journal the change or restore {target}. Review it manually."
+            ) from rollback_error
+        raise SafeWriteError("Could not journal the change. The original settings were restored.") from exc
+
+
+def _apply(root: Path, target: Path, tool: str, plan: Plan, action: str) -> None:
+    assert plan.new is not None
+    journal.check_writable(root)
+    if _directory(target.parent) != plan.parent:
+        raise SafeWriteError("The settings directory changed while sk8r was working. Run the command again.")
+    _check_scope(tool, target)
+    check_single_name(target)
+    if read_regular(target) != plan.old:
+        raise SafeWriteError("The settings file changed while sk8r was working. Run the command again.")
+    parent = plan.parent
+    if plan.parent is None:
+        target.parent.mkdir()
+        parent = _directory(target.parent)
+    try:
+        replace_file(target, plan.old, plan.new)
+        _record_change(root, target, plan.old, plan.new, parent, f"sk8r context {action} {tool}")
+    except (OSError, SafeWriteError):
+        if plan.parent is None:
+            with suppress(OSError, SafeWriteError):
+                if _directory(target.parent) == parent:
+                    target.parent.rmdir()
+        raise
+
+
+def command(args: Namespace) -> int:
+    """Report observations or install/remove a project-level prompt hook."""
+    if args.context_action == "observed":
+        context_history.print_report((args.tool,) if args.tool else CONTEXT_TOOLS, as_json=args.json)
+        return 0
+    action, tool = args.context_action, args.tool
+    install = action == "install"
+    relative = _TARGETS[tool]
+    try:
+        root = find_root(args.project or Path.cwd()).resolve()
+        target = root / relative
+        plan = _plan(tool, target, install=install)
+        changed = plan.new != plan.old
+        if changed:
+            print(f"{action.capitalize()} sk8r's {_EVENT} hook in {relative}.")
+            print(json.dumps(_group(tool), indent=2))
+        else:
+            print(f"sk8r's chat length hook is already {'installed in' if install else 'absent from'} {relative}.")
+        if args.dry_run:
+            if install and tool == "codex":
+                _trust_steps()
+            return 0
+        if changed and not args.yes:
+            try:
+                confirmed = sys.stdin.isatty() and input("Apply this change? [y/N] ").strip().lower() in ("y", "yes")
+            except EOFError:
+                confirmed = False
+            if not confirmed:
+                print("sk8r: confirmation required; review the preview and use --yes.", file=sys.stderr)
+                return 1
+        if changed:
+            with locked(root):
+                _apply(root, target, tool, plan, action)
+            print(f"Updated {relative}.")
+        if install:
+            context_history.refresh(tool)
+            if tool == "codex":
+                _trust_steps()
+        return 0
+    except (GitError, OSError, RecursionError, ValueError, SafeWriteError) as exc:
+        print(f"sk8r: {exc}", file=sys.stderr)
+        return 1

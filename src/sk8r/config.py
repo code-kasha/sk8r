@@ -22,6 +22,7 @@ from sk8r.patterns import PatternError, validate_pattern
 
 CONFIG_FILE = "sk8r.toml"
 SCHEMA_VERSION = 1
+CONTEXT_TOOLS = ("claude", "codex")
 
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 _NAME_RULE = "use letters, digits, '-' and '_', starting with a letter or digit"
@@ -33,6 +34,7 @@ _DEFAULT_PLAN = PurePosixPath("TODO.md")
 _DEFAULT_PACK = PurePosixPath("docs/context-pack.md")
 _DEFAULT_PACK_RULES = PurePosixPath("docs/context-pack-rules.md")
 PROJECT_KINDS = ("code", "general")
+_MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/@+\[\]-]*")
 _DEFAULT_AGREEMENT = PurePosixPath("AGENTS.md")
 _DEFAULT_ENTRY_FILES = (PurePosixPath("CLAUDE.md"),)  # D27: Codex reads AGENTS.md itself
 _LOG_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.md")
@@ -268,6 +270,7 @@ class Config:
     folders: dict[str, FolderSpec] = field(default_factory=dict)  # [folders.<name>], Phase 8
     checkpoints_dir: str | None = None  # [checkpoints] dir: absolute or ~/
     share_include: tuple[PurePosixPath, ...] = ()  # [share] include: explicit project files
+    compaction_tokens: dict[str, dict[str, int]] = field(default_factory=dict)
 
     def teammate(self, identifier: str) -> tuple[str, Teammate] | None:
         """The ``(key, teammate)`` whose identifier is ``identifier``, or ``None``."""
@@ -344,6 +347,17 @@ def parse_config(data: dict[str, Any], *, source: Path, root: Path | None = None
     if validator.issues or config is None:
         raise ConfigError(source, validator.issues)
     return config
+
+
+def parse_context_settings(data: dict[str, Any], source: Path) -> dict[str, dict[str, int]]:
+    """Read just the hook's settings without loading user defaults or resolving project paths."""
+    if type(data.get("schema_version")) is not int or data["schema_version"] != SCHEMA_VERSION:
+        raise ConfigError(source, [Issue("schema_version", f"must be {SCHEMA_VERSION}")])
+    validator = _Validator(None)
+    result = validator.context(data.get("context", {}))
+    if validator.issues:
+        raise ConfigError(source, validator.issues)
+    return result
 
 
 def _join(location: str, key: str) -> str:
@@ -467,6 +481,7 @@ class _Validator:
                 "folders",
                 "checkpoints",
                 "share",
+                "context",
             ),
             ("schema_version", "project"),
         )
@@ -487,6 +502,7 @@ class _Validator:
         folders = self.folders(data.get("folders", {}))
         checkpoints_dir = self.checkpoints(data["checkpoints"]) if "checkpoints" in data else None
         share_include = self.share(data["share"]) if "share" in data else ()
+        compaction_tokens = self.context(data.get("context", {}))
         t3 = self.table(data.get("t3", {}), "t3")
         mode = "auto"
         if t3 is not None:
@@ -508,7 +524,35 @@ class _Validator:
             folders=folders,
             checkpoints_dir=checkpoints_dir,
             share_include=share_include,
+            compaction_tokens=compaction_tokens,
         )
+
+    def context(self, value: Any) -> dict[str, dict[str, int]]:
+        table = self.table(value, "context")
+        result: dict[str, dict[str, int]] = {}
+        if table is None:
+            return result
+        self.keys(table, "context", ("compaction_tokens",))
+        location = "context.compaction_tokens"
+        tools = self.table(table.get("compaction_tokens", {}), location)
+        if tools is None:
+            return result
+        self.keys(tools, location, CONTEXT_TOOLS)
+        for tool in CONTEXT_TOOLS:
+            if tool not in tools:
+                continue
+            models = self.table(tools[tool], f"{location}.{tool}")
+            limits: dict[str, int] = {}
+            for model, point in (models or {}).items():
+                where = f"{location}.{tool}.{model}"
+                if not _MODEL_ID.fullmatch(model):
+                    self.problem(where, "must be a model identifier")
+                if type(point) is not int or point < 1:
+                    self.problem(where, "must be a positive integer token count")
+                else:
+                    limits[model] = point
+            result[tool] = limits
+        return result
 
     def project(self, value: Any) -> ProjectSettings | None:
         table = self.table(value, "project")

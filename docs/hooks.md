@@ -20,4 +20,9 @@ Run `sk8r pack --check` from your project folder. If the command says the briefi
 review the change and commit it. Run this from the records branch, usually `main`.
 
 The [hook reference](hooks-reference.md) covers manual installation, what the hook reads and the Claude Code reminder.
+
+## Wrap up a long chat
+
+To get a reminder before automatic compaction, use the optional [chat length warning](context-warning.md)
+for Claude Code or Codex. It runs when you submit a prompt.
 If you still need to install sk8r, see [Start here](start.md#install-sk8r).

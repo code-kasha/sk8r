@@ -80,7 +80,7 @@ Shared prefix parameters:
 | `fastapi-vite` | `dev` (tabs backend, frontend) | `backend_dir` (backend), `frontend_dir` (frontend), `app` (app.main:app), `port` (8000), `python` (uv), `node` (pnpm) | `backend/pyproject.toml`, `frontend/package.json`, `frontend/vite.config.*` |
 | `node-next` | `dev` (tab app; variant `prod`: build, then start) | `dir` (.), `node` (pnpm) | `package.json`, `next.config.*` |
 | `powershell-gui` | `dev` (tab app); `check` (tabs test, lint) | `dir` (.), `script` (App.ps1), `modules` (none; `file` inferred from `RequiredResources.psd1`) | `App.ps1` |
-| `python-server` | `serve` (tab server) | `dir` (.), `port` (8000), `python` (plain) | `index.html` |
+| `python-server` | `serve` (tab server; variant `lan`) | `dir` (.), `port` (8000), `python` (plain) | `index.html` |
 
 Notes:
 
@@ -168,3 +168,6 @@ See the [run reference](run-reference.md#local-application-settings) for environ
 and the values that a preset can fill.
 
 The `django` preset listens on localhost by default. Use `sk8r start dev lan` to make it reachable from the local network; its check URL remains on 127.0.0.1.
+
+The `python-server` preset listens on `127.0.0.1` by default and checks `http://127.0.0.1:<port>/` using
+the configured port. Use `sk8r start serve lan` to listen on all IPv4 interfaces. The check still uses loopback.

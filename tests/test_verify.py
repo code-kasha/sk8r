@@ -201,6 +201,34 @@ class VerifyTests(TempDirTestCase):
             profile = load_preset(name).render()["dev"]
             self.assertEqual(profile["tabs"][1]["check_url"], "http://127.0.0.1:5173/")
 
+    def test_python_server_run_checks_http_and_frees_port(self):
+        self.target.unlink()
+        site = self.root / "site"
+        site.mkdir()
+        (site / "index.html").write_text("<h1>Example</h1>", encoding="utf-8")
+        code, out, err = run_cli(
+            "run",
+            "--project",
+            str(self.root),
+            "--preset",
+            "python-server",
+            "--set",
+            "dir=site",
+            "--set",
+            f"port={self.port}",
+            "--t3",
+            "off",
+            "--yes",
+            "--json",
+        )
+        self.assertEqual(code, 0, err or out)
+        (result,) = json.loads(out)["verify"]
+        self.assertEqual(result["url"], f"http://127.0.0.1:{self.port}/")
+        self.assertEqual(result["status"], 200)
+        self.assertTrue(result["launched"])
+        self.assertTrue(result["port_free"])
+        self.assertFalse(listening("127.0.0.1", self.port))
+
     def run_flow(self, *flags):
         code, out, err = run_cli(
             "run",

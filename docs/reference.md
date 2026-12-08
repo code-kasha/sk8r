@@ -13,7 +13,7 @@ See [where sk8r works](../README.md#where-it-works).
 | [Checkpoints](checkpoint-reference.md) | Named folders, backup location, save, verify and switch |
 | [Shareable lists](share-reference.md) | Select files and export a local copy |
 | [User defaults](defaults-reference.md) | Defaults file, preference keys and overrides |
-| [Hooks and reminders](hooks-reference.md) | Manual integration, staged refresh and Claude Code event settings |
+| [Hooks and reminders](hooks-reference.md) | Manual integration, staged refresh and chat length warning settings |
 
 See [All commands](commands.md) for a summary. Use `sk8r <command> --help` for the options a command accepts.
 

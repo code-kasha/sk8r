@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 from sk8r import __version__
-from sk8r.config import Config, ConfigError, load_config
+from sk8r.config import CONTEXT_TOOLS, Config, ConfigError, load_config
 from sk8r.git import GitError, find_root, private_path
 from sk8r.records import resolve_records_branch
 from sk8r.safewrite import SafeWriteError
@@ -75,6 +75,17 @@ def build_parser() -> argparse.ArgumentParser:
     remind = commands.add_parser("remind", help="optional agent reminder")
     remind.add_argument("adapter", choices=["claude"])
     remind.add_argument("--show-config", action="store_true")
+    context = commands.add_parser("context", help="optional chat length warning and local compaction observations")
+    context_actions = context.add_subparsers(dest="context_action", metavar="<action>", required=True)
+    for action in ("install", "remove"):
+        edit = context_actions.add_parser(action, help=f"{action} a project-local chat length hook")
+        edit.add_argument("tool", choices=CONTEXT_TOOLS)
+        edit.add_argument("--project", type=Path, help="project directory (defaults to the current directory)")
+        edit.add_argument("--dry-run", action="store_true", help="show the change without writing")
+        edit.add_argument("--yes", action="store_true", help="apply the change without a confirmation prompt")
+    observed = context_actions.add_parser("observed", help="summarize recent local automatic compactions")
+    observed.add_argument("--tool", choices=CONTEXT_TOOLS, help="report only this tool (defaults to both)")
+    observed.add_argument("--json", action="store_true", help="print aggregate observations as JSON")
     guide = commands.add_parser("guide", help="print the agent setup guide for a T3 Code thread")
     guide.add_argument("--json", action="store_true", help="print the versioned guide as JSON")
 
@@ -543,6 +554,12 @@ def main(argv: list[str] | None = None) -> int:
     Args:
         argv: Arguments without the program name; ``None`` reads ``sys.argv``.
     """
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:2] == ["context", "hook"]:
+        from sk8r.context_hook import command
+
+        return command(argv[2:])
+
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is not None:
@@ -576,6 +593,10 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     if args.command is None:
         parser.print_help(sys.stderr)
         return EXIT_USAGE
+    if args.command == "context":
+        from sk8r.context_install import command
+
+        return command(args)
     if args.command == "undo":
         from sk8r.journal import undo
         from sk8r.safewrite import SafeWriteError

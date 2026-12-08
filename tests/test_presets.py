@@ -591,19 +591,33 @@ class CatalogueTests(TempDirTestCase):
         )
         self.assertEqual(run["dev"]["tabs"][0]["dir"], ".")
 
-    def test_node_next_and_python_server(self):
+    def test_node_next(self):
         run = load_preset("node-next").render()["dev"]
         self.assertEqual((run["requires"], run["tabs"][0]["dir"]), (["package.json"], "."))
         self.assertEqual(run["variants"]["prod"]["replace"]["app"], [["pnpm", "build"], ["pnpm", "start"]])
         run = load_preset("node-next").render({"node": "npm", "dir": "web"})["dev"]
         self.assertEqual(run["requires"], ["web/package.json"])
         self.assertEqual(run["variants"]["prod"]["replace"]["app"], [["npm", "run", "build"], ["npm", "run", "start"]])
-        serve = load_preset("python-server").render()["serve"]
-        self.assertEqual(serve["tabs"][0]["commands"], [["python", "-m", "http.server", "8000"]])
-        serve = load_preset("python-server").render({"python": "uv", "dir": "public", "port": "8123"})["serve"]
+
+    def test_python_server_loopback_and_lan(self):
+        preset = load_preset("python-server")
+        tab = preset.render()["serve"]["tabs"][0]
+        self.assertEqual(tab["commands"], [["python", "-m", "http.server", "8000", "--bind", "127.0.0.1"]])
+        self.assertEqual(tab["check_url"], "http://127.0.0.1:8000/")
+
+        serve = preset.render({"python": "uv", "dir": "public", "port": "8123"})["serve"]
         self.assertEqual(
             serve["tabs"][0],
-            {"title": "server", "dir": "public", "commands": [["uv", "run", "python", "-m", "http.server", "8123"]]},
+            {
+                "title": "server",
+                "dir": "public",
+                "commands": [["uv", "run", "python", "-m", "http.server", "8123", "--bind", "127.0.0.1"]],
+                "check_url": "http://127.0.0.1:8123/",
+            },
+        )
+        self.assertEqual(
+            serve["variants"]["lan"]["replace"]["server"],
+            [["uv", "run", "python", "-m", "http.server", "8123", "--bind", "0.0.0.0"]],
         )
 
     def test_powershell_gui_runs_the_app_and_its_checks(self):

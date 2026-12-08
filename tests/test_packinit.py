@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 from unittest import mock, skipIf, skipUnless
 
-from support import TempDirTestCase, init_repo, run_cli
+from support import TempDirTestCase, git_hook_env, init_repo, run_cli
 
 from sk8r.journal import check_writable
 from sk8r.packinit import plan_adoption
@@ -20,8 +20,8 @@ class AdoptionTests(TempDirTestCase):
         self.git("config", "user.name", "Test")
         self.git("config", "user.email", "test@example.invalid")
 
-    def git(self, *args):
-        return subprocess.run(["git", *args], cwd=self.root, capture_output=True, check=True).stdout
+    def git(self, *args, env=None):
+        return subprocess.run(["git", *args], cwd=self.root, env=env, capture_output=True, check=True).stdout
 
     def cli(self, *args):
         return run_cli("pack", "init", "--project", str(self.root), *args)
@@ -113,6 +113,17 @@ class AdoptionTests(TempDirTestCase):
             ".git/hooks/pre-commit",
         ):
             self.assertFalse((self.root / name).exists(), name)
+
+    def test_work_repo_instructions_in_both_adoption_modes(self):
+        for general in (False, True):
+            with self.subTest(general=general):
+                writes, _ = plan_adoption(self.root, general=general)
+                agents = next(write.new for write in writes if write.path.name == "AGENTS.md")
+                self.assertIn(
+                    b"In a work or client repo, check the team's rules. Until the team agrees, never stage, commit or merge "
+                    b"sk8r's files or edit an existing `AGENTS.md` or `CLAUDE.md` for sk8r.",
+                    agents,
+                )
 
     def test_existing_bytes_and_idempotence(self):
         files = {
@@ -217,12 +228,13 @@ class AdoptionTests(TempDirTestCase):
 
     def test_real_commit_refreshes(self):
         self.assertEqual(self.cli("--yes", "--hook")[0], 0)
+        env = git_hook_env(self.tmp / "hook bin")
         self.git("add", "sk8r.toml", "TODO.md", "docs/context-pack.md", "AGENTS.md")
-        self.git("commit", "-qm", "initial")
+        self.git("commit", "-qm", "initial", env=env)
         path = self.root / "TODO.md"
         path.write_bytes(path.read_bytes().replace(b"- [ ] Define", b"- [x] Define"))
         self.git("add", "TODO.md")
-        self.git("commit", "-qm", "task done")
+        self.git("commit", "-qm", "task done", env=env)
         self.assertIn(b"1/2", self.git("show", "HEAD:docs/context-pack.md"))
 
     def check_lowercase_commit(self):
@@ -234,11 +246,12 @@ class AdoptionTests(TempDirTestCase):
         self.assertEqual(result[0], 0, result)
         self.assertIn(b'plan = "todo.md"', (self.root / "sk8r.toml").read_bytes())
         self.assertIn(b"`todo.md`", (self.root / "AGENTS.md").read_bytes())
+        env = git_hook_env(self.tmp / "hook bin")
         self.git("add", "sk8r.toml", "AGENTS.md", "docs/context-pack.md")
-        self.git("commit", "-qm", "adopt")
+        self.git("commit", "-qm", "adopt", env=env)
         path.write_bytes(path.read_bytes().replace(b"[ ] First", b"[x] First"))
         self.git("add", "todo.md")
-        self.git("commit", "-qm", "complete")
+        self.git("commit", "-qm", "complete", env=env)
         self.assertIn(b"1/2", self.git("show", "HEAD:docs/context-pack.md"))
 
     @skipUnless(os.name == "nt", "requires a Windows case-insensitive filesystem")

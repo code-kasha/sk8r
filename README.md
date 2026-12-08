@@ -42,6 +42,9 @@ you seeing what was lost, and research shows models can use information less rel
 update the plan and briefing while you still have room, check both, then open a new chat in the same folder and ask
 "What's next?"
 
+The early chat length warning works with Claude Code in T3 Code. Codex sends the warning, but T3 Code
+0.1.14 does not display it yet. [Set up the warning](https://github.com/code-kasha/sk8r/blob/main/docs/context-warning.md).
+
 ### What sk8r adds to `AGENTS.md` and `TODO.md`
 
 - `sk8r pack` refreshes the briefing's generated status block from the plan, keeping your notes.
@@ -53,6 +56,8 @@ update the plan and briefing while you still have room, check both, then open a 
 - [`sk8r finish`](https://github.com/code-kasha/sk8r/blob/main/docs/finish.md) runs the task checks and saves the local model's result for review.
 
 At wrap-up, you or your AI still record what changed, what you decided and what comes next.
+
+Using sk8r at work or for a client? [Check the team's rules and keep setup local until they agree.](https://github.com/code-kasha/sk8r/blob/main/docs/work-repos.md)
 
 ## Built with sk8r
 
@@ -109,7 +114,7 @@ sk8r also works for birthdays, job searches and other everyday projects. [Everyd
 
 ## Start in three steps
 
-This guide covers sk8r 1.4.1, a beta release. You can find sk8r on [PyPI](https://pypi.org/project/sk8r/).
+This guide covers sk8r 1.4.2, a beta release. You can find sk8r on [PyPI](https://pypi.org/project/sk8r/).
 
 1. **Install it once.** It needs [uv](https://docs.astral.sh/uv/getting-started/installation/) and
    [Git](https://git-scm.com/downloads), which are both free:
@@ -129,12 +134,15 @@ This guide covers sk8r 1.4.1, a beta release. You can find sk8r on [PyPI](https:
 
 3. **Say yes** when the plan looks right.
 
+**Just want the plan and briefing?** Run `sk8r pack init --dry-run` in your Git project folder.
+If the preview looks right, run `sk8r pack init` and confirm. It keeps your existing `TODO.md`
+and adds or updates a marked block in `AGENTS.md`, keeping your own instructions. If your task
+list is somewhere other than `TODO.md`, `plan/` or `docs/`, point to it with `--plan`.
+
 Once the briefing and plan are in place, start a chat with **"What's next?"** and end it with:
 
 > Wrap up: update the briefing and plan with what we did and decided. Update the log if we have one. Then run
 > `sk8r pack` and commit.
-
-A code project gets its briefing and plan from `sk8r pack init`, which the chat offers during setup.
 
 Never used a terminal, or stuck somewhere? [Start here](https://github.com/code-kasha/sk8r/blob/main/docs/start.md)
 explains every step.

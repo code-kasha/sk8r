@@ -33,8 +33,15 @@ description = "Serve a folder over HTTP"
 
 [[run.serve.tabs]]
 title = "server"
+check_url = "http://127.0.0.1:{port}/"
 dir = "{dir}"
-commands = [["{python}", "-m", "http.server", "{port}"]]
+commands = [["{python}", "-m", "http.server", "{port}", "--bind", "127.0.0.1"]]
+
+[run.serve.variants.lan]
+description = "Static file server reachable from the local network"
+
+[run.serve.variants.lan.replace]
+server = [["{python}", "-m", "http.server", "{port}", "--bind", "0.0.0.0"]]
 
 [[run.serve.setup]]
 when = { python = "uv" }

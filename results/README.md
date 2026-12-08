@@ -18,6 +18,7 @@ changed in sk8r because of it. Paths are relative and no settings values are rec
 - **8 sk8r fixes** traced directly to the lead-platform attempts.
 - **0** `.env` values printed or stored in any output, journal or result.
 - sk8r's own test suite at the time: **359 tests** on Windows and Linux (Python 3.11 and 3.14).
+  On 2026-12-08, the suite had **842 tests** and was run on Windows and Ubuntu under WSL 2 (Python 3.12).
 
 ## How to add a result
 

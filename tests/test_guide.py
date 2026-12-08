@@ -25,14 +25,14 @@ class GuideTests(unittest.TestCase):
         data = json.loads(out)
         self.assertEqual(set(data), {"guide_version", "sk8r_version", "steps", "rules", "text"})
         self.assertEqual(data, load_guide())
-        self.assertEqual(data["guide_version"], 16)
+        self.assertEqual(data["guide_version"], 17)
         self.assertEqual(data["sk8r_version"], __version__)
-        self.assertIn("(version 16)", data["text"])
+        self.assertIn("(version 17)", data["text"])
         sections = data["text"].split("## Steps\n")[1].split("## Rules\n")
         self.assertEqual([f"{i}. {step}" for i, step in enumerate(data["steps"], 1)], sections[0].strip().splitlines())
         self.assertEqual([f"- {rule}" for rule in data["rules"]], sections[1].strip().splitlines())
         self.assertEqual(len(data["steps"]), 8)
-        self.assertEqual(len(data["rules"]), 10)
+        self.assertEqual(len(data["rules"]), 11)
 
     def test_help_and_usage(self):
         self.assertIn("guide", run_cli("--help")[1])
@@ -42,7 +42,7 @@ class GuideTests(unittest.TestCase):
 
     def test_oversized_guide_version_is_rejected(self):
         text = resources.files("sk8r").joinpath("guide.md").read_text(encoding="utf-8")
-        damaged = text.replace("(version 16)", "(version " + "9" * 5000 + ")")
+        damaged = text.replace("(version 17)", "(version " + "9" * 5000 + ")")
         with mock.patch("sk8r.guide.resources.files") as files:
             files.return_value.joinpath.return_value.read_text.return_value = damaged
             code, out, err = run_cli("guide")
@@ -87,6 +87,16 @@ class GuideTests(unittest.TestCase):
         self.assertIn("after approval", data["steps"][4])
         self.assertIn("whole list", data["steps"][4])
         self.assertIn("Never stop, kill or reuse", " ".join(data["rules"]))
+
+    def test_work_repo_instructions(self):
+        code, out, err = run_cli("guide", "--json")
+        self.assertEqual((code, err), (0, ""))
+        data = json.loads(out)
+        rule = next(rule for rule in data["rules"] if "work or client repo" in rule)
+        self.assertIn("check the team's rules", rule)
+        self.assertIn("https://github.com/code-kasha/sk8r/blob/main/docs/work-repos.md", rule)
+        self.assertIn("never stage, commit or merge sk8r's files", rule)
+        self.assertIn("or edit an existing `AGENTS.md` or `CLAUDE.md` for sk8r", rule)
 
     def test_agents_kit_instructions(self):
         data = load_guide()

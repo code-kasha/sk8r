@@ -113,8 +113,10 @@ class PlanAndWriteTests(InitTestCase):
         )
         config = load_config(self.root)
         self.assertEqual(list(config.run), ["dev", "web", "serve"])
-        self.assertEqual(config.run["serve"].tabs[0].commands, (("python", "-m", "http.server", "8123"),))
-        self.assertEqual(str(config.run["serve"].tabs[0].dir), "my site")
+        tab = config.run["serve"].tabs[0]
+        self.assertEqual(tab.commands, (("python", "-m", "http.server", "8123", "--bind", "127.0.0.1"),))
+        self.assertEqual(tab.check_url, "http://127.0.0.1:8123/")
+        self.assertEqual(str(tab.dir), "my site")
         self.assertEqual(listing(self.root), ["sk8r.toml"])
 
     def test_keeps_crlf_newlines(self):

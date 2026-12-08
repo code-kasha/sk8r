@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import stat
 import subprocess
@@ -121,6 +122,23 @@ def run_cli(*argv: str) -> tuple[int, str, str]:
         except SystemExit as exc:  # argparse exits for --help and usage errors
             code = exc.code if isinstance(exc.code, int) else 1
     return code, out.getvalue(), err.getvalue()
+
+
+def source_env() -> dict[str, str]:
+    """Let subprocesses import this checkout when their working directory changes."""
+    return {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
+
+
+def git_hook_env(bin_dir: Path) -> dict[str, str]:
+    """Expose a source launcher to Git's POSIX hook shell, including Git for Windows."""
+    bin_dir.mkdir()
+    launcher = bin_dir / "sk8r"
+    python = shlex.quote(Path(sys.executable).as_posix())
+    launcher.write_text(f'#!/bin/sh\nexec {python} -m sk8r "$@"\n', encoding="utf-8", newline="\n")
+    launcher.chmod(0o755)
+    env = source_env()
+    env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+    return env
 
 
 class TempDirTestCase(unittest.TestCase):
