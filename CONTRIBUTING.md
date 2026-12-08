@@ -38,11 +38,11 @@ uv run python -m unittest discover -s tests
 ```
 
 CI runs the same commands on Linux, macOS and Windows with Python 3.11 (the oldest supported)
-and 3.15 (the newest).
+and 3.15 (the newest). Fix findings rather than silencing them; a `noqa` or `type: ignore` needs a
+reason beside it.
 
 **Trying sk8r on a Mac is a contribution in itself.** sk8r has not been run on a real Mac yet; if you
-have one, set up a project with it and file a [platform report](https://github.com/code-kasha/sk8r/issues/new?template=platform_report.yml). Fix findings
-rather than silencing them; a `noqa` or `type: ignore` needs a reason beside it.
+have one, set up a project with it and file a [platform report](https://github.com/code-kasha/sk8r/issues/new?template=platform_report.yml).
 
 ## Engineering rules
 
@@ -62,6 +62,9 @@ rather than silencing them; a `noqa` or `type: ignore` needs a reason beside it.
 - Describe what changed, what you tested and on which platforms, and what you did not test.
 - If an AI assistant helped, say so in the pull request; you remain responsible for the change.
 - Be kind. See the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+We aim to reply to new issues and pull requests within a few days, even when a full review takes
+longer. If you have heard nothing after a week, a friendly ping is welcome.
 
 ## Reporting bugs
 
