@@ -138,14 +138,18 @@ def plan_step(project: Path, branch: str, base: str, *, create_base: bool = Fals
 
     # 4. A recorded claim with one assignee, a known and active teammate when teammates are configured.
     config = snapshot.config
-    open_locks = [t for t in parse_plan(snapshot.plan_text, config).tasks if not t.completed and t.field("branch")]
+    plan = parse_plan(snapshot.plan_text, config)
+    claim_notes = [f"{plan_path}:{w.line}: {w.message}" for w in plan.claim_warnings(branch)]
+    notes.extend(claim_notes)
+    open_locks = [t for t in plan.tasks if not t.completed and t.field("branch")]
     claims = [t for t in open_locks if t.field("branch") == branch]
     where = f"{plan_path} on {records}@{revision[:7]}"
     if not claims:
         raise StepRefused(
             "no-claim",
             f"no open task in {where} claims branch {branch!r}.",
-            f"Record the claim on {records} (`assigned_to` and `branch: {branch}` on the task) and commit it.",
+            "\n".join(claim_notes)
+            or f"Put `assigned_to` and `branch: {branch}` on the task's first line on {records} and commit it.",
         )
     assignees = {t.assignee for t in claims}
     if None in assignees:
@@ -153,7 +157,7 @@ def plan_step(project: Path, branch: str, base: str, *, create_base: bool = Fals
         raise StepRefused(
             "claim-unassigned",
             f"L{line} claims {branch!r} without an assignee.",
-            f"Add `assigned_to` to the task on {records} and commit it.",
+            "\n".join(claim_notes) or f"Add `assigned_to` to the task's first line on {records} and commit it.",
         )
     if len(assignees) > 1:
         raise StepRefused(

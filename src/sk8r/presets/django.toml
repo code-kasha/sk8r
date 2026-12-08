@@ -21,11 +21,23 @@ kind = "port"
 default = "8000"
 description = "Port the server listens on"
 
+[params.requirements]
+kind = "path"
+default = "requirements.txt"
+description = "Requirements file relative to the Python folder (venv choice)"
+infer = [
+  { choice = "requirements/development.txt", files = ["{dir}/requirements/development.txt"] },
+  { choice = "requirements/dev.txt", files = ["{dir}/requirements/dev.txt"] },
+  { choice = "requirements-dev.txt", files = ["{dir}/requirements-dev.txt"] },
+  { choice = "requirements.txt", files = ["{dir}/requirements.txt"] },
+  { choice = "requirements/base.txt", files = ["{dir}/requirements/base.txt"] },
+]
+
 [params.python]
-infer = [{ choice = "poetry", exists = ["{dir}/poetry.lock"] }, { choice = "uv", exists = ["{dir}/uv.lock"] }, { choice = "venv", exists = ["{dir}/requirements.txt"] }, { choice = "uv", exists = ["{dir}/pyproject.toml"] }]
+infer = [{ choice = "poetry", exists = ["{dir}/poetry.lock"] }, { choice = "uv", exists = ["{dir}/uv.lock"] }, { choice = "venv", files = ["{dir}/{requirements}"] }, { choice = "uv", exists = ["{dir}/pyproject.toml"] }]
 kind = "prefix"
 default = "plain"
-description = "How Python is started; plain needs a python command on PATH"
+description = "How Python is started; plain uses python on PATH or python3 on Linux"
 choices = { venv = ["{venv_python}"], plain = ["python"], uv = ["uv", "run", "python"], poetry = ["poetry", "run", "python"] }
 
 [run.dev]
@@ -52,11 +64,6 @@ description = "Python dependencies"
 dir = "{dir}"
 commands = [["poetry", "install"]]
 inputs = ["{dir}/poetry.lock"]  # the lock file covers the dependencies; pyproject.toml tool settings do not (D21)
-
-[params.requirements]
-kind = "path"
-default = "requirements.txt"
-description = "Requirements file relative to the Python folder (venv choice)"
 
 [[run.dev.setup]]
 when = { python = "venv" }

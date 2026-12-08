@@ -108,9 +108,9 @@ def dump_profiles(run: dict[str, Any]) -> str:
             # Preserve an explicit empty list in round trips.
             blocks[profile_block].append("setup = []")
         for raw_setup in profile.get("setup", []):
-            setup = _table(raw_setup, ("description", "dir", "commands", "ready", "inputs"))
+            setup = _table(raw_setup, ("description", "dir", "commands", "ready", "inputs", "sqlite_database"))
             lines = [f"[[{head}.setup]]"]
-            for key in ("description", "dir", "commands", "ready", "inputs"):
+            for key in ("description", "dir", "commands", "ready", "inputs", "sqlite_database"):
                 if key in setup:
                     value = setup[key]
                     rendered = (

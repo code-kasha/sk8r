@@ -971,7 +971,9 @@ def presets_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -
         overrides = _pairs(parser, "--set", args.values)
         choices = preset.identify(root, overrides)
         print(preset.preview(root, overrides))
-        run = preset.render({k: v["value"] for k, v in choices.items()}, _pairs(parser, "--rename", args.renames))
+        run = preset.render(
+            {k: v["value"] for k, v in choices.items()}, _pairs(parser, "--rename", args.renames), root=here
+        )
         print(dump_profiles(run), end="")
         return EXIT_OK
 

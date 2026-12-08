@@ -114,7 +114,7 @@ sk8r also works for birthdays, job searches and other everyday projects. [Everyd
 
 ## Start in three steps
 
-This guide covers sk8r 1.4.2, a beta release. You can find sk8r on [PyPI](https://pypi.org/project/sk8r/).
+This guide covers sk8r 1.4.3, a beta release. You can find sk8r on [PyPI](https://pypi.org/project/sk8r/).
 
 1. **Install it once.** It needs [uv](https://docs.astral.sh/uv/getting-started/installation/) and
    [Git](https://git-scm.com/downloads), which are both free:

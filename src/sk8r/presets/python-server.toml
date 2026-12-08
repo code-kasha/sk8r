@@ -25,7 +25,7 @@ description = "Port the server listens on"
 infer = [{ choice = "poetry", exists = ["{dir}/poetry.lock"] }, { choice = "uv", exists = ["{dir}/uv.lock"] }, { choice = "venv", exists = ["{dir}/requirements.txt"] }, { choice = "uv", exists = ["{dir}/pyproject.toml"] }]
 kind = "prefix"
 default = "plain"
-description = "How Python is started; plain needs a python command on PATH"
+description = "How Python is started; plain uses python on PATH or python3 on Linux"
 choices = { venv = ["{venv_python}"], plain = ["python"], uv = ["uv", "run", "python"], poetry = ["poetry", "run", "python"] }
 
 [run.serve]

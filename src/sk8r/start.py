@@ -1,4 +1,4 @@
-"""Immutable launch plans; filesystem checks are separate from pure assembly."""
+"""Immutable launch plans with separate checks for required paths and safe folders."""
 
 import json
 import sys
@@ -7,7 +7,7 @@ from pathlib import Path, PurePosixPath
 
 from sk8r.config import Commands, Config
 from sk8r.paths import PathError, resolve_inside
-from sk8r.programs import program_name
+from sk8r.programs import PYTHON_MISSING, program_name, python_install_hint
 
 
 class PlanError(ValueError):
@@ -34,7 +34,7 @@ class LaunchPlan:
 
 
 def build_plan(config: Config, profile: str, variant: str | None = None) -> LaunchPlan:
-    """Pure assembly from validated settings (no filesystem or process access)."""
+    """Assemble validated settings and select the available name for bare Python."""
     if profile not in config.run:
         raise PlanError(f"unknown profile {profile!r}; available profiles: {', '.join(config.run) or 'none'}")
     selected = config.run[profile]
@@ -121,7 +121,10 @@ def describe_program(root: Path, folder: Path, program: str) -> str:
         found = resolve_program(root, folder, program)
     except (OSError, ValueError):
         found = None
-    return str(found) if found is not None else "not found"
+    if found is not None:
+        return str(found)
+    hint = python_install_hint(program)
+    return f"{PYTHON_MISSING}. {hint}" if hint else "not found"
 
 
 def describe_profiles(config: Config) -> str:

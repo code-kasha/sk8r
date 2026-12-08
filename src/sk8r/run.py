@@ -16,6 +16,7 @@ from sk8r.doctor import Report, diagnose, registration_scope
 from sk8r.git import find_root, private_path
 from sk8r.init import plan_init, write_plan
 from sk8r.presets import detect, load_preset, load_presets, preset_names
+from sk8r.programs import python_program_name
 from sk8r.safewrite import SafeWriteError
 from sk8r.start import build_plan
 from sk8r.t3 import build_scripts, merge_scripts, owned_scripts, read_t3
@@ -347,9 +348,15 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
     for name, profile in scope.run.items():
         if not args.no_setup:
             for entry in profile.setup:
-                data["plan"].append(
-                    {"action": "setup", "profile": name, "dir": str(entry.dir), "commands": entry.commands}
-                )
+                if entry.sqlite_database is None:
+                    data["plan"].append(
+                        {
+                            "action": "setup",
+                            "profile": name,
+                            "dir": str(entry.dir),
+                            "commands": tuple((python_program_name(c[0]), *c[1:]) for c in entry.commands),
+                        }
+                    )
         if not args.no_env and profile.env is not None and data["env"][name]["would_add"]:
             data["plan"].append(
                 {
@@ -359,6 +366,18 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
                     "file": data["env"][name]["file"],
                 }
             )
+        if not args.no_setup:
+            for index, entry in enumerate(profile.setup):
+                if entry.sqlite_database is not None and needed(root, name, index, entry):
+                    data["plan"].append(
+                        {
+                            "action": "setup",
+                            "profile": name,
+                            "dir": str(entry.dir),
+                            "commands": tuple((python_program_name(c[0]), *c[1:]) for c in entry.commands),
+                            "sqlite_database": str(entry.sqlite_database),
+                        }
+                    )
     for name, profile in scope.run.items():
         if not args.no_verify:
             for tab in sorted(profile.tabs, key=lambda t: t.title != "backend"):
@@ -446,7 +465,8 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
             failed |= setup_failed
     setup_failed = failed
     for name, profile in config.run.items():
-        reasons = [reason for i, entry in enumerate(profile.setup) if (reason := needed(root, name, i, entry))]
+        dependencies = [(i, entry) for i, entry in enumerate(profile.setup) if entry.sqlite_database is None]
+        reasons = [reason for i, entry in dependencies if (reason := needed(root, name, i, entry))]
         current = diagnose(root, config_override=config)
         blocks = [f for f in current.findings if f.level == "block" and f.subject.startswith("profile:" + name)]
         profile_ready = not blocks
@@ -499,11 +519,11 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
                 "reason": "configuration exists" if (root / "sk8r.toml").exists() else "preview only",
             },
             "dependencies installed": {
-                "value": bool(profile.setup) and not reasons,
+                "value": bool(dependencies) and not reasons,
                 "reason": "; ".join(reasons)
                 if reasons
                 else "setup recorded"
-                if profile.setup
+                if dependencies
                 else "no dependency setup declared",
             },
             "dry-run verified": {
@@ -548,6 +568,8 @@ def describe_actions(data: dict[str, Any], profiles: tuple[str, ...]) -> str:
         elif kind == "setup":
             commands = "; ".join(" ".join(command) for command in action["commands"])
             text = f"Setup {action['profile']} in {action['dir']}: {commands}"
+            if database := action.get("sqlite_database"):
+                text += f" (guarded SQLite file: {database})"
         elif kind == "env":
             text = (
                 f"Add app settings for {action['profile']} to {action['file']}: "
@@ -559,6 +581,7 @@ def describe_actions(data: dict[str, Any], profiles: tuple[str, ...]) -> str:
             text = f"Approve the commands this project runs ({what}; stored outside the repository):\n{body}"
         else:
             text = f"Start check: {action['profile']}/{action['tab']} → {action['url']}"
+            text += "\n" + "\n".join("   " + json.dumps(command) for command in action["commands"])
         lines.append(f"{len(lines)}. {text}")
     return "\n".join(lines)
 

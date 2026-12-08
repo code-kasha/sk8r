@@ -761,6 +761,24 @@ class DetectTests(TempDirTestCase):
         self.assertEqual(results[0].found, ("backend/manage.py", "frontend/package.json", "frontend/vite.config.*"))
         self.assertEqual(results[1].missing, ("frontend/app.* | frontend/apps/*/app.*",))
 
+    def test_django_requirements_preference_uses_files_in_the_python_folder(self):
+        preset = load_preset("django")
+        (self.root / "backend/requirements/development.txt").mkdir(parents=True)
+        overrides = {"dir": "backend"}
+        for relative in ("requirements/base.txt", "requirements.txt", "requirements-dev.txt", "requirements/dev.txt"):
+            self.touch("backend/" + relative)
+            with self.subTest(relative=relative):
+                choices = preset.identify(self.root, overrides)
+                self.assertEqual(choices["requirements"]["value"], relative)
+                self.assertEqual(choices["requirements"]["evidence"], ["backend/" + relative])
+                self.assertEqual(choices["python"]["value"], "venv")
+        self.touch("backend/config/local.txt")
+        choices = preset.identify(self.root, {**overrides, "requirements": "config/local.txt"})
+        self.assertEqual(choices["requirements"]["source"], "explicit")
+        self.assertEqual(choices["python"]["evidence"], ["backend/config/local.txt"])
+        self.touch("backend/uv.lock")
+        self.assertEqual(preset.identify(self.root, overrides)["python"]["value"], "uv")
+
     def test_powershell_gui_marker_and_module_list(self):
         preset = load_preset("powershell-gui")
         self.touch("Other.ps1")

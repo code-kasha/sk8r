@@ -57,7 +57,7 @@ wheels = [
 
 [[package]]
 name = "sk8r"
-version = "1.4.2"
+version = "1.4.3"
 source = { editable = "." }
 
 [package.dev-dependencies]

@@ -8,6 +8,7 @@ import shlex
 import subprocess
 import sys
 from collections.abc import Callable
+from pathlib import Path
 
 from sk8r.programs import tool, which
 from sk8r.start import LaunchPlan, PlannedTab
@@ -70,7 +71,13 @@ def wt_arguments(plan: LaunchPlan) -> list[str]:
 
 def shell_script(tab: PlannedTab) -> str:
     """Build the POSIX shell line for one tab: its commands chained, then an interactive shell."""
-    return " && ".join(shlex.join(command) for command in tab.commands) + '; exec "${SHELL:-sh}"'
+    commands = []
+    for program, *args in tab.commands:
+        # Keep the fallback interpreter when a tmux server inherited a different PATH.
+        if sys.platform == "linux" and program == "python3" and not which("python") and (found := which(program)):
+            program = str(Path(found).resolve())
+        commands.append(shlex.join([program, *args]))
+    return " && ".join(commands) + '; exec "${SHELL:-sh}"'
 
 
 def session_name(project: str, plan: LaunchPlan) -> str:

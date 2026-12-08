@@ -8,6 +8,7 @@ from support import SAMPLE_CONFIG, TempDirTestCase, init_repo, run_cli, write_co
 
 from sk8r.config import load_config
 from sk8r.doctor import Finding, Fix, Report, diagnose, path_program_available, profile_findings, repository
+from sk8r.requirements import uwsgi_requirements
 
 
 class DoctorTests(TempDirTestCase):
@@ -39,6 +40,25 @@ class DoctorTests(TempDirTestCase):
         self.assertTrue(finding["fix"]["text"])
         passing = next(f for f in data["findings"] if f["code"] == "python-ready")
         self.assertEqual(passing["fix"], {"text": "Use Python 3.11 or later.", "command": None, "dir": None})
+
+    def test_uwsgi_scan_follows_only_local_unconditional_requirements(self):
+        (self.tmp / "outside.txt").write_text("uwsgi\n", encoding="utf-8")
+        selected = self.root / "requirements.txt"
+        selected.write_text(
+            '--requirement="local settings.txt"\n-r ../outside.txt\n-r https://example.invalid/requirements.txt\n',
+            encoding="utf-8",
+        )
+        local = self.root / "local settings.txt"
+        local.write_text(
+            '-r requirements.txt\n# uwsgi\nuwsgi-extra\nuwsgi; sys_platform != "win32"\n', encoding="utf-8"
+        )
+        commands = (("python", "-m", "pip", "install", "--requirement=requirements.txt"),)
+        self.assertEqual(uwsgi_requirements(self.root, self.root, commands), [])
+        local.write_text("uWSGI==2.0.31  # deployment\n", encoding="utf-8")
+        matches = uwsgi_requirements(self.root, self.root, commands)
+        self.assertEqual(
+            [(name, file.as_posix()) for name, file in matches], [("requirements.txt", "local settings.txt")]
+        )
 
     def test_selected_variant_and_missing_program(self):
         config = load_config(self.root)

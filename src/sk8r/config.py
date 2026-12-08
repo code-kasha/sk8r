@@ -229,6 +229,7 @@ class Setup:
     commands: Commands
     ready: tuple[PurePosixPath, ...] = ()
     inputs: tuple[PurePosixPath, ...] = ()
+    sqlite_database: PurePosixPath | None = None
 
 
 @dataclass(frozen=True)
@@ -899,7 +900,12 @@ class _Validator:
             table = self.table(item, where)
             if table is None:
                 continue
-            self.keys(table, where, ("description", "dir", "commands", "ready", "inputs"), ("description", "commands"))
+            self.keys(
+                table,
+                where,
+                ("description", "dir", "commands", "ready", "inputs", "sqlite_database"),
+                ("description", "commands"),
+            )
             description = self.string(table.get("description"), where + ".description", allow_empty=False)
             directory = self.path(table.get("dir", "."), where + ".dir")
             commands = self.commands(table.get("commands"), where + ".commands")
@@ -922,7 +928,23 @@ class _Validator:
                         parsed = self.path(path, f"{where}.inputs[{number}]")
                         if parsed is not None:
                             inputs.append(parsed)
-                result.append(Setup(description, directory, commands, tuple(ready), tuple(inputs)))
+                sqlite_database = None
+                if "sqlite_database" in table:
+                    from sk8r.django_db import MIGRATE
+
+                    sqlite_database = self.path(table["sqlite_database"], where + ".sqlite_database")
+                    if sqlite_database is not None and (
+                        not sqlite_database.is_relative_to(directory)
+                        or sqlite_database == directory
+                        or ".git" in sqlite_database.parts
+                    ):
+                        self.problem(where + ".sqlite_database", "must be a file path inside the setup folder")
+                    prefixes = (("python",), ("{venv_python}",), ("uv", "run", "python"), ("poetry", "run", "python"))
+                    if len(commands) != 1 or commands[0][-3:] != MIGRATE or commands[0][:-3] not in prefixes:
+                        self.problem(
+                            where + ".commands", "SQLite setup must be one Python manage.py migrate --noinput command"
+                        )
+                result.append(Setup(description, directory, commands, tuple(ready), tuple(inputs), sqlite_database))
         return tuple(result)
 
     def tabs(self, value: Any, location: str) -> tuple[Tab, ...] | None:

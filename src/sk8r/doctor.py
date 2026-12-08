@@ -12,7 +12,8 @@ Stable codes: python-ready/python-too-old, sk8r-version, sk8r-not-on-path,
 sk8r-other-installation/sk8r-path-ready, git-missing/git-version-invalid/git-ready,
 repository-invalid/repository-no-commit/repository-ready/repository-unverified, config-missing/config-invalid/config-ready,
 records-branch-missing, plan-missing/pack-missing, launcher-fallback/launcher-ready,
-requires-missing/dir-missing/program-missing/profile-ready, setup-needed, python-deps-unmanaged, t3-file-stale/t3-file-invalid, t3-leftovers, preset-drift/preset-invalid,
+requires-missing/dir-missing/program-missing/profile-ready, setup-needed, python-deps-unmanaged, python-requirements-uwsgi,
+django-database-manual, django-database-changed, t3-file-stale/t3-file-invalid, t3-leftovers, preset-drift/preset-invalid,
 agents-lead-missing, claim-branch-missing, agents-block-stale, entry-file-missing,
 project-general, log-missing, general-run-profiles,
 folder-missing (warn), checkpoints-invalid (block), backup-missing (block), backup-stale (warn), backup-ready:
@@ -45,10 +46,12 @@ from pathlib import Path
 
 from sk8r import __version__
 from sk8r.config import Config, ConfigError, load_config
+from sk8r.django_db import MIGRATE, local_database
 from sk8r.launchers import select_launcher
 from sk8r.paths import PathError, resolve_inside
-from sk8r.programs import program_name, which
+from sk8r.programs import PYTHON_MISSING, program_name, python_install_hint, which
 from sk8r.records import RecordsBranchError, resolve_records_branch
+from sk8r.requirements import uwsgi_requirements
 from sk8r.start import build_plan
 
 
@@ -271,26 +274,81 @@ def profile_findings(
             program = command[0]
             found = resolve_program(root, folder, program)
             if not found:
+                python_hint = python_install_hint(program)
                 result.append(
                     Finding(
                         "program-missing",
                         "block",
                         subject,
-                        f"tab {tab.title!r}: {program!r} unavailable",
+                        f"tab {tab.title!r}: " + (PYTHON_MISSING if python_hint else f"{program!r} unavailable"),
                         Fix(
                             f"Run sk8r setup {profile} after reviewing its commands.",
                             ("sk8r", "setup", profile),
                             str(root),
                         )
                         if program == program_name(folder, "{venv_python}") and selected.setup
-                        else Fix(f"Install {program} or correct its path for this terminal.", dir=str(folder)),
+                        else Fix(
+                            python_hint or f"Install {program} or correct its path for this terminal.", dir=str(folder)
+                        ),
                     )
                 )
     from sk8r.setup_records import needed
 
     for index, entry in enumerate(selected.setup):
+        if entry.sqlite_database is not None:
+            try:
+                database = local_database(resolve_inside(root, entry.dir))
+            except (OSError, PathError):
+                database = None
+            if database is None or database.path != root / entry.sqlite_database:
+                result.append(
+                    Finding(
+                        "django-database-changed",
+                        "block",
+                        subject,
+                        f"Django settings no longer confirm the approved local SQLite file {entry.sqlite_database}.",
+                        Fix(
+                            "Review or replace the Django profile. For a database you manage, set it up and then run "
+                            "manage.py migrate with the project's Python.",
+                            dir=str(folder),
+                        ),
+                    )
+                )
+                continue
+        if sys.platform == "win32":
+            folder = root.joinpath(*entry.dir.parts)
+            for name, source in uwsgi_requirements(root, folder, entry.commands):
+                result.append(
+                    Finding(
+                        "python-requirements-uwsgi",
+                        "warn",
+                        subject,
+                        f"{name!r} selects uWSGI from {source.as_posix()!r}. Its native build can fail on Windows.",
+                        Fix(
+                            "Choose a development file with --set python=venv --set requirements=<file> when applying "
+                            "the Django preset. For an existing profile, review replacing it or update its pip -r "
+                            "argument and setup inputs in sk8r.toml.",
+                            dir=str(folder),
+                        ),
+                    )
+                )
         reason = needed(root, profile, index, entry)
         if reason:
+            applies = tab_titles is None or any(
+                tab.title in tab_titles and tab.relative_dir.is_relative_to(entry.dir) for tab in plan.tabs
+            )
+            if applies and any(command[0] == "python" for command in entry.commands):
+                folder = root.joinpath(*entry.dir.parts)
+                if not resolve_program(root, folder, "python") and (python_hint := python_install_hint("python")):
+                    result.append(
+                        Finding(
+                            "program-missing",
+                            "block",
+                            subject,
+                            f"setup {entry.description!r}: {PYTHON_MISSING}",
+                            Fix(python_hint, dir=str(folder)),
+                        )
+                    )
             result.append(
                 Finding(
                     "setup-needed",
@@ -303,6 +361,27 @@ def profile_findings(
                 )
             )
     for tab in selected.tabs:
+        django = next((c for c in tab.commands if "manage.py" in c and "runserver" in c), None)
+        if (
+            django is not None
+            and (tab_titles is None or tab.title in tab_titles)
+            and not any(entry.sqlite_database is not None and entry.dir == tab.dir for entry in selected.setup)
+        ):
+            folder = root.joinpath(*tab.dir.parts)
+            prefix = tuple(program_name(folder, arg) for arg in django[: django.index("manage.py")])
+            result.append(
+                Finding(
+                    "django-database-manual",
+                    "warn",
+                    subject,
+                    f"{tab.title}: no automatic SQLite migration is configured. Prepare the Django database before starting.",
+                    Fix(
+                        "After the database is set up, run the migration command below.",
+                        (*prefix, *MIGRATE),
+                        str(folder),
+                    ),
+                )
+            )
         manifests = [
             str(tab.dir / f)
             for f in ("requirements.txt", "pyproject.toml", "poetry.lock", "uv.lock")
@@ -313,6 +392,7 @@ def profile_findings(
             and any(c[0] == "python" for c in tab.commands)
             and not any(
                 tab.dir.is_relative_to(e.dir)
+                and e.sqlite_database is None
                 and any("python" in arg.lower() or arg in ("uv", "poetry") for c in e.commands for arg in c)
                 for e in selected.setup
             )

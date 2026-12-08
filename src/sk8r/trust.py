@@ -104,6 +104,8 @@ def items(config: Config) -> tuple[Item, ...]:
                     text = f"{name} ({variant_name}): tab {title}: {json.dumps(list(command))}"
                     result.append(Item(text, command[0], folders.get(title, PurePosixPath("."))))
         for entry in profile.setup:
+            if entry.sqlite_database is not None:
+                result.append(Item(f"{name}: setup SQLite database {entry.sqlite_database}"))
             for command in entry.commands:
                 text = f"{name}: setup {json.dumps(entry.description)} in {entry.dir}: {json.dumps(list(command))}"
                 result.append(Item(text, command[0], entry.dir))

@@ -8,14 +8,19 @@ are appended to the bytes already there, in the file's own newline style.
 
 from __future__ import annotations
 
+import hashlib
+import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from sk8r.config import CONFIG_FILE, ConfigError, parse_config
 from sk8r.presets import Preset
 from sk8r.safewrite import SafeWriteError, read_regular
 from sk8r.tomlwriter import dump_profiles, toml_string
+
+_GENERATED_BODY = re.compile(r"# sk8r generated body ([0-9]{1,9}) ([a-f0-9]{64})")
 
 
 class InitError(Exception):
@@ -52,6 +57,15 @@ def _command_line(preset: Preset, overrides: dict[str, str], renames: dict[str, 
     return " ".join(words)
 
 
+def _generated_body(run: dict[str, Any]) -> str:
+    """Preserve proof of the original block when rendering depended on local settings."""
+    body = dump_profiles(run)
+    if any(entry.get("sqlite_database") for profile in run.values() for entry in profile.get("setup", [])):
+        digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
+        return f"# sk8r generated body {len(body)} {digest}\n{body}"
+    return body
+
+
 def plan_init(
     root: Path,
     preset: Preset,
@@ -69,8 +83,8 @@ def plan_init(
     old = _existing(target)
     choices = preset.identify(root, overrides)
     resolved = {k: str(v["value"]) for k, v in choices.items()}
-    run = preset.render(resolved, renames)
-    block = f"# Added by {_command_line(preset, overrides | {k: v for k, v in resolved.items() if v != preset.params[k].default}, renames)}\n{dump_profiles(run)}"
+    run = preset.render(resolved, renames, root=root)
+    block = f"# Added by {_command_line(preset, overrides | {k: v for k, v in resolved.items() if v != preset.params[k].default}, renames)}\n{_generated_body(run)}"
 
     if old is None:
         newline = "\n"
@@ -144,7 +158,6 @@ def plan_replace(
 ) -> InitPlan:
     """Replace only an unchanged generated block; preserve all surrounding bytes."""
     import difflib
-    import re
 
     from sk8r.presets import MARKER, load_preset, parse_marker
 
@@ -156,7 +169,7 @@ def plan_replace(
     newline = "\r\n" if b"\r\n" in old else "\n"
     matches = list(MARKER.finditer(text))
     resolved = {k: v["value"] for k, v in preset.identify(root, overrides).items()}
-    run = preset.render(resolved, renames)
+    run = preset.render(resolved, renames, root=root)
     if profile not in run:
         raise InitError("Replacement preset does not provide that profile.")
     for match in matches:
@@ -184,6 +197,11 @@ def plan_replace(
                 for entry in item.get("setup", []):
                     entry.pop("inputs", None)
             expected = dump_profiles(original).replace("\n", newline)
+        fingerprint, separator, remaining = text[body:].partition(newline)
+        if separator and (seal := _GENERATED_BODY.fullmatch(fingerprint)):
+            recorded_body = remaining.replace("\r\n", "\n")[: int(seal[1])]
+            if hashlib.sha256(recorded_body.encode("utf-8")).hexdigest() == seal[2]:
+                expected = fingerprint + newline + recorded_body.replace("\n", newline)
         # Stop at the next unrelated table or generated-block marker.
         end = len(text)
         for boundary in re.finditer(r"^(?:# Added by |\[)", text[body:], re.MULTILINE):
@@ -194,7 +212,7 @@ def plan_replace(
         if text[body:].startswith(expected):
             end = body + len(expected)
         actual = text[body:end]
-        replacement = f"# Added by {_command_line(preset, resolved, renames)}\n{dump_profiles(run)}".replace(
+        replacement = f"# Added by {_command_line(preset, resolved, renames)}\n{_generated_body(run)}".replace(
             "\n", newline
         )
         new = (text[:start] + replacement + text[end:]).encode("utf-8")

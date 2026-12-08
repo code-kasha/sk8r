@@ -13,13 +13,14 @@ import sys
 from typing import IO, Any
 
 from sk8r.config import Config
+from sk8r.django_db import GUARDED_MIGRATE, local_database
 from sk8r.doctor import Report, profile_findings, resolve_program
 from sk8r.journal import check_writable, directory_fingerprint, safe_directory
 from sk8r.journal import record as journal_record
 from sk8r.paths import resolve_inside
-from sk8r.programs import program_name
+from sk8r.programs import program_name, python_program_name
 from sk8r.safewrite import read_regular
-from sk8r.setup_records import check_record_paths, record, record_path
+from sk8r.setup_records import check_record_paths, needed, record, record_path
 from sk8r.start import build_plan, describe_program
 
 
@@ -57,12 +58,23 @@ def setup_profile(
         print(f"Profile {profile!r} has no setup entries.")
         return 0
     root = config.source.parent
+    pending = [
+        (index, entry)
+        for index, entry in enumerate(entries)
+        if entry.sqlite_database is None or needed(root, profile, index, entry)
+    ]
+    pending.sort(key=lambda item: item[1].sqlite_database is not None)
+    planned_commands = {
+        index: tuple((python_program_name(c[0]), *c[1:]) for c in entry.commands) for index, entry in pending
+    }
     print(f"setup profile: {profile}")
-    for entry in entries:
+    for index, entry in pending:
+        folder = resolve_inside(root, entry.dir)
         print(f"setup: {entry.description}")
-        print(f"  dir: {entry.dir}\n  folder: {resolve_inside(root, entry.dir)}")
-        for command in entry.commands:
-            folder = resolve_inside(root, entry.dir)
+        print(f"  dir: {entry.dir}\n  folder: {folder}")
+        if entry.sqlite_database is not None:
+            print(f"  guarded SQLite file: {entry.sqlite_database}")
+        for command in planned_commands[index]:
             program = program_name(folder, command[0])
             print(f"  command: {json.dumps((program, *command[1:]))}")
             print(f"    program: {describe_program(root, folder, program)}")
@@ -91,30 +103,55 @@ def setup_profile(
     failed = False
     summary: list[str] = []
     recorded_dirs = []
-    for index, entry in enumerate(entries):
+    for index, entry in pending:
+        folder = resolve_inside(root, entry.dir)
+        database = root / entry.sqlite_database if entry.sqlite_database is not None else None
+        if database is not None:
+            if failed:
+                continue
+            if env is not None:
+                from sk8r.appenv import apply
+
+                apply(root, env)
+                env = None
+            db = local_database(folder)
+            if db is None or db.path != database:
+                failed = True
+                print(
+                    "sk8r: SQLite no longer matches the approved path. Set up the database and run manage.py migrate manually.",
+                    file=sys.stderr,
+                )
+                continue
+        commands = planned_commands[index]
         evidence = record_path(root, profile, index)
         prior = read_regular(evidence)
         if prior is not None:
             journal_record(root, evidence, "modified", prior, None, command="sk8r setup")
             evidence.unlink()
-        folder = resolve_inside(root, entry.dir)
         candidates = set(folder.iterdir())
         candidates.update(resolve_inside(root, path) for path in (*entry.ready, *entry.inputs))
+        if database is not None:
+            candidates.add(database)
         before = {path for path in candidates if path.exists() or path.is_symlink()}
 
         entry_failed = False
-        for command in entry.commands:
+        for command in commands:
             try:
                 folder = resolve_inside(root, entry.dir)
                 resolved = resolve_program(root, folder, command[0])
                 if resolved is None:
                     raise ValueError(f"program unavailable: {command[0]}")
+                if database is not None and resolved.suffix.lower() in (".cmd", ".bat"):
+                    raise ValueError("guarded SQLite setup requires a Python launcher executable, not a batch shim")
                 if resolved.suffix.lower() in (".cmd", ".bat") and any('"' in arg or "%" in arg for arg in command[1:]):
                     raise ValueError('batch program arguments cannot contain quotes (") or %')
                 sys.stdout.flush()
                 sys.stderr.flush()
+                args = command[1:]
+                if database is not None:
+                    args = (*args[:-3], "-c", GUARDED_MIGRATE, str(database), *args[-3:])
                 result = subprocess.run(
-                    [str(resolved), *command[1:]],
+                    [str(resolved), *args],
                     cwd=folder,
                     check=False,
                     stdout=subprocess.PIPE if command_output is not None else None,
@@ -124,6 +161,8 @@ def setup_profile(
                     print(result.stdout.decode("utf-8", errors="replace"), file=command_output, end="")
                 detail = f"exit {result.returncode}"
                 entry_failed = result.returncode != 0
+                if database is not None and not entry_failed and not database.is_file():
+                    entry_failed, detail = True, "migration did not create the approved SQLite file"
             except (OSError, ValueError) as exc:
                 entry_failed, detail = True, str(exc)
             if entry_failed:

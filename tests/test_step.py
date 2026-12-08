@@ -154,6 +154,39 @@ class StepNewTests(TempDirTestCase):
         self.commit("claim off main")
         self.refused("no-claim", "phase-1-new", "--from", "phase-1")
 
+    def test_continuation_claims_warn_without_changing_the_policy(self):
+        self.write_plan(
+            "## Phase 1\n- [ ] build it\n  · `assigned_to: gpt-6.1-sol` · `branch: phase-1-build`\n"
+            "- [ ] other · `branch: phase-1-other`\n  · `assigned_to: claude-opus-5-5`\n"
+        )
+        self.commit("misplaced claim fields")
+        for branch in ("phase-1-build", "phase-1-other"):
+            self.git("branch", branch)
+
+        args = ("--project", str(self.root), "--json")
+        code, out, err = run_cli("status", *args)
+        self.assertEqual(code, 0, err)
+        data = json.loads(out)
+        self.assertEqual([lock["branch"] for lock in data["locks"]], ["phase-1-other"])
+        self.assertEqual([w["line"] for w in data["warnings"] if w["code"] == "claim-on-continuation"], [3, 3, 5])
+
+        for action in ("new", "check"):
+            code, out, _ = run_cli("step", action, "phase-1-build", "--from", "phase-1", *args)
+            self.assertEqual(code, 1)
+            refusal = json.loads(out)["refused"]
+            self.assertEqual(refusal["code"], "no-claim")
+            self.assertIn("TODO.md:3", refusal["fix"])
+            self.assertIn("first line (L2)", refusal["fix"])
+            self.assertNotIn("TODO.md:5", refusal["fix"])
+
+        err = self.refused("claim-unassigned", "phase-1-other", "--from", "phase-1")
+        self.assertIn("first line (L4)", err)
+        code, out, err = run_cli("step", "check", "phase-1-other", "--from", "phase-1", *args)
+        self.assertEqual(code, 0, err)
+        data = json.loads(out)
+        self.assertIsNone(data["assignee"])
+        self.assertTrue(any("first line (L4)" in item["message"] for item in data["info"]))
+
     def test_claim_problems(self):
         self.write_plan(
             PLAN

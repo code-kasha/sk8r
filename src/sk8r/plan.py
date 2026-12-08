@@ -19,6 +19,8 @@ from sk8r.patterns import PatternError, validate_pattern
 from sk8r.taskcheck import split_notes
 
 _TASK = re.compile(r"^([ \t]*)[-*+] \[([ xX])\] (.*)$")
+_FIELD = re.compile(r"`([^`:\s]+)\s*:\s*([^`]*)`")
+MISPLACED_CLAIM = "claim-on-continuation"
 
 
 @dataclass(frozen=True)
@@ -46,6 +48,7 @@ class Task:
     phase_line: int | None
     top_level: bool
     notes: tuple[str, ...] = ()  # indented plain lines right after the task, stripped (Step 4.4)
+    misplaced_claims: tuple[tuple[int, str, str], ...] = ()
 
     def field(self, key: str) -> str | None:
         """Return the first value of trailer field ``key``, or ``None`` when the task has none."""
@@ -60,6 +63,13 @@ class Task:
     def may_create(self) -> tuple[str, ...]:
         """The task's own ``may_create`` patterns (comma-separated); invalid ones are left out."""
         return task_patterns(self.field("may_create") or "")[0]
+
+    def claim_warnings(self) -> tuple[PlanWarning, ...]:
+        """Point from ignored claim fields to the task's first line."""
+        return tuple(
+            PlanWarning(MISPLACED_CLAIM, line, f"Keep one `{key}` on the first line (L{self.line}) after ` · `.")
+            for line, key, _ in self.misplaced_claims
+        )
 
 
 def task_patterns(value: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -98,6 +108,15 @@ class Plan:
     tasks: tuple[Task, ...]
     warnings: tuple[PlanWarning, ...]
 
+    def claim_warnings(self, branch: str) -> tuple[PlanWarning, ...]:
+        """Return continuation warnings for tasks that name this branch on either line."""
+        return tuple(
+            warning
+            for task in self.tasks
+            if task.field("branch") == branch or any(k == "branch" and v == branch for _, k, v in task.misplaced_claims)
+            for warning in task.claim_warnings()
+        )
+
     @property
     def progress(self) -> tuple[int, int]:
         """Completed and total top-level tasks across all phases."""
@@ -123,6 +142,7 @@ def parse_plan(text: str, settings: Config) -> Plan:
     """
     tasks, warnings, headings, stack = [], [], [], []
     notes: dict[int, list[str]] = {}
+    misplaced: dict[int, list[tuple[int, str, str]]] = {}
     open_notes: int | None = None  # the task whose note lines are being collected
     phase_line = None
     fence = None
@@ -146,6 +166,9 @@ def parse_plan(text: str, settings: Config) -> Plan:
         # A task's notes: indented plain lines right after it; a blank or unindented line ends them.
         if open_notes is not None and raw[:1] in (" ", "\t") and raw.strip() and not _TASK.match(raw):
             notes.setdefault(open_notes, []).append(raw.strip())
+            for field in _FIELD.finditer(raw):
+                if field[1] in ("assigned_to", "branch"):
+                    misplaced.setdefault(open_notes, []).append((line, field[1], field[2].strip()))
             continue
         open_notes = None
         if raw.startswith("## "):
@@ -166,14 +189,14 @@ def parse_plan(text: str, settings: Config) -> Plan:
         if " · " in body:
             title, trailer = body.split(" · ", 1)
             seen = set()
-            for field in re.finditer(r"`([^`:\s]+)\s*:\s*([^`]*)`", trailer):
+            for field in _FIELD.finditer(trailer):
                 key, value = field[1], field[2].strip()
                 if key in seen:
                     warn("duplicate-field", line, f"duplicate field {key!r}; first value retained")
                 seen.add(key)
                 fields.append((key, value))
             if fields:
-                remainder = re.sub(r"`([^`:\s]+)\s*:\s*([^`]*)`", "", trailer).strip(" ·")
+                remainder = _FIELD.sub("", trailer).strip(" ·")
                 body = title + (" · " + remainder if remainder else "")
         task = Task(
             body, match[2] != " ", line, tuple(fields), stack[-1][1] if stack else None, phase_line, indent == 0
@@ -192,7 +215,13 @@ def parse_plan(text: str, settings: Config) -> Plan:
             warn("assignee-inactive", line, f"open task assigned to inactive teammate {assignee!r}")
         for problem in task_patterns(task.field("may_create") or "")[1]:
             warn("may-create-invalid", line, f"may_create pattern {problem}")
-    tasks = [replace(task, notes=tuple(notes[task.line])) if task.line in notes else task for task in tasks]
+    tasks = [
+        replace(task, notes=tuple(notes[task.line]), misplaced_claims=tuple(misplaced.get(task.line, ())))
+        if task.line in notes
+        else task
+        for task in tasks
+    ]
+    warnings.extend(warning for task in tasks for warning in task.claim_warnings())
     local = {mate.identifier(key) for key, mate in settings.teammates.items() if mate.local}
     for task in tasks:
         if task.completed or not task.assignee:

@@ -92,8 +92,10 @@ Notes:
   script arguments when `--` comes before the script name, so this preset's `npm` choice is
   `npm run --` (`npm run -- dev --host`); pnpm and yarn forward them as written. Checked with
   npm 11.16 and pnpm 12.3 using a script that prints its arguments; yarn was not checked.
-- `python-server` with `python=plain` needs a `python` command. If only `python3` exists, ask your AI to use
-  `--set python=uv` or adjust the command in the local copy and show you the change.
+- On Linux, a command that starts with `python` uses `python3` when only `python3` is on `PATH`.
+  This covers `python-server` with `python=plain`, the Django presets and `python -m venv` during setup.
+  Run and setup previews show the selected program. If both names are missing, `sk8r doctor` explains
+  how to install Python 3, for example with `sudo apt install python3` on Debian and Ubuntu.
 - `powershell-gui` is for a PowerShell 7 desktop app whose script builds its window with
   WinForms or WPF. Both ship with PowerShell 7 on Windows and load with `Add-Type`, and `pwsh`
   starts in the single-threaded apartment WPF needs, so `pwsh -NoProfile -File <script>`
@@ -145,6 +147,27 @@ PowerShell Gallery for that install. Those modules
 go into the user's module folder, outside the project, so `sk8r undo` does not remove them. These Python install commands require a project
 manifest in that folder, including when serving static files through a project environment.
 Plain Python adds no Python setup in any preset.
+
+For Django's venv setup, sk8r looks beside `manage.py` for `requirements/development.txt`,
+`requirements/dev.txt`, or `requirements-dev.txt`, in that order. It then tries `requirements.txt`
+and falls back to `requirements/base.txt` when there is no root requirements file. Existing Poetry and
+uv lockfiles keep their precedence for choosing the Python tool. Use `--set python=venv --set requirements=<file>`
+to choose a different file relative to `manage.py`. For example, Wagtail's Bakerydemo uses
+`requirements/development.txt` for local development. pip installs from the selected file as written.
+
+On Windows, `sk8r run --dry-run` and `sk8r doctor` warn if setup selects an unconditional uWSGI
+requirement, including through a local `-r` include. Its native build can fail on Windows.
+Choose the project's development file before approval. To change an existing profile, review the
+preset with `sk8r init --preset django --replace dev --set python=venv --set requirements=<file> --dry-run`,
+or update the `pip -r` argument and setup `inputs` in `sk8r.toml`.
+
+The `django` preset also previews `manage.py migrate --noinput` when it can read the default
+settings and identify a SQLite file inside the Django folder. The preview reads settings as
+text. The approved setup uses the selected Python and checks the actual database before
+migrating. A database override such as `DATABASE_URL`, a server engine, or settings sk8r
+cannot determine leaves migrations to you. The run plan and `sk8r doctor` show the command
+to run after you have prepared the database. To add this setup to an existing Django
+profile, preview `sk8r init --preset django --replace dev --dry-run`.
 
 `ready` paths are repository-relative evidence: uv uses `<folder>/.venv`, pnpm and npm use
 `<folder>/node_modules`. Poetry can put its environment outside the project, and Yarn can use

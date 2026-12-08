@@ -98,8 +98,11 @@ sk8r step new phase-2-api --from phase-2-backend            # asks once
 sk8r step new phase-2-api --from phase-2-backend --create-base --dry-run
 ```
 
-A step starts from a **claim**: an open task carrying `assigned_to` and `branch`, committed on the
-records branch. sk8r never writes the claim; the lead records it. `step new` reads the committed
+A step starts from a **claim**: an open task carrying `assigned_to` and `branch` in the trailer on its
+first line, committed on the records branch. For example, `- [ ] Build the API ·` followed on the
+same line by `` `assigned_to: gpt-6.2-sol` · `branch: phase-2-api` ``. `status`, `step new` and
+`step check` point to claim fields on continuation lines so you can move them to the first line.
+sk8r never writes the claim; the lead records it. `step new` reads the committed
 plan and settings even on the records branch, so an uncommitted claim does not count. It checks,
 in order, and refuses with nothing changed at the first failure (`refused [<code>]`):
 

@@ -1,15 +1,39 @@
 """Portable program names and a PATH lookup that never consults the current folder."""
 
 import os
+import platform
 import sys
 from pathlib import Path
 
+PYTHON_MISSING = "neither `python` nor `python3` found on PATH"
+
 
 def program_name(folder: Path, program: str) -> str:
-    """Expand only the reserved venv program token, relative to its command folder."""
+    """Expand the venv token or select the available name for bare Python on Linux."""
     if program == "{venv_python}":
         return str(folder / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python"))
+    return python_program_name(program)
+
+
+def python_program_name(program: str) -> str:
+    """Use the available PATH spelling for bare Python on Linux."""
+    if sys.platform == "linux" and program == "python" and not which(program) and which("python3"):
+        return "python3"
     return program
+
+
+def python_install_hint(program: str) -> str | None:
+    """Explain how to restore a missing bare Python program on Linux."""
+    if sys.platform != "linux" or program != "python":
+        return None
+    try:
+        release = platform.freedesktop_os_release()
+    except OSError:
+        release = {}
+    distro = {release.get("ID", ""), *release.get("ID_LIKE", "").split()}
+    if distro & {"debian", "ubuntu"}:
+        return "Install Python 3 with `sudo apt install python3`. For the `python` name, install `python-is-python3`."
+    return "Install Python 3 with your system package manager and make `python3` available on PATH."
 
 
 def _usable(candidate: str, windows: bool) -> bool:

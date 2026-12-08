@@ -59,7 +59,9 @@ def check_step(project: Path, branch: str, base: str) -> dict[str, Any]:
     config = snapshot.config
     source = snapshot.data["source"]
     records, revision, plan_path = source["branch"], source["revision"], source["plan"]
-    tasks = parse_plan(snapshot.plan_text, config).tasks
+    plan = parse_plan(snapshot.plan_text, config)
+    warnings = plan.claim_warnings(branch)
+    tasks = plan.tasks
     claims = [t for t in tasks if t.field("branch") == branch and not t.completed] or [
         t for t in tasks if t.field("branch") == branch
     ]
@@ -67,7 +69,8 @@ def check_step(project: Path, branch: str, base: str) -> dict[str, Any]:
         raise StepRefused(
             "no-claim",
             f"no task in {plan_path} on {records}@{revision[:7]} claims branch {branch!r}.",
-            "Review before the claim's lock is removed, or name the claimed branch.",
+            "\n".join(f"{plan_path}:{w.line}: {w.message}" for w in warnings)
+            or "Put `assigned_to` and `branch` on the task's first line, or name a branch that is still claimed.",
         )
     assignee = claims[0].assignee
     agents = config.agents
@@ -81,7 +84,10 @@ def check_step(project: Path, branch: str, base: str) -> dict[str, Any]:
         allowed = (*allowed, f"{FOLDER}/*.md", log_name(config, str(assignee)))
     own = [f"refs/heads/{branch}", f"^refs/heads/{base}", f"^{revision}"]
     findings: list[dict[str, str]] = []
-    info: list[dict[str, str]] = []
+    info = [
+        {"code": w.code, "subject": f"{plan_path}:{w.line}", "message": f"{plan_path}:{w.line}: {w.message}"}
+        for w in warnings
+    ]
 
     def finding(code: str, subject: str, message: str) -> None:
         findings.append({"code": code, "subject": subject, "message": message})

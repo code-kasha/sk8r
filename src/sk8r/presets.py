@@ -42,6 +42,15 @@ class PresetError(ConfigError):
 
 
 @dataclass(frozen=True)
+class Inference:
+    """Ordered evidence for a parameter value, optionally requiring regular files."""
+
+    choice: str
+    paths: tuple[str, ...]
+    files_only: bool = False
+
+
+@dataclass(frozen=True)
 class Param:
     """A preset parameter: its kind decides how a value is checked; ``choices`` exist only for ``prefix``."""
 
@@ -50,7 +59,7 @@ class Param:
     default: str
     description: str
     choices: dict[str, tuple[str, ...]]  # only for kind "prefix"
-    infer: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    infer: tuple[Inference, ...] = ()
 
     def summary(self) -> str:
         """Return ``name=default``, with the allowed choices for a ``prefix`` parameter."""
@@ -111,11 +120,11 @@ class Preset:
         for name, param in self.params.items():
             source, evidence = ("explicit" if name in (overrides or {}) else "default"), []
             if source != "explicit":
-                for choice, templates in param.infer:
+                for rule in param.infer:
                     renderer = _Renderer(self.params, values)
-                    paths = _detect_paths(templates, renderer)
-                    if all(path_present(root, path) for path in paths):
-                        values[name], source, evidence = choice, "inferred", list(paths)
+                    paths = _detect_paths(rule.paths, renderer)
+                    if all(path_present(root, path, files_only=rule.files_only) for path in paths):
+                        values[name], source, evidence = rule.choice, "inferred", list(paths)
                         break
             if source == "default" and "choices." + name in user:
                 value = user["choices." + name]
@@ -150,12 +159,41 @@ class Preset:
             return "this preset has no parameters"
         return "parameters: " + ", ".join(param.summary() for param in self.params.values())
 
-    def render(self, overrides: dict[str, str] | None = None, renames: dict[str, str] | None = None) -> dict[str, Any]:
+    def render(
+        self,
+        overrides: dict[str, str] | None = None,
+        renames: dict[str, str] | None = None,
+        *,
+        root: Path | None = None,
+    ) -> dict[str, Any]:
         """Return the ``[run]`` profiles as plain, validated ``sk8r.toml`` data."""
         issues: list[Issue] = []
         renderer = _Renderer(self.params, self._values(overrides, issues))
         run = renderer.node(self.run, ("run",))
         issues += renderer.issues
+        if not issues and root is not None and self.name == "django" and self.origin == "sk8r":
+            from sk8r.django_db import MIGRATE, local_database
+
+            directory = validate_relative(renderer.values["dir"])
+            root = root.resolve()
+            try:
+                folder = resolve_inside(root, directory)
+            except (OSError, PathError):
+                folder = None
+            if folder is not None and (db := local_database(folder)) is not None:
+                entries = run["dev"].setdefault("setup", [])
+                inputs = [source.relative_to(root).as_posix() for source in db.settings]
+                inputs.extend(path for entry in entries for path in entry.get("inputs", []))
+                prefix = self.params["python"].choices[renderer.values["python"]]
+                entries.append(
+                    {
+                        "description": "Apply Django migrations to local SQLite",
+                        "dir": directory.as_posix(),
+                        "commands": [[*prefix, *MIGRATE]],
+                        "sqlite_database": db.path.relative_to(root).as_posix(),
+                        "inputs": list(dict.fromkeys(inputs)),
+                    }
+                )
         run = _rename(run, renames or {}, issues)
         if not issues:
             issues = _config_issues(run)
@@ -587,30 +625,33 @@ class _PresetValidator(_Validator):
 
         if len(self.issues) > before or kind is None or default is None or description is None:
             return None
+        param = Param(name, kind, default, description, choices)
         infer = []
         rules = table.get("infer", [])
-        if not isinstance(rules, list) or ("infer" in table and kind != "prefix"):
-            self.problem(where + ".infer", "must be an array for a prefix parameter")
+        if not isinstance(rules, list) or ("infer" in table and kind not in ("prefix", "path")):
+            self.problem(where + ".infer", "must be an array for a prefix or path parameter")
             rules = []
         for rule in rules:
             if not isinstance(rule, dict):
                 self.problem(where + ".infer", "must contain tables")
                 continue
-            self.keys(rule, where + ".infer", ("choice", "exists"), ("choice", "exists"))
+            self.keys(rule, where + ".infer", ("choice", "exists", "files"), ("choice",))
+            if ("exists" in rule) == ("files" in rule):
+                self.problem(where + ".infer", "must specify exactly one of 'exists' or 'files'")
+                continue
+            evidence = "files" if "files" in rule else "exists"
             choice = rule.get("choice")
-            paths = self.strings(rule.get("exists"), where + ".infer.exists", allow_empty_list=False)
-            if not isinstance(choice, str) or choice not in choices:
-                self.problem(where + ".infer.choice", "must name an existing choice")
-            elif paths:
-                infer.append((choice, paths))
-        param = Param(
-            name=name, kind=kind, default=default, description=description, choices=choices, infer=tuple(infer)
-        )
+            paths = self.strings(rule[evidence], f"{where}.infer.{evidence}", allow_empty_list=False)
+            problem = check_value(param, choice) if isinstance(choice, str) else "must be a string"
+            if problem:
+                self.problem(where + ".infer.choice", problem)
+            elif isinstance(choice, str) and paths:
+                infer.append(Inference(choice, paths, files_only=evidence == "files"))
         problem = check_value(param, default)
         if problem:
             self.problem(_join(where, "default"), problem)
             return None
-        return param
+        return replace(param, infer=tuple(infer))
 
     def conditions(self, params: dict[str, Param], run: dict[str, Any]) -> None:
         """Validate preset-only conditions before rendering any choice."""
@@ -648,8 +689,8 @@ class _PresetValidator(_Validator):
         renderer.node(run, ("run",))
         _detect_paths(detect, renderer)
         for param in params.values():
-            for _, paths in param.infer:
-                _detect_paths(paths, renderer)
+            for rule in param.infer:
+                _detect_paths(rule.paths, renderer)
         self.issues += renderer.issues
         for name in params:
             if name not in renderer.used:
@@ -849,15 +890,17 @@ def _wildcard(part: str) -> re.Pattern[str]:
     return re.compile(".*".join(re.escape(piece) for piece in part.split("*")), re.DOTALL)
 
 
-def path_present(root: Path, pattern: str) -> bool:
+def path_present(root: Path, pattern: str, *, files_only: bool = False) -> bool:
     """Whether a repository-relative path exists.
 
     ``*`` matches within a name, in the last part and in at most one folder (``apps/*/app.json``);
     ``a | b`` is present when either is. Read-only. Anything unsafe, unreadable or leading
-    outside the repository counts as absent.
+    outside the repository counts as absent. ``files_only`` requires a regular file.
     """
     if ALTERNATIVES.strip() in pattern:
-        return any(path_present(root, option.strip()) for option in pattern.split(ALTERNATIVES.strip()))
+        return any(
+            path_present(root, option.strip(), files_only=files_only) for option in pattern.split(ALTERNATIVES.strip())
+        )
     try:
         relative = validate_relative(pattern)
         folders = [index for index, part in enumerate(relative.parts[:-1]) if "*" in part]
@@ -870,13 +913,19 @@ def path_present(root: Path, pattern: str) -> bool:
             matcher = _wildcard(relative.parts[index])
             with os.scandir(resolve_inside(root, base)) as entries:
                 names = sorted(e.name for e in entries if matcher.fullmatch(e.name) and e.is_dir(follow_symlinks=False))
-            return any(path_present(root, str(base / name / rest)) for name in names)
+            return any(path_present(root, str(base / name / rest), files_only=files_only) for name in names)
         if "*" not in relative.name:
-            return "*" not in pattern and resolve_inside(root, relative).exists()
+            if "*" in pattern:
+                return False
+            path = resolve_inside(root, relative)
+            return path.is_file() if files_only else path.exists()
         folder = resolve_inside(root, relative.parent)
         matcher = _wildcard(relative.name)
         with os.scandir(folder) as entries:
-            return any(matcher.fullmatch(entry.name) for entry in entries)
+            return any(
+                matcher.fullmatch(entry.name) and (not files_only or entry.is_file(follow_symlinks=False))
+                for entry in entries
+            )
     except (PathError, OSError):
         return False
 

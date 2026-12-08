@@ -4,6 +4,17 @@ All notable changes to sk8r are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and sk8r uses
 [semantic versioning](https://semver.org/) from 1.0 onwards.
 
+## [1.4.3] — 2026-12-08
+
+sk8r runs Python projects on Linux systems that only have `python3`, and Django projects start on a fresh clone: development requirements are preferred and a local SQLite database is set up with your approval.
+
+### Fixed
+
+- Linux commands that start with `python` fall back to `python3` when only `python3` is on `PATH`, including the static server and virtual environment setup. Plans show the selected program, and doctor explains how to install Python 3 when both names are missing.
+- `status`, `step new` and `step check` tell you to move misplaced claim fields to the task's first line.
+- The Django preset prefers development requirements files. On Windows, run plans and doctor warn if the selected file includes uWSGI.
+- The Django preset previews and applies migrations for a confirmed local SQLite database, and gives manual setup guidance for server or unknown databases.
+
 ## [1.4.2] — 2026-12-08
 
 Optional chat length warnings help you start a fresh chat before compaction, and a new guide explains how to use sk8r in work and client repos.
