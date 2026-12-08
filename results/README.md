@@ -1,12 +1,12 @@
 # Field results
 
-Real projects set up with sk8r inside T3 Code, recorded with what happened, what failed and what
+Real projects set up with sk8r from the shell or inside T3 Code, recorded with what happened, what failed and what
 changed in sk8r because of it. Paths are relative and no settings values are recorded.
 
 | Project | Date | Build | Result |
 |---|---|---|---|
 | [6,242 files outside the project](cyberpunk-2077.md) (not code) | 2026-12-03 | `9a4ce05` and `eb42c4a` (pre-1.4.0; features shipped in 1.4.0) | **6,242 files checkpointed; saves switched and back, all 84 identical**; 1 finding (hard links), fixed |
-| [rootstock](rootstock.md) | 2026-11-15 | `11cb62a` (public 0.1.0, fresh install) | **Fresh install, one approval → HTTP 200 in 88 s**; 5 findings (status without a plan, nested task list, optional settings shown as required, Django preset on 0.0.0.0, outdated Ctrl+R advice); undone afterwards |
+| [MDN beginner CSS example](beginner-html-site-styled.md) | 2026-12-07 | `1.4.1` (PyPI) | **HTTP 200 on Windows and Ubuntu under WSL 2** from the generated T3 server command; no app dependency setup |
 | [operations-api](operations-api.md) | 2026-11-15 | `4b9f007` (Step 2.14) | **One approval → HTTP 200 in about 11 s**; 3 T3 buttons; 346 project tests still passing |
 | [lead-platform](lead-platform.md) | 2026-11-15 | `8a5321a` → `dd9bc99` | Four attempts; each failure became a fix (8 fixes across Steps 2.10–2.14); dependencies installed, migrations ran, start not yet confirmed |
 
