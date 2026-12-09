@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from sk8r.config import Config, PackSettings
 from sk8r.patterns import PatternError, validate_pattern
 from sk8r.taskcheck import split_notes
+from sk8r.tomlwriter import toml_string
 
 _TASK = re.compile(r"^([ \t]*)[-*+] \[([ xX])\] (.*)$")
 _FIELD = re.compile(r"`([^`:\s]+)\s*:\s*([^`]*)`")
@@ -36,8 +37,8 @@ class PlanWarning:
 class Task:
     """One checklist item: its text without trailer fields, its fields and where it sits.
 
-    ``top_level`` tasks start in column zero and count for progress; ``phase_line`` is
-    ``None`` outside the counted phases.
+    ``top_level`` tasks start in column zero and count for progress within a phase;
+    ``phase_line`` is ``None`` outside the counted phases.
     """
 
     text: str
@@ -53,6 +54,13 @@ class Task:
     def field(self, key: str) -> str | None:
         """Return the first value of trailer field ``key``, or ``None`` when the task has none."""
         return next((value for name, value in self.fields if name == key), None)
+
+    @property
+    def display_title(self) -> str:
+        """Show the title without trailer remnants, bold markers or inline code fences."""
+        title = self.text.partition(" · ")[0] if self.fields else self.text
+        title = re.sub(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", r"\1", title)
+        return re.sub(r"(?<!`)(`+)(?!`)(.+?)\1(?!`)", r"\2", title).strip() or "(no title)"
 
     @property
     def assignee(self) -> str | None:
@@ -145,6 +153,8 @@ def parse_plan(text: str, settings: Config) -> Plan:
     misplaced: dict[int, list[tuple[int, str, str]]] = {}
     open_notes: int | None = None  # the task whose note lines are being collected
     phase_line = None
+    heading: tuple[int, str] | None = None
+    first_omitted: tuple[int, str] | None = None
     fence = None
     known = {mate.identifier(key) for key, mate in settings.teammates.items()}
     inactive = {mate.identifier(key) for key, mate in settings.teammates.items() if not mate.active}
@@ -173,6 +183,7 @@ def parse_plan(text: str, settings: Config) -> Plan:
         open_notes = None
         if raw.startswith("## "):
             title = raw[3:].strip()
+            heading = (line, title)
             phase_line = line if title.startswith(settings.pack.phase_prefixes) else None
             if phase_line:
                 headings.append((title, line))
@@ -182,6 +193,8 @@ def parse_plan(text: str, settings: Config) -> Plan:
         if not match:
             continue
         indent = len(match[1].expandtabs(4))
+        if indent == 0 and phase_line is None and first_omitted is None:
+            first_omitted = heading if heading is not None else (line, "")
         while stack and stack[-1][0] >= indent:
             stack.pop()
         body = match[3]
@@ -249,16 +262,22 @@ def parse_plan(text: str, settings: Config) -> Plan:
     phases = tuple(
         Phase(title, line, tuple(task for task in tasks if task.phase_line == line)) for title, line in headings
     )
-    if not any(task.top_level and task.phase_line is not None for task in tasks):
-        first = next((task for task in tasks if task.top_level), None)
-        if first is not None:
-            prefixes = " or ".join(repr(prefix) for prefix in settings.pack.phase_prefixes)
+    if first_omitted is not None:
+        line, title = first_omitted
+        counted = any(task.top_level and task.phase_line is not None for task in tasks)
+        code = "uncounted-tasks" if counted else "no-counted-tasks"
+        summary = "some checklist tasks are missing from progress" if counted else "no checklist tasks are counted"
+        prefixes = " or ".join(repr(prefix) for prefix in settings.pack.phase_prefixes)
+        advice = f"Put tasks below a ## heading that starts with {prefixes}"
+        if title:
             warn(
-                "no-counted-tasks",
-                first.line,
-                f"no checklist tasks are counted. Put tasks below a ## heading that starts with {prefixes}, "
-                "or set pack.phase_prefixes to match your headings.",
+                code,
+                line,
+                f"{summary}. First omitted heading: ## {title}. "
+                f"{advice}, or add {toml_string(title)} to pack.phase_prefixes.",
             )
+        else:
+            warn(code, line, f"{summary}. {advice}, or add a heading and include it in pack.phase_prefixes.")
     return Plan(phases, tuple(tasks), tuple(sorted(warnings, key=lambda item: item.line)))
 
 

@@ -46,6 +46,23 @@ class SetupTests(TempDirTestCase):
         self.assertIn("command:", out)
         self.assertIn("work/marker", out)
 
+    def test_setup_preview_notes_only_recognized_current_user_module_installs(self):
+        commands = [
+            ["pwsh", "-NoProfile", "-Command", "Install-PSResource", "-Scope", "CurrentUser", "-Name", "Pester"],
+            ["pwsh", "-ExecutionPolicy", "Bypass", "-c", "Install-Module -Scope:'CurrentUser' -Name Pester"],
+            ["pwsh", "-Command", "Install-PSResource -Scope AllUsers -Name Pester"],
+            ["pwsh", "-File", "app.ps1", "-Command", "Install-PSResource -Scope CurrentUser"],
+            ["pwsh", "-Command", "Write-Output 'Install-PSResource -Scope CurrentUser'"],
+        ]
+        self.write(commands)
+        code, out, err = self.cli("--dry-run")
+        self.assertEqual((code, err), (0, ""))
+        note = "    Installs PowerShell modules for your user account. sk8r undo leaves them installed."
+        self.assertEqual(out.splitlines().count(note), 2)
+        for command in commands[:2]:
+            self.assertIn(f"  command: {json.dumps(command)}\n{note}\n", out)
+        self.assertIn("Dry run: nothing executed.", out)
+
     def test_invalid_config(self):
         for extra in ("typo = true\n", 'ready = ["../escape"]\n'):
             self.write(extra=extra if extra.startswith("typo") else "")

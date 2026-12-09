@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import tomllib
 from pathlib import Path
 from unittest import mock, skipIf, skipUnless
 
@@ -25,6 +26,11 @@ class AdoptionTests(TempDirTestCase):
 
     def cli(self, *args):
         return run_cli("pack", "init", "--project", str(self.root), *args)
+
+    def run_setup(self, *args):
+        return run_cli(
+            "run", "--project", str(self.root), "--t3", "off", "--no-setup", "--no-env", "--no-verify", *args
+        )
 
     def test_nested_task_lists(self):
         from sk8r.packinit import detect_plan
@@ -114,10 +120,35 @@ class AdoptionTests(TempDirTestCase):
         ):
             self.assertFalse((self.root / name).exists(), name)
 
+    def test_adopted_unborn_branch_only_needs_its_first_commit(self):
+        self.assertEqual(self.cli("--yes")[0], 0)
+        args = ("--project", str(self.root))
+        message = "This repository has no commits yet."
+        fix = "Review and commit the generated files to make the repository's first commit."
+        for command in ("status", "pack"):
+            with self.subTest(command=command):
+                code, _, err = run_cli(command, *args)
+                self.assertEqual(code, 1)
+                self.assertIn(f"{message} {fix}", err)
+                self.assertNotIn("fatal:", err)
+        code, out, err = run_cli("doctor", "--json", *args)
+        self.assertEqual((code, err), (1, ""))
+        findings = json.loads(out)["findings"]
+        (finding,) = [item for item in findings if item["subject"] == "repository" and item["level"] != "ok"]
+        self.assertEqual(finding["code"], "repository-no-commit")
+        self.assertEqual(finding["message"], message)
+        self.assertEqual(finding["fix"]["text"], fix)
+
+        self.git("add", ".")
+        self.git("commit", "-qm", "first commit")
+        code, out, err = run_cli("status", "--json", *args)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(json.loads(out)["progress"], {"completed": 0, "total": 2})
+
     def test_work_repo_instructions_in_both_adoption_modes(self):
         for general in (False, True):
             with self.subTest(general=general):
-                writes, _ = plan_adoption(self.root, general=general)
+                writes = plan_adoption(self.root, general=general).writes
                 agents = next(write.new for write in writes if write.path.name == "AGENTS.md")
                 self.assertIn(
                     b"In a work or client repo, check the team's rules. Until the team agrees, never stage, commit or merge "
@@ -157,6 +188,44 @@ class AdoptionTests(TempDirTestCase):
         for name, raw in files.items():
             self.assertEqual((self.root / name).read_bytes(), raw, name)
 
+    def test_uncounted_tasks_warn_in_preview_briefing_refresh_and_status(self):
+        plan = self.root / "TODO.md"
+        original = b"## Phase 1\n- [x] Pick a name.\n\n## Next\n- [ ] Ship one thing.\n"
+        plan.write_bytes(original)
+        self.git("add", "TODO.md")
+        self.git("commit", "-qm", "existing plan")
+        code, out, err = self.cli("--dry-run", "--json")
+        self.assertEqual((code, err), (0, ""))
+        (note,) = [note for note in json.loads(out)["notes"] if note.startswith("Warning:")]
+        self.assertIn("uncounted-tasks (TODO.md:4)", note)
+        self.assertIn('add "Next" to pack.phase_prefixes', note)
+        self.assertFalse((self.root / "sk8r.toml").exists())
+
+        code, out, err = self.cli("--yes")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(note, out)
+        self.assertEqual(plan.read_bytes(), original)
+        pack = self.root / "docs/context-pack.md"
+        warning = "`uncounted-tasks` `TODO.md:4`"
+        self.assertIn(warning, pack.read_text(encoding="utf-8").split("**Warnings**", 1)[1])
+
+        args = ("--project", str(self.root))
+        plan.write_bytes(original.replace(b"## Next", b"\n## Next"))
+        self.assertEqual(run_cli("pack", *args)[0], 0)
+        self.assertIn(warning.replace(":4", ":5"), pack.read_text(encoding="utf-8"))
+        code, out, err = run_cli("status", *args)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("uncounted-tasks L5", out)
+        self.assertIn("## Next", out)
+
+        with (self.root / "sk8r.toml").open("a", encoding="utf-8") as config:
+            config.write('\n[pack]\nphase_prefixes = ["Phase ", "Next"]\n')
+        self.assertEqual(run_cli("pack", *args)[0], 0)
+        briefing = pack.read_text(encoding="utf-8")
+        self.assertIn("1/2 tasks done", briefing)
+        self.assertIn("Ship one thing.", briefing)
+        self.assertNotIn("uncounted-tasks", briefing)
+
     def test_detection_and_configured_paths(self):
         for name in ("TODO.md", "todo.md", "custom.md"):
             with self.subTest(name=name):
@@ -167,11 +236,11 @@ class AdoptionTests(TempDirTestCase):
                     config.write_text(
                         'schema_version = 1\n[project]\nname = "x"\nplan = "custom.md"\npack = "brief.md"\n'
                     )
-                writes, notes = plan_adoption(self.root)
-                self.assertNotIn(target, [write.path for write in writes])
+                adoption = plan_adoption(self.root)
+                self.assertNotIn(target, [write.path for write in adoption.writes])
                 if name == "custom.md":
-                    self.assertTrue(notes)
-                    self.assertIn(self.root / "brief.md", [write.path for write in writes])
+                    self.assertTrue(adoption.notes)
+                    self.assertIn(self.root / "brief.md", [write.path for write in adoption.writes])
                 target.unlink()
 
     def test_agents_block_replaced(self):
@@ -214,6 +283,57 @@ class AdoptionTests(TempDirTestCase):
         pack.write_bytes(pack.read_bytes() + b"changed")
         self.assertEqual(run_cli("undo", "--yes", "--project", str(self.root))[0], 1)
         self.assertTrue(pack.read_bytes().endswith(b"changed"))
+
+    def test_adoption_on_feature_explains_where_configuration_must_land(self):
+        self.git("commit", "--allow-empty", "-qm", "initial")
+        self.git("switch", "-qc", "feature/demo")
+        code, out, err = self.cli("--dry-run", "--json")
+        self.assertEqual((code, err), (0, ""))
+        preview = json.loads(out)
+        self.assertFalse(any("Refresh the pack" in step for step in preview["plan"]))
+        warning = next(note for note in preview["notes"] if note.startswith("Warning:"))
+        self.assertIn("You are on branch 'feature/demo'", warning)
+        self.assertIn("sk8r status and sk8r pack read sk8r.toml and the plan from records branch 'main'", warning)
+        self.assertIn("Commit the adoption files on 'main', or merge them into it", warning)
+        self.assertFalse((self.root / "sk8r.toml").exists())
+
+        code, out, err = self.cli("--yes")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(warning, out)
+        self.assertTrue(out.splitlines()[-1].startswith("Commit the adoption files on 'main', or merge them into it"))
+        self.assertNotIn(b"Generated by", (self.root / "docs/context-pack.md").read_bytes())
+        self.git("add", ".")
+        self.git("commit", "-qm", "adoption on feature")
+        args = ("--project", str(self.root))
+        for command in ("status", "pack"):
+            with self.subTest(command=command):
+                code, _, err = run_cli(command, *args)
+                self.assertEqual(code, 1)
+                self.assertIn("sk8r.toml exists in the working tree but is missing from records branch 'main'", err)
+                self.assertIn("Commit sk8r.toml on 'main' or merge it there", err)
+                self.assertIn("set [project] records_branch in sk8r.toml", err)
+        code, out, err = run_cli("doctor", "--json", *args)
+        self.assertEqual((code, err), (0, ""))
+        finding = next(item for item in json.loads(out)["findings"] if item["code"] == "records-config-missing")
+        self.assertEqual(finding["level"], "warn")
+        self.assertIn(
+            "sk8r.toml exists in the working tree but is missing from records branch 'main'", finding["message"]
+        )
+        self.assertIn("Commit sk8r.toml on 'main' or merge it there", finding["fix"]["text"])
+
+        # Put the adoption commit on the records branch in this temporary repository.
+        self.git("update-ref", "refs/heads/main", "HEAD")
+        self.assertEqual(run_cli("status", *args)[0], 0)
+        code, out, err = run_cli("doctor", "--json", *args)
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn("records-config-missing", out)
+        self.git("switch", "-q", "main")
+        code, out, err = self.cli("--dry-run")
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn("Warning: You are on", out)
+        self.assertIn("Refresh the pack's generated block", out)
+        self.assertEqual(run_cli("pack", *args)[0], 0)
+        self.assertIn(b"Generated by", (self.root / "docs/context-pack.md").read_bytes())
 
     def test_custom_markers(self):
         (self.root / "sk8r.toml").write_text(
@@ -274,11 +394,11 @@ class AdoptionTests(TempDirTestCase):
 
     def test_untracked_spelling_and_tracked_precedence(self):
         (self.root / "todo.md").write_text("tasks")
-        writes, _ = plan_adoption(self.root)
+        writes = plan_adoption(self.root).writes
         self.assertIn(b'plan = "todo.md"', next(w.new for w in writes if w.path.name == "sk8r.toml"))
         self.git("add", "todo.md")
         with mock.patch.object(Path, "iterdir", return_value=iter([self.root / "TODO.md"])):
-            writes, _ = plan_adoption(self.root)
+            writes = plan_adoption(self.root).writes
         self.assertIn(b'plan = "todo.md"', next(w.new for w in writes if w.path.name == "sk8r.toml"))
 
     def test_plan_wording_new_and_existing(self):
@@ -340,6 +460,135 @@ class AdoptionTests(TempDirTestCase):
                 )
                 self.assertEqual(result[0], 0, result)
                 self.assertIn("context pack", result[1])
+                master_hint = "--master" if flags else "--pack --master"
+                self.assertIn(f"No master model chosen; set one with {master_hint} NAME", result[2])
+
+    def test_run_off_records_branch_previews_deferred_refresh_with_flag_or_defaults(self):
+        self.git("commit", "--allow-empty", "-qm", "initial")
+        self.git("branch", "records")
+        self.git("switch", "-qc", "feature/demo")
+        config = self.root / "sk8r.toml"
+        config.write_text(
+            'schema_version = 1\n[project]\nname = "test"\nrecords_branch = "records"\n', encoding="utf-8"
+        )
+        defaults = self.tmp / "defaults.toml"
+        defaults.write_text("schema_version = 1\n[pack]\nadopt = true\n", encoding="utf-8")
+        for global_flags, pack_flags in (((), ("--pack",)), (("--defaults", str(defaults)), ())):
+            with self.subTest(pack_flags=pack_flags):
+                code, out, err = run_cli(
+                    *global_flags,
+                    "run",
+                    "--project",
+                    str(self.root),
+                    "--preset",
+                    "python-server",
+                    "--t3",
+                    "off",
+                    "--json",
+                    "--dry-run",
+                    *pack_flags,
+                )
+                self.assertEqual(code, 0, err)
+                self.assertIn("read sk8r.toml and the plan from records branch 'records'", err)
+                self.assertIn("Commit the adoption files on 'records', or merge them into it", err)
+                steps = [step for step in json.loads(out)["plan"] if step["action"] == "context pack"]
+                self.assertTrue(steps)
+                self.assertFalse(any("refresh" in step["path"] for step in steps))
+        self.assertFalse((self.root / "docs/context-pack.md").exists())
+
+    def test_run_pack_previews_and_records_models(self):
+        self.git("commit", "--allow-empty", "-qm", "initial")
+        flags = ("--preset", "python-server", "--pack", "--master=demo", "--model", "helper", "--model", "qwen3:8b")
+        config_path = self.root / "sk8r.toml"
+        code, out, err = self.run_setup("--dry-run", "--json", *flags)
+        self.assertEqual(code, 0, err)
+        config_step = next(
+            step
+            for step in json.loads(out)["plan"]
+            if step["action"] == "context pack" and step["path"] == str(config_path)
+        )
+        self.assertIn("record master demo (demo) and other models helper, qwen3:8b", config_step["description"])
+        self.assertFalse(config_path.exists())
+
+        code, out, err = self.run_setup("--yes", *flags)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(config_step["description"], out)
+        config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+        self.assertEqual(config["agents"]["lead"], "demo")
+        self.assertEqual({entry["model"] for entry in config["teammates"].values()}, {"demo", "helper", "qwen3:8b"})
+        code, out, err = run_cli("team", "--project", str(self.root), "--json")
+        self.assertEqual((code, err), (0, ""))
+        team = json.loads(out)
+        self.assertEqual(team["lead"], "demo")
+        self.assertEqual({mate["identifier"] for mate in team["teammates"]}, {"demo", "helper", "qwen3:8b"})
+
+    def test_run_reports_profile_configuration_before_and_after_writing_it(self):
+        self.assertEqual(self.cli("--yes")[0], 0)
+        self.git("add", ".")
+        self.git("commit", "-qm", "briefing only")
+        config = self.root / "sk8r.toml"
+        before = config.read_bytes()
+        preset = ("--preset", "python-server", "--set", "port=18009")
+        for flags, value, reason in (
+            ((*preset, "--dry-run"), False, "would create"),
+            ((*preset, "--yes"), True, "configuration written"),
+            (("--dry-run",), True, "configuration exists"),
+        ):
+            with self.subTest(reason=reason):
+                code, out, err = self.run_setup("--json", *flags)
+                self.assertEqual(code, 0, err)
+                state = json.loads(out)["states"]["serve"]["configured"]
+                self.assertEqual(state, {"value": value, "reason": reason})
+                if not value:
+                    self.assertEqual(config.read_bytes(), before)
+
+    def test_run_pack_carries_models_through_interactive_approval(self):
+        self.git("commit", "--allow-empty", "-qm", "initial")
+        flags = ("--preset", "python-server", "--pack", "--master", "demo", "--model", "helper")
+        config_path = self.root / "sk8r.toml"
+        for answer in ("no", "yes"):
+            with (
+                self.subTest(answer=answer),
+                mock.patch("sys.stdin.isatty", return_value=True),
+                mock.patch("builtins.input", return_value=answer) as confirm,
+            ):
+                code, out, _ = self.run_setup(*flags)
+                self.assertEqual(code, 0 if answer == "yes" else 1, out)
+                self.assertIn("record master demo (demo) and other models helper", out)
+                confirm.assert_called_once_with()
+                self.assertEqual(config_path.exists(), answer == "yes")
+        self.assertEqual(tomllib.loads(config_path.read_text(encoding="utf-8"))["agents"]["lead"], "demo")
+
+    def test_run_pack_model_usage_and_validation(self):
+        defaults = self.tmp / "defaults.toml"
+        defaults.write_text("schema_version = 1\n[pack]\nadopt = true\n", encoding="utf-8")
+        for flag in ("--master", "--model"):
+            with self.subTest(flag=flag):
+                code, _, err = run_cli("--defaults", str(defaults), "run", flag, "demo")
+                self.assertEqual(code, 2)
+                self.assertIn("require sk8r run --pack", err)
+
+        for flags, error in (
+            (("--master", "demo", "--master", "second"), "pass --master once"),
+            (("--master", "bad|name"), "not a usable model name"),
+            (("--model", "helper"), "choose the one master with --master"),
+        ):
+            with self.subTest(flags=flags):
+                code, _, err = self.run_setup("--preset", "python-server", "--pack", "--dry-run", *flags)
+                self.assertEqual(code, 1)
+                self.assertIn(error, err)
+        self.assertFalse((self.root / "sk8r.toml").exists())
+
+    def test_run_pack_master_hint_names_an_accepted_flag(self):
+        self.git("commit", "--allow-empty", "-qm", "initial")
+        flags = ("--preset", "python-server", "--pack", "--dry-run")
+        code, out, err = self.run_setup(*flags)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("No master model chosen; set one with --master NAME", out)
+        code, out, err = self.run_setup(*flags, "--master", "demo")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("record master demo (demo)", out)
+        self.assertNotIn("No master model chosen", out)
 
     def test_external_hooks_and_undo(self):
         folder = self.tmp / "external-hooks"
@@ -425,7 +674,7 @@ class AdoptionTests(TempDirTestCase):
                     if patched
                     else mock.patch("sk8r.packinit.os.path.relpath", wraps=os.path.relpath)
                 ):
-                    writes, _ = plan_adoption(self.root, hook=True)
+                    writes = plan_adoption(self.root, hook=True).writes
                 hook = next(w for w in writes if w.path.name == "pre-commit")
                 self.assertIn((folder / "pre-commit").as_posix(), hook.description)
 

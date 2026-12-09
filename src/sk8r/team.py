@@ -47,7 +47,7 @@ def team_facts(config: Config, plan_text: str) -> dict[str, Any]:
                 if identifier == lead
                 else list(mate.may_create),
                 "trailer": "Co-Authored-By: " + mate.trailer_text(key),
-                "open_tasks": [{"line": t.line, "task": t.text, "branch": t.field("branch")} for t in mine],
+                "open_tasks": [{"line": t.line, "task": t.display_title, "branch": t.field("branch")} for t in mine],
             }
         )
     known = {m["identifier"] for m in mates}
@@ -100,7 +100,8 @@ def render_team(data: dict[str, Any]) -> str:
     lines.append(f"Lead: {data['lead'] or 'none ([agents] lead is not set)'}")
     if agents is not None:
         lines.append(f"Agreement: {agents['agreement']}; entry files: {', '.join(agents['entry_files']) or 'none'}")
-        lines.append("Records (lead only, on the records branch): " + ", ".join(agents["records"]))
+        lines.append("Records (lead only, on the records branch):")
+        lines += [f"  {path}" for path in agents["records"]]
         if agents["never_create"]:
             lines.append("Nobody commits: " + ", ".join(agents["never_create"]))
         if agents["checks"]:
@@ -131,10 +132,14 @@ def render_team(data: dict[str, Any]) -> str:
         lines.append(f"    may create: {may}")
         lines.append(f"    trailer: {mate['trailer']}")
         tasks = mate["open_tasks"]
+        task_limit = 5
         lines.append(f"    open tasks: {len(tasks)}")
         lines += [
-            f"      L{t['line']}: {t['task']}" + (f" (branch {t['branch']})" if t["branch"] else "") for t in tasks
+            f"      L{t['line']}: {t['task']}" + (f" (branch {t['branch']})" if t["branch"] else "")
+            for t in tasks[:task_limit]
         ]
+        if len(tasks) > task_limit:
+            lines.append(f"      and {len(tasks) - task_limit} more; see `sk8r status`")
     if data["unknown_assignees"]:
         lines.append("Assignees not in the registry: " + ", ".join(data["unknown_assignees"]))
     if data["unassigned_open_tasks"]:

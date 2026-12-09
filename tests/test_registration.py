@@ -32,6 +32,30 @@ class RegistrationTests(TempDirTestCase):
     def cli(self, *args):
         return run_cli("run", "--no-setup", "--no-env", "--no-verify", "--project", str(self.root), *args)
 
+    def test_run_preview_flags_the_powershell_preset_installs_in_text_and_json(self):
+        self.target.unlink()
+        (self.root / "App.ps1").touch()
+        (self.root / "RequiredResources.psd1").touch()
+        args = ("run", "--preset", "powershell-gui", "--dry-run", "--t3", "off", "--project", str(self.root))
+        note = "Installs PowerShell modules for your user account. sk8r undo leaves them installed."
+        with patch("sk8r.run.diagnose", return_value=Report(())):
+            code, out, err = run_cli(*args)
+            self.assertEqual((code, err), (0, ""))
+            lines = out.splitlines()
+            note_indexes = [i for i, line in enumerate(lines) if line.strip() == note]
+            self.assertEqual(len(note_indexes), 2)
+            for index in note_indexes:
+                self.assertIn("Install-PSResource", lines[index - 1])
+                self.assertIn("-Scope CurrentUser", lines[index - 1])
+            code, out, err = run_cli(*args, "--json")
+            self.assertEqual(code, 0, err)
+        entries = [item for item in json.loads(out)["plan"] if item["action"] == "setup"]
+        self.assertEqual([item["profile"] for item in entries], ["dev", "check"])
+        for item in entries:
+            self.assertEqual(item["command_notes"], {"0": note})
+            self.assertIn("-Scope", item["commands"][0])
+        self.assertFalse(self.target.exists())
+
     def test_here_order_failure_cwd_and_refs(self):
         self.write(
             [
@@ -160,7 +184,19 @@ class RegistrationTests(TempDirTestCase):
         self.target.unlink()
         code, out, _ = self.cli("--dry-run")
         self.assertEqual(code, 1)
-        self.assertIn("No preset matches this repository; choose one with --preset: ", out)
+        self.assertIn("No preset matches this repository.", out)
+        self.assertIn("`sk8r presets list`", out)
+        self.assertIn("`sk8r pack init --dry-run`", out)
+        self.assertIn("custom profile in sk8r.toml", out)
+        self.assertIn("docs/run.md#custom-profiles", out)
+        self.assertFalse(self.target.exists())
+        (self.root / "package.json").write_text("{}", encoding="utf-8")
+        code, out, _ = self.cli("--dry-run")
+        self.assertEqual(code, 1)
+        self.assertIn("No preset fully matches", out)
+        self.assertIn("`sk8r pack init --dry-run`", out)
+        self.assertIn("custom profile in sk8r.toml", out)
+        (self.root / "package.json").unlink()
         with patch("sk8r.run.diagnose", return_value=Report(())):
             code, out, _ = self.cli("--preset", "python-server", "--set", "python=plain", "--dry-run", "--json")
             self.assertEqual(code, 0)

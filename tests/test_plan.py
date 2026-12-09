@@ -89,7 +89,9 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(plan.tasks[2].parent_line, 4)
         self.assertEqual(plan.tasks[3].text, "Unicode café")
         self.assertEqual([task.line for task in next_tasks(plan, settings.pack)], [9, 17, 18])
-        self.assertEqual([(w.code, w.line) for w in plan.warnings], [("lock-without-assignee", 11)])
+        self.assertEqual(
+            [(w.code, w.line) for w in plan.warnings], [("uncounted-tasks", 10), ("lock-without-assignee", 11)]
+        )
         task: Any = plan.tasks[0]  # untyped, so the type checker allows the assignment the dataclass rejects
         with self.assertRaises(FrozenInstanceError):
             task.text = "changed"
@@ -105,6 +107,7 @@ class PlanTests(unittest.TestCase):
             [
                 ("duplicate-field", 2),
                 ("duplicate-branch", 2),
+                ("uncounted-tasks", 3),
                 ("unknown-teammate", 4),
                 ("duplicate-branch", 4),
                 ("lock-without-assignee", 5),
@@ -134,6 +137,17 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(plan.tasks[0].text, "Keep `x: y`")
         self.assertEqual(plan.tasks[0].field("custom"), "café")
         self.assertIsNone(parse_plan("## Phase 1\n- [x] Done", config()).current_phase)
+
+    def test_uncounted_warning_points_to_first_section_with_top_level_tasks(self):
+        plan = parse_plan(
+            "## Phase 1\n- [x] Done\n## Example\n~~~\n- [ ] Hidden\n~~~\n  - [ ] Indented\n"
+            '## Say "hello"\n- [x] Omitted\n## Later\n- [ ] Also omitted\n',
+            config(),
+        )
+        (warning,) = plan.warnings
+        self.assertEqual((warning.code, warning.line), ("uncounted-tasks", 8))
+        self.assertIn('## Say "hello"', warning.message)
+        self.assertIn(r'add "Say \"hello\"" to pack.phase_prefixes', warning.message)
 
     def test_inline_code_and_fence_indentation(self):
         for opening in ("```sk8r run``` is the command", "    ```", "\t```"):
@@ -167,4 +181,6 @@ class PlanTests(unittest.TestCase):
         self.assertEqual([t.text for t in next_tasks(plan, config().pack)], ["Parent", "Detail task"])
         self.assertEqual(plan.tasks[4].parent_line, 7)
         self.assertFalse(plan.tasks[4].top_level)
-        self.assertEqual([(w.code, w.line) for w in plan.warnings], [("lock-without-assignee", 1)])
+        self.assertEqual(
+            [(w.code, w.line) for w in plan.warnings], [("lock-without-assignee", 1), ("uncounted-tasks", 1)]
+        )

@@ -60,6 +60,13 @@ def model(name: str) -> Model:
     return Model(name, name, "Custom or local")
 
 
+def parse_model_choices(masters: list[str] | None, others: list[str] | None) -> tuple[Model | None, list[Model]]:
+    """Validate the shared adoption flags for one master and any number of other models."""
+    if masters and len(masters) > 1:
+        raise ValueError("A project has one master: pass --master once, and --model for each other model.")
+    return model(masters[0]) if masters else None, [model(name) for name in others or []]
+
+
 def _menu() -> str:
     lines = [f"  {number}. {item.name}" for number, item in enumerate(COMMON, 1)]
     return "\n".join([*lines, f"  {len(COMMON) + 1}. Another or local model (type its name)"])

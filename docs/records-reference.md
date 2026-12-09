@@ -6,8 +6,13 @@
 plan was read from, progress per phase, the current phase, next tasks per teammate, branch
 locks and plan warnings.
 
-If the plan contains checklist tasks but none are counted, look for `no-counted-tasks`. Ask your AI to put the tasks
-below a `##` heading starting with `Phase ` or `Before Phase`, or set `[pack] phase_prefixes` to match your headings.
+The generated briefing shows the first five warnings. `sk8r status` shows the full list.
+
+If top-level checklist tasks fall outside counted sections, adoption shows a warning in its preview, and refresh
+and `sk8r status` include it in their warning lists. Look for `uncounted-tasks` when some tasks are omitted or
+`no-counted-tasks` when all are omitted. The warning points to the first affected `##` heading, or to the first
+omitted checkbox if it has no heading. Ask your AI to move the tasks below a `##` heading starting with a counted
+prefix (`Phase ` or `Before Phase` by default), or add the heading title to `[pack] phase_prefixes`.
 
 **The records branch.** Ask your AI to set `[project] records_branch` if you need to choose it. When it is not set, sk8r uses the
 local `main` branch if it exists, otherwise `master`, otherwise the branch you have checked out
@@ -16,8 +21,10 @@ HEAD in a repository with neither `main` nor `master` needs the setting: `status
 `pack` and the commit hook skip. A configured branch that does not exist keeps its error in
 `status` and its `records-branch-missing` warning in doctor.
 
-On any branch other than the records branch it reads the records
-branch's committed plan without switching. `sk8r status --json` gives the same facts as one
+On any other branch, `sk8r status` reads the records branch's committed `sk8r.toml` and plan
+without switching. If `sk8r.toml` exists in the working tree and is missing from the records branch,
+`sk8r status` and `sk8r pack` explain how to land it there or choose a different records branch.
+Doctor reports this as `records-config-missing`. `sk8r status --json` gives the same facts as one
 versioned object. It never writes.
 
 Status JSON version 1 includes `task_list.available` and `task_list.suggestion`. When the default
@@ -35,8 +42,11 @@ Dry runs write nothing.
 them. Existing configured values win and are reported. Adoption detects `TODO.md`
 or `todo.md`, or creates a minimal phased list. Existing task lists and handwritten
 pack content are preserved. It creates or extends `sk8r.toml`, adds a marked
-start-here block to `AGENTS.md`, creates or extends `CLAUDE.md` so Claude loads it, then refreshes on
-the records branch without staging.
+start-here block to `AGENTS.md`, and creates or extends `CLAUDE.md` so Claude loads it. On the records
+branch it refreshes the briefing without staging. On a feature branch, the preview names the records
+branch and tells you where the adoption files must land. After approval, commit the files on the
+records branch or merge them there through your usual workflow so `sk8r status` can read them and
+`sk8r pack` can refresh the briefing on that branch.
 The packaged briefing includes agent rules, next task, open questions and trimming
 rules for the 10 KB snapshot.
 
@@ -65,8 +75,8 @@ sk8r pack --dry-run    show the block that would be written
 sk8r pack --check      exit 3 if the block is stale, 0 if current
 ```
 
-Markers must each be alone on a line, starting in the first column. On any other branch the
-command does nothing and exits 0.
+Markers must each be alone on a line, starting in the first column. With readable records on another
+branch, refresh skips and exits 0.
 
 ### The master model and the other models
 

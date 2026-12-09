@@ -17,6 +17,11 @@ See [where sk8r works](../README.md#where-it-works).
 
 See [All commands](commands.md) for a summary. Use `sk8r <command> --help` for the options a command accepts.
 
+In an interactive terminal, bare `sk8r` shows the sk8r mark before the usage help, and `sk8r --version`
+shows the version alongside the mark. Set `NO_COLOR` for the same layout in plain text.
+The banner says “Built and tested on Windows. Not tested on Linux, macOS or other terminals.”
+With redirected output, `sk8r --version` prints only the version line.
+
 ## Options every command takes
 
 Use these shared options where the command's help lists them.

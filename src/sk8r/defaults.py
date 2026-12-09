@@ -350,22 +350,20 @@ def command(args: Any) -> int:
             }
             for key, value in {**BUILTINS, **values}.items()
         }
-        effective["path"] = {
-            "value": str(path),
-            "source": "flag"
-            if OVERRIDE.get() is not None
-            else "env"
-            if os.environ.get("SK8R_DEFAULTS")
-            else "built-in",
-        }
+        path_source = "flag" if OVERRIDE.get() is not None else "env" if os.environ.get("SK8R_DEFAULTS") else "built-in"
         if os.environ.get("SK8R_T3_SETTINGS"):
             effective["t3.settings"] = {"value": os.environ["SK8R_T3_SETTINGS"], "source": "env"}
         effective["t3.settings"]["value"] = str(Path(effective["t3.settings"]["value"]).expanduser())
-        print(
-            json.dumps(effective)
-            if args.json
-            else "\n".join(f"{k}: {v['value']} ({v['source']})" for k, v in effective.items())
-        )
+        if args.json:
+            effective["path"] = {"value": str(path), "source": path_source}
+            print(json.dumps(effective))
+        else:
+            selected_by = {"flag": " (--defaults)", "env": " (SK8R_DEFAULTS)"}.get(path_source, "")
+            lines = [f"Defaults file: {path}{selected_by}"]
+            for key, setting in effective.items():
+                value = setting["value"]
+                lines.append(f"{key}: not set" if value is None else f"{key}: {value} ({setting['source']})")
+            print("\n".join(lines))
         return 0
     print(path)
     return 0

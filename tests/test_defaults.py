@@ -26,6 +26,20 @@ class DefaultsTests(TempDirTestCase):
     def write(self, text):
         self.path.write_text("schema_version = 1\n" + text, encoding="utf-8")
 
+    def test_show_names_the_defaults_file_and_marks_unset_values(self):
+        with patch.dict(os.environ), patch.object(defaults, "defaults_path", return_value=self.path):
+            del os.environ["SK8R_DEFAULTS"]
+            code, text, err = run_cli("defaults")
+            self.assertEqual(code, 0, err)
+            self.assertEqual(text.splitlines()[0], f"Defaults file: {self.path}")
+            self.assertIn("t3.project.model: not set", text.splitlines())
+            self.assertIn("run.launcher: auto (built-in)", text.splitlines())
+        self.assertIn(f"Defaults file: {self.path} (SK8R_DEFAULTS)", run_cli("defaults")[1])
+        self.assertIn(f"Defaults file: {self.path} (--defaults)", run_cli("--defaults", str(self.path), "defaults")[1])
+        data = json.loads(run_cli("defaults", "--json")[1])
+        self.assertIsNone(data["t3.project.model"]["value"])
+        self.assertEqual(data["path"], {"value": str(self.path), "source": "env"})
+
     def test_model_forms_and_errors(self):
         for value in ("claudeAgent/claude-opus-5-5", '{ instance = "claudeAgent", model = "claude-opus-5-5" }'):
             self.assertEqual(run_cli("defaults", "set", "t3.project.model", value)[0], 0)

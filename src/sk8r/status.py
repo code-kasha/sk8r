@@ -5,7 +5,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from sk8r.config import Config, ConfigError, ProjectSettings, load_config, parse_config
+from sk8r.config import CONFIG_PREVIEW_HINT, Config, ConfigError, ProjectSettings, load_config, parse_config
 from sk8r.finish import status_facts as job_facts
 from sk8r.finish import status_lines as finish_lines
 from sk8r.git import GitError, PrivateLinkError, find_root, run_git, run_git_bytes
@@ -13,7 +13,13 @@ from sk8r.jobs import read_notes
 from sk8r.paths import resolve_inside
 from sk8r.plan import Task, next_tasks, parse_plan
 from sk8r.questions import status_lines
-from sk8r.records import resolve_records_branch
+from sk8r.records import (
+    FIRST_COMMIT_FIX,
+    NO_COMMITS,
+    missing_records_config,
+    missing_records_config_fix,
+    resolve_records_branch,
+)
 
 # The status model is plain JSON-ready data: `sk8r status --json` prints it as it is.
 StatusData = dict[str, Any]
@@ -51,7 +57,7 @@ def plan_facts(text: str, config: Config) -> StatusData:
     plan = parse_plan(text, config)
 
     def task(t: Task) -> dict[str, Any]:
-        return {"task": t.text, "assignee": t.assignee, "branch": t.field("branch"), "line": t.line}
+        return {"task": t.display_title, "assignee": t.assignee, "branch": t.field("branch"), "line": t.line}
 
     groups: dict[str | None, list[dict[str, Any]]] = {}
     names = {m.model or key: m.display_name for key, m in config.teammates.items()}
@@ -131,7 +137,15 @@ def gather_snapshot(project: Path, *, committed_only: bool = False) -> Snapshot:
     try:
         head = run_git(["rev-parse", "--verify", "HEAD"], root).strip()
     except GitError as exc:
-        raise GitError(f"no commits yet or HEAD cannot be read: {exc}") from exc
+        try:
+            state = run_git(
+                ["--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=no"], root
+            )
+        except GitError:
+            state = ""
+        if "# branch.oid (initial)" in state.splitlines():
+            raise GitError(f"{NO_COMMITS} {FIRST_COMMIT_FIX}") from exc
+        raise GitError(f"Cannot read this repository's HEAD. Run `git status` to check the checkout.\n{exc}") from exc
     branch = run_git(["rev-parse", "--abbrev-ref", "HEAD"], root).strip()
     branch = None if branch == "HEAD" else branch
     dirty = dirty_counts(
@@ -161,6 +175,10 @@ def gather_snapshot(project: Path, *, committed_only: bool = False) -> Snapshot:
         kind = "sk8r.toml" if str(path) == "sk8r.toml" else f"plan {path}"
         entries = run_git_bytes(["ls-tree", "-r", "-z", "--name-only", revision], root).split(b"\0")
         if str(path).encode("utf-8") not in entries:
+            if kind == "sk8r.toml":
+                if local is not None:
+                    raise ValueError(f"{missing_records_config(records)} {missing_records_config_fix(records)}")
+                raise ValueError(f"{kind} is missing on {label}. {CONFIG_PREVIEW_HINT}")
             raise ValueError(f"{kind} is missing on {label}")
         try:
             return run_git_bytes(["show", f"{revision}:{path}"], root).decode("utf-8")

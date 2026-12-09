@@ -8,8 +8,11 @@ the repository through a symlink.
 
 import hashlib
 import json
+import re
 import subprocess
 import sys
+from collections.abc import Sequence
+from pathlib import PureWindowsPath
 from typing import IO, Any
 
 from sk8r.config import Config
@@ -22,6 +25,28 @@ from sk8r.programs import program_name, python_program_name
 from sk8r.safewrite import read_regular
 from sk8r.setup_records import check_record_paths, needed, record, record_path
 from sk8r.start import build_plan, describe_program
+
+_USER_MODULE_INSTALL = re.compile(
+    r"""\s*(?:[\w.]+\\)?Install-(?:PSResource|Module)\s+[^\r\n;|]*?(?<!\S)-Scope(?:\s+|:)"""
+    r"""(?:CurrentUser|'CurrentUser'|"CurrentUser")(?=$|[\s;|])""",
+    re.IGNORECASE,
+)
+
+
+def setup_command_note(command: Sequence[str]) -> str | None:
+    """Describe recognized setup side effects that sk8r undo leaves in place."""
+    program = PureWindowsPath(command[0]).name.casefold().removesuffix(".exe")
+    if program not in ("pwsh", "powershell"):
+        return None
+    for index, arg in enumerate(command[1:], 1):
+        option = arg.casefold()
+        if option in ("-file", "-f", "-encodedcommand", "-enc", "-e"):
+            break
+        if option in ("-command", "-c"):
+            if _USER_MODULE_INSTALL.match(" ".join(command[index + 1 :])):
+                return "Installs PowerShell modules for your user account. sk8r undo leaves them installed."
+            break
+    return None
 
 
 def describe_env_step(root: Any, env: dict[str, Any], target: Any, raw: bytes | None, keys: list[str]) -> str:
@@ -77,6 +102,8 @@ def setup_profile(
         for command in planned_commands[index]:
             program = program_name(folder, command[0])
             print(f"  command: {json.dumps((program, *command[1:]))}")
+            if note := setup_command_note(command):
+                print(f"    {note}")
             print(f"    program: {describe_program(root, folder, program)}")
     if env is not None:
         from sk8r.appenv import describe_missing, inspect

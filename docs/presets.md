@@ -4,11 +4,11 @@ A preset is a ready-made set of commands for a kind of software. For example, th
 how to start a Django app. During [code project setup](run.md), sk8r looks at the files and suggests a preset.
 Ask your chat to show you what it would use if the choice is unclear.
 
-`sk8r init --preset <name>` copies it into the repository's `sk8r.toml`. Ask your AI to adjust that local copy
+`sk8r init --preset <name-or-number>` copies it into the repository's `sk8r.toml`. Ask your AI to adjust that local copy
 and show you the changes. sk8r uses the local copy from then on. Presets are data only: no code, no hooks, no network.
 
 ```text
-sk8r presets list                              names, descriptions, tags and parameters
+sk8r presets list                              numbered names, descriptions, tags and parameters
 sk8r presets detect                            presets whose marker files exist here (read-only)
 sk8r presets show django-vite --set port=8001  the exact TOML that would be added
 sk8r init --preset django-vite --dry-run       the target file and the exact text, nothing written
@@ -19,6 +19,8 @@ sk8r start dev --dry-run                       check the result; reports missing
 
 `sk8r presets show python-server --rename serve=web` previews the preset with the profile named `web`.
 `--rename OLD=NEW` can be repeated for a preset with several profiles.
+`sk8r presets show`, `sk8r init --preset`, and `sk8r run --preset` also accept the number shown by
+`sk8r presets list` in the same repository. `sk8r.toml` records the preset name.
 
 ## A project's own presets
 

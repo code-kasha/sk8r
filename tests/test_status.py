@@ -43,6 +43,7 @@ class StatusTests(TempDirTestCase):
             code, out, _ = run_cli(*args, "--project", str(self.root))
             self.assertEqual(code, 0, out)
             self.assertIn("pack init", out)
+        self.assertEqual(run_cli("pack", "--project", str(self.root))[1].count("Nothing written."), 1)
 
     def test_unadopted_committed_task_list(self):
         self.plan.unlink()
@@ -108,7 +109,8 @@ class StatusTests(TempDirTestCase):
         self.assertEqual(data["progress"], {"completed": 0, "total": 0})
         self.assertFalse(data["next_tasks"])
         (warning,) = data["warnings"]
-        self.assertEqual((warning["code"], warning["line"]), ("no-counted-tasks", 4))
+        self.assertEqual((warning["code"], warning["line"]), ("no-counted-tasks", 3))
+        self.assertIn("## Bookings", warning["message"])
         self.assertIn("## heading", warning["message"])
         self.assertIn("'Phase '", warning["message"])
         self.assertIn("pack.phase_prefixes", warning["message"])
@@ -148,6 +150,25 @@ class StatusTests(TempDirTestCase):
         with patch("sk8r.status.run_git_bytes", side_effect=GitError("broken")):
             self.assertIn("broken", run_cli("status", "--project", str(self.root))[2])
 
+    def test_unreadable_head_reports_context_even_if_status_probe_fails(self):
+        for probe in ("# branch.oid abc123", GitError("status also failed")):
+            with self.subTest(probe=probe), patch("sk8r.status.run_git", side_effect=[GitError("broken ref"), probe]):
+                code, out, err = run_cli("status", "--project", str(self.root))
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn("Cannot read this repository's HEAD", err)
+                self.assertIn("`git status`", err)
+                self.assertIn("broken ref", err)
+
+    def test_missing_config_suggests_both_setup_previews(self):
+        (self.root / "sk8r.toml").unlink()
+        self.commit()
+        for args in (("status",), ("setup", "dev", "--dry-run")):
+            with self.subTest(command=args):
+                code, out, err = run_cli(*args, "--project", str(self.root))
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn("`sk8r pack init --dry-run`", err)
+                self.assertIn("`sk8r run --dry-run`", err)
+
     def test_cli(self):
         code, out, err = run_cli("status", "--json", "--project", str(self.root))
         self.assertEqual((code, err), (0, ""))
@@ -183,7 +204,7 @@ class StatusTests(TempDirTestCase):
         self.commit()
         for path, content, expected in (
             ("TODO.md", None, "plan TODO.md is missing"),
-            ("sk8r.toml", None, "sk8r.toml is missing"),
+            ("sk8r.toml", None, "sk8r.toml exists in the working tree but is missing from records branch 'main'"),
             ("sk8r.toml", b"bad [", "not valid TOML"),
             ("TODO.md", b"\xff", "not valid UTF-8"),
         ):
@@ -200,7 +221,8 @@ class StatusTests(TempDirTestCase):
                 code, out, err = run_cli("status", "--project", str(self.root))
                 self.assertEqual((code, out), (1, ""))
                 self.assertIn(expected, err)
-                self.assertIn(f"main@{revision} (committed)", err)
+                if path != "sk8r.toml" or content is not None:
+                    self.assertIn(f"main@{revision} (committed)", err)
                 self.git("checkout", "main")
                 self.git("branch", "-D", "feature-error")
                 (self.root / path).write_bytes(original)

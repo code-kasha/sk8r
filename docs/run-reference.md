@@ -6,12 +6,18 @@ For a walkthrough, see [Set up a code project](run.md).
 
 `sk8r run --dry-run --json` previews preset identification, doctor findings and
 T3 scripts. An existing configuration with profiles is used unchanged. With no
-profiles, select a detected preset or pass `--preset NAME` and repeatable
+profiles, select a detected preset or pass `--preset NAME` or `--preset NUMBER` and repeatable
 `--set key=value` options. The existing init renderer appends profiles and setup.
+Numbers come from `sk8r presets list` in the same repository.
 
 The whole plan is shown before one confirmation. Use an interactive yes or
 `--yes`; without a terminal, confirmation is required. `--dry-run` never writes.
 JSON output is one object on stdout; plans and prompts go to stderr.
+
+To include the briefing and team in the same approval, preview
+`sk8r run --pack --master NAME --model NAME --dry-run` and use the same choices when approving.
+Pass `--master` once and repeat `--model` for each other model. Both flags require an explicit `--pack`.
+The preview shows which models will be recorded, and `sk8r team` shows them after approval.
 
 `--t3 auto|file|settings|tool|both|off` overrides `[t3] register` (default `auto`:
 `settings` when the T3 project is known, `file` otherwise). File mode
@@ -57,8 +63,9 @@ Doctor reports a missing records branch as a warning. See [the records branch](r
 
 ## `sk8r guide`
 
-`sk8r guide` prints the packaged Markdown instructions for a model in a T3 Code
-thread. `sk8r guide --json` returns `guide_version`, `sk8r_version`, `steps`,
+`sk8r guide` prints setup instructions for T3 Code, standalone Codex, and Claude Code.
+The T3 project lookup applies in T3 Code. Pass `--t3 off` to skip T3 registration, including `t3.json`.
+`sk8r guide --json` returns `guide_version`, `sk8r_version`, `steps`,
 `rules` and the same Markdown in `text`. Steps and rules are derived from the
 template so the two outputs agree. The command works outside a repository and
 only prints; the model must obtain the approvals described in the guide.
@@ -69,6 +76,10 @@ only prints; the model must obtain the approvals described in the guide.
 `sk8r setup <profile>` shows the commands and folders in `[[run.<profile>.setup]]` and asks once.
 In a noninteractive terminal, run with `--yes` after approving the plan. Use `--dry-run` to preview it.
 Each entry takes `description`, `dir` and `commands`, and can declare `ready` paths and `inputs`.
+
+Both `sk8r run` and `sk8r setup` flag PowerShell module installs scoped to the current user beside the
+setup command. `sk8r undo` leaves those modules installed. In the JSON run plan, `command_notes` maps
+zero-based command indexes to these notes within the setup action.
 
 Preset previews infer Python and Node choices from manifests, with the evidence
 shown in comments and `sk8r run --json` under `identified.choices`. Explicit
@@ -220,9 +231,10 @@ unavailable. Django presets check `/admin/login/` via loopback, including LAN
 commands; Vite presets check loopback port 5173 (Vite's default). The `python-server`
 preset checks `/` on `127.0.0.1` at its configured port, including in the `lan` variant.
 
-Results distinguish configured (configuration exists), dependencies installed
+Results distinguish configured (the profile exists on disk), dependencies installed
 (setup records current), dry-run verified (doctor paths and programs passed),
-and launched per tab (an HTTP response observed). JSON adds `plan`, `states` and
+and launched per tab (an HTTP response observed). A preview labels a new profile `would create`.
+JSON adds `plan`, `states` and
 `verify`. Verification exits 0 on an HTTP answer and successful cleanup, otherwise
 1. Failure output includes the last 20 app log lines on human stderr only;
 JSON contains `log_path` instead. Logs persist under Git's `sk8r/verify/` directory;
@@ -256,10 +268,11 @@ sk8r doctor [profile [variant]]        check readiness without changing anything
 sk8r start dev --launcher print        auto (default), wt, tmux, terminal or print
 sk8r setup dev [--dry-run] [--yes]     show, confirm and run the profile's declared setup
 sk8r shortcut powershell|bash|zsh      print a `start` function to add to your shell
-sk8r presets list                      the preset catalogue, with this project's own (.sk8r/presets)
-sk8r presets show <name> [--set k=v]   the exact profiles a preset would add
+sk8r presets list                      the numbered catalogue, with this project's own (.sk8r/presets)
+sk8r presets show <name-or-number> [--set k=v]
+                                       the exact profiles a preset would add
 sk8r presets detect                    which presets match this repository (read-only)
-sk8r init --preset <name> [--set k=v] [--rename old=new] [--dry-run]
+sk8r init --preset <name-or-number> [--set k=v] [--rename old=new] [--dry-run]
                                        add a preset's profiles to sk8r.toml
 ```
 
@@ -286,7 +299,9 @@ Quotes and `%` inside arguments to these shims cannot be passed reliably.
 function replaces the standard `start` alias of `Start-Process` (use `Start-Process` itself to
 open other programs); a custom `start` alias is kept and the snippet stops with an error.
 
-`sk8r run <profile>` (the old launch form) exits 2 with "launching moved to sk8r start <profile>".
+The old `sk8r run PROFILE [VARIANT]` launch form exits 2 and suggests `sk8r start PROFILE [VARIANT]`.
+For example, `sk8r run dev --dry-run --no-verify` suggests `sk8r start dev --dry-run`.
+The suggestion also carries `--project` and the global `--defaults` option when supplied.
 
 ## `sk8r doctor`: readiness check
 

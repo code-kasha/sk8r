@@ -239,12 +239,23 @@ class TeamFactsTests(unittest.TestCase):
         self.assertIn("GPT-6 Astra (astra, OpenAI) [inactive]", text)
         self.assertIn("L2: build (branch phase-1-build)", text)
         self.assertIn("Nobody commits: .env, **/*.pem", text)
+        self.assertIn("Records (lead only, on the records branch):\n  TODO.md\n  docs/context-pack.md\n", text)
         self.assertIn("trailer: Co-Authored-By: GPT-6.1 Sol (gpt-6.1-sol) <noreply@openai.com>", text)
 
     def test_permissions_unconfigured_without_agents(self):
         data = team_facts(parse(HEADER + '[teammates.sol]\ndisplay_name = "Sol"\nmaker = "OpenAI"\n'), "")
         self.assertIsNone(data["teammates"][0]["may_create"])
         self.assertIn("may create: not configured (no [agents] table)", render_team(data))
+
+    def test_text_caps_open_tasks_per_teammate_but_facts_keep_all(self):
+        plan = self.PLAN + "".join(f"- [ ] Extra {n} · `assigned_to: gpt-6.1-sol`\n" for n in range(1, 7))
+        data = team_facts(parse(HEADER + TEAM), plan)
+        text = render_team(data)
+        self.assertIn("open tasks: 7", text)
+        self.assertIn("Extra 4\n      and 2 more; see `sk8r status`", text)
+        self.assertNotIn("Extra 5", text)
+        self.assertIn("L3: plan", text)
+        self.assertEqual(data["teammates"][1]["open_tasks"][-1]["task"], "Extra 6")
 
     def test_unconfigured(self):
         data = team_facts(parse(HEADER), "")

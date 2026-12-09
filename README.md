@@ -15,6 +15,28 @@
 
 **Start a new AI chat and pick up where you left off.**
 
+<a name="start-in-three-steps"></a>
+
+### Save your next step
+
+Install sk8r once, then reopen your terminal and chat app. [Install uv and Git first](https://github.com/code-kasha/sk8r/blob/main/docs/start.md#install-sk8r).
+
+```text
+uv tool install sk8r
+uv tool update-shell
+```
+
+1. **Preview the briefing and plan.** In your Git project folder, run `sk8r pack init --dry-run`.
+2. **Approve the setup.** If the preview looks right, run `sk8r pack init` and confirm when asked.
+3. **Save a real next task.** Ask your AI to add one task you actually want to do to `TODO.md`. If sk8r created a starter task, replace it. If this repository has no commits yet, review the files and make the first commit.
+4. **Check the handoff.** Run `sk8r status` and check that it names your task. Run `sk8r pack` to refresh the briefing, then open a new chat in the same folder and ask **“What’s next?”**
+
+### Run this app
+
+In your app’s Git folder, run `sk8r run --dry-run` to preview setup and launch checks. If the plan looks right, run `sk8r run` and confirm. You can also ask your AI to follow `sk8r guide` and show you the plan first. [Set up a code project](https://github.com/code-kasha/sk8r/blob/main/docs/run.md)
+
+### How sk8r works
+
 When a chat gets long or its history is compacted, ask your AI to update the project briefing and plan.
 Open a fresh chat in the same folder and ask "What's next?" sk8r keeps the plan and next step in files you
 can use tomorrow, hand to a teammate, or give to another model.
@@ -54,6 +76,9 @@ The early chat length warning works with Claude Code in T3 Code. Codex sends the
 - For a local model, [`sk8r check`](https://github.com/code-kasha/sk8r/blob/main/docs/checks.md) runs the file checks written into its task.
 - [`sk8r ask`](https://github.com/code-kasha/sk8r/blob/main/docs/questions.md) saves a local model's question for you or the lead to answer.
 - [`sk8r finish`](https://github.com/code-kasha/sk8r/blob/main/docs/finish.md) runs the task checks and saves the local model's result for review.
+
+`sk8r pack init` keeps your existing `TODO.md` and adds or updates a marked block in `AGENTS.md`, keeping your own instructions.
+If your task list is somewhere other than `TODO.md`, `plan/` or `docs/`, point to it with `--plan`.
 
 At wrap-up, you or your AI still record what changed, what you decided and what comes next.
 
@@ -112,40 +137,17 @@ sk8r also works for birthdays, job searches and other everyday projects. [Everyd
 
 **Help wanted:** if you use sk8r with a tool or system marked 🟡, [open a platform report](https://github.com/code-kasha/sk8r/issues/new?template=platform_report.yml) with what worked and what didn't. Each report moves it toward ✅ and shapes where sk8r goes next.
 
-## Start in three steps
+## Wrap up a chat
 
-This guide covers sk8r 1.4.3, a beta release. You can find sk8r on [PyPI](https://pypi.org/project/sk8r/).
-
-1. **Install it once.** It needs [uv](https://docs.astral.sh/uv/getting-started/installation/) and
-   [Git](https://git-scm.com/downloads), which are both free:
-
-   ```text
-   uv tool install sk8r
-   uv tool update-shell
-   ```
-
-   Then close and reopen your terminal and your chat app.
-
-2. **Open your code project's folder in your chat app and send one message.**
-
-   > Set this project up with sk8r. Follow `sk8r guide` and show me the plan from `sk8r run --dry-run`.
-
-   You can also run `sk8r run --dry-run` yourself in the project folder to see what setup would do.
-
-3. **Say yes** when the plan looks right.
-
-**Just want the plan and briefing?** Run `sk8r pack init --dry-run` in your Git project folder.
-If the preview looks right, run `sk8r pack init` and confirm. It keeps your existing `TODO.md`
-and adds or updates a marked block in `AGENTS.md`, keeping your own instructions. If your task
-list is somewhere other than `TODO.md`, `plan/` or `docs/`, point to it with `--plan`.
-
-Once the briefing and plan are in place, start a chat with **"What's next?"** and end it with:
+Before you open a fresh chat, ask your AI to save what happened.
 
 > Wrap up: update the briefing and plan with what we did and decided. Update the log if we have one. Then run
 > `sk8r pack` and commit.
 
 Never used a terminal, or stuck somewhere? [Start here](https://github.com/code-kasha/sk8r/blob/main/docs/start.md)
 explains every step.
+
+This guide covers sk8r 1.5.0, a beta release. You can find sk8r on [PyPI](https://pypi.org/project/sk8r/).
 
 ## What you get
 
@@ -193,7 +195,7 @@ Without a chat, use `sk8r run --dry-run` to see the plan and `sk8r run` to carry
 ## Is it safe?
 
 - **You see the plan first.** Setups, installations and restores wait for your yes.
-- **It can be taken back.** `sk8r undo` reverses the setup. Files that were changed since then are left alone.
+- **It can be taken back, within limits.** `sk8r undo` reverses recorded setup changes. It leaves files you’ve edited and user-level installs, such as PowerShell modules, in place.
 - **Your notes stay in your folder.** sk8r has no account, no server and no AI model of its own. It sends nothing anywhere. The
   tools that it starts for you, such as uv, do go online to install things.
 - **Your chat's AI does see the files it reads.** So keep passwords and account numbers out of your notes.

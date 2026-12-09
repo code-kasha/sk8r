@@ -7,7 +7,7 @@ buttons), `sk8r setup` and `sk8r verify` run a project's commands, you approve t
 this machine; any later change to them asks again and shows what changed.
 
 ```text
-sk8r trust                 show the commands, each with the program it runs, and their state
+sk8r trust                 show the commands, resolved programs and approval state
 sk8r trust --yes           approve them on this machine
 sk8r trust --revoke        remove the approval
 sk8r trust --json          the same facts as one versioned object (trust_version 1)
@@ -16,6 +16,8 @@ sk8r trust --json          the same facts as one versioned object (trust_version
 What counts: every tab and setup command with its folder, variants, `requires`, automatic
 worktree setup, start-check URLs, and app-setting files and default names (values are shown
 only as a short tag, never printed). Their SHA-256 is the fingerprint you approve.
+Command lines refer to numbered entries in the program list. Commands that resolve the same
+program to the same path share an entry.
 
 - Approvals are stored per user in `trust.json` beside `defaults.toml`, keyed by the
   repository's folder, never inside a repository: a copied repository cannot arrive approved.

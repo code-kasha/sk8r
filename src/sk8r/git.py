@@ -74,7 +74,10 @@ def find_root(start: Path) -> Path:
         output = run_git(["rev-parse", "--show-toplevel"], start)
     except GitError as exc:
         if "not a git repository" in str(exc).lower():
-            raise GitError(f"not inside a Git repository: {start}") from exc
+            raise GitError(
+                f"not inside a Git repository: {start}\n"
+                "Open the project's Git repository, or run `git init` in the project folder to create one."
+            ) from exc
         raise
     top = output.strip()
     if not top:

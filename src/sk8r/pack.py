@@ -185,12 +185,16 @@ def render_lines(facts: PackFacts) -> list[str]:
         for task in data["locks"]
     ] or ["None."]
     lines += ["", "**Warnings**", ""]
+    warnings = data["warnings"]
+    warning_limit = 5
     lines += [
         f"- {_code(warning['code'])} "
         + (f"{ref(warning['line'])} " if warning["line"] else "")
         + _text(warning["message"])
-        for warning in data["warnings"]
+        for warning in warnings[:warning_limit]
     ] or ["None."]
+    if len(warnings) > warning_limit:
+        lines.append(f"- and {len(warnings) - warning_limit} more; see `sk8r status`")
     if facts.folders:
         # Declared locations only: the same on every machine, so the block stays stable. The live
         # backup state is in `sk8r status` and `sk8r checkpoint guard`.
@@ -315,7 +319,7 @@ def plan_pack(project: Path) -> PackPlan | PackSkip:
         return PackSkip(str(exc))
     data, config = snapshot.data, snapshot.config
     if not data.get("task_list", {}).get("available", True):
-        return PackSkip("No task list; run sk8r pack init to adopt the context pack. Nothing written.")
+        return PackSkip("No task list; run sk8r pack init to adopt the context pack.")
     records, branch = data["source"]["branch"], data["checkout"]["branch"]
     if branch != records:
         here = f"branch {branch!r}" if branch else f"a detached HEAD ({data['checkout']['head'][:_SHORT]})"
@@ -332,7 +336,7 @@ def plan_pack(project: Path) -> PackPlan | PackSkip:
     target = snapshot.root.joinpath(*config.project.pack.parts)
     old = read_regular(target)
     if old is None and not config.project.pack_explicit:
-        return PackSkip("No context pack; run sk8r pack init to adopt it. Nothing written.")
+        return PackSkip("No context pack; run sk8r pack init to adopt it.")
     if old is None:
         raise PackError(
             f"{label} does not exist. Create it with your own text and these two lines where the generated block belongs:\n"

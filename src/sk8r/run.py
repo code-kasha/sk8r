@@ -11,11 +11,12 @@ from io import StringIO
 from pathlib import Path
 from typing import Any
 
-from sk8r.config import is_loopback_url, load_config, parse_config
+from sk8r.config import Setup, is_loopback_url, load_config, parse_config
 from sk8r.doctor import Report, diagnose, registration_scope
 from sk8r.git import find_root, private_path
 from sk8r.init import plan_init, write_plan
-from sk8r.presets import detect, load_preset, load_presets, preset_names
+from sk8r.master import parse_model_choices
+from sk8r.presets import detect, load_presets, select_preset
 from sk8r.programs import python_program_name
 from sk8r.safewrite import SafeWriteError
 from sk8r.start import build_plan
@@ -35,16 +36,31 @@ def _pack_adopted(root: Path, config: Any) -> bool:
     return (root / pack).is_file()
 
 
+def _setup_action(profile: str, entry: Setup) -> dict[str, Any]:
+    from sk8r.setup import setup_command_note
+
+    commands = tuple((python_program_name(c[0]), *c[1:]) for c in entry.commands)
+    action: dict[str, Any] = {"action": "setup", "profile": profile, "dir": str(entry.dir), "commands": commands}
+    notes = {str(index): note for index, command in enumerate(commands) if (note := setup_command_note(command))}
+    if notes:
+        action["command_notes"] = notes
+    if entry.sqlite_database is not None:
+        action["sqlite_database"] = str(entry.sqlite_database)
+    return action
+
+
 def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
     """Plan writes, confirm each, check readiness and emit a versioned result."""
     from sk8r.defaults import load
 
     user = load()
     root = find_root(args.project or Path.cwd())
+    master, others = parse_model_choices(args.master, args.model)
     destination = sys.stderr if args.json else sys.stdout
     preview_output = StringIO()
     output = destination if args.json else preview_output
     config = load_config(root) if (root / "sk8r.toml").exists() else None
+    existing_profiles = set(config.run) if config is not None else set()
     if config is not None and config.project.kind == "general":
         raise ValueError(
             'this is a general project ([project] kind = "general"); sk8r run sets up code projects. '
@@ -129,17 +145,24 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
                         + ", ".join(m.preset.name for m in matches)
                     )
                 else:
-                    message = "No preset matches this repository; choose one with --preset: " + ", ".join(
-                        preset_names(root)
+                    message = (
+                        "No preset matches this repository. See `sk8r presets list` for choices to use with --preset."
                     )
                 print(message, file=output)
+                if not full:
+                    print(
+                        "For a briefing and plan, preview `sk8r pack init --dry-run`.\n"
+                        "To launch your code, set up a custom profile in sk8r.toml.\n"
+                        "See https://github.com/code-kasha/sk8r/blob/main/docs/run.md#custom-profiles",
+                        file=output,
+                    )
                 return finish(1)
             name = full[0].preset.name
-        preset = load_preset(name, root)
+        preset = select_preset(name, root)
         identified["choices"] = preset.identify(root, values)
         print(preset.preview(root, values), file=output)
         plan = plan_init(root, preset, values)
-        identified.update(preset=name, would_write=True)
+        identified.update(preset=preset.name, would_write=True)
         preview = plan.addition
         for profile_data in preset.run.values():
             for value in profile_data.get("env", {}).get("defaults", {}).values():
@@ -153,17 +176,33 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
             identified["written"] = True
 
         actions.append(configure)
-    if getattr(args, "pack", False) or user.get("pack.adopt", False):
-        from sk8r.packinit import apply, plan_adoption
+    if args.pack or user.get("pack.adopt", False):
+        from sk8r.packinit import REFRESH_STEP, apply, plan_adoption
 
-        adoption, notes = plan_adoption(root, config_bytes=plan.new_bytes if identified["would_write"] else None)
-        for note in notes:
+        adoption = plan_adoption(
+            root,
+            config_bytes=plan.new_bytes if identified["would_write"] else None,
+            master=master,
+            others=others,
+            master_hint="--master" if args.pack else "--pack --master",
+        )
+        for note in adoption.notes:
             print(note, file=output)
-        data["plan"].extend({"action": "context pack", "path": str(write.path)} for write in adoption)
-        data["plan"].append({"action": "context pack", "path": "refresh on records branch (never stage)"})
+        data["plan"].extend(
+            {"action": "context pack", "path": str(write.path), "description": write.description}
+            for write in adoption.writes
+        )
+        if adoption.refresh:
+            data["plan"].append(
+                {
+                    "action": "context pack",
+                    "path": "refresh on records branch (never stage)",
+                    "description": REFRESH_STEP,
+                }
+            )
 
         def adopt() -> None:
-            for message in apply(root, adoption):
+            for message in apply(root, adoption.writes):
                 print(message, file=output)
 
         actions.append(adopt)
@@ -349,14 +388,7 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
         if not args.no_setup:
             for entry in profile.setup:
                 if entry.sqlite_database is None:
-                    data["plan"].append(
-                        {
-                            "action": "setup",
-                            "profile": name,
-                            "dir": str(entry.dir),
-                            "commands": tuple((python_program_name(c[0]), *c[1:]) for c in entry.commands),
-                        }
-                    )
+                    data["plan"].append(_setup_action(name, entry))
         if not args.no_env and profile.env is not None and data["env"][name]["would_add"]:
             data["plan"].append(
                 {
@@ -369,15 +401,7 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
         if not args.no_setup:
             for index, entry in enumerate(profile.setup):
                 if entry.sqlite_database is not None and needed(root, name, index, entry):
-                    data["plan"].append(
-                        {
-                            "action": "setup",
-                            "profile": name,
-                            "dir": str(entry.dir),
-                            "commands": tuple((python_program_name(c[0]), *c[1:]) for c in entry.commands),
-                            "sqlite_database": str(entry.sqlite_database),
-                        }
-                    )
+                    data["plan"].append(_setup_action(name, entry))
     for name, profile in scope.run.items():
         if not args.no_verify:
             for tab in sorted(profile.tabs, key=lambda t: t.title != "backend"):
@@ -513,10 +537,16 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
                 failed |= not result["launched"] or not result["port_free"]
             else:
                 tabs[tab.title] = {"value": False, "reason": reason}
+        configured = name in existing_profiles
+        written = identified["written"]
         data["states"][name] = {
             "configured": {
-                "value": (root / "sk8r.toml").exists(),
-                "reason": "configuration exists" if (root / "sk8r.toml").exists() else "preview only",
+                "value": configured or written,
+                "reason": "configuration exists"
+                if configured
+                else "configuration written"
+                if written
+                else "would create",
             },
             "dependencies installed": {
                 "value": bool(dependencies) and not reasons,
@@ -564,10 +594,17 @@ def describe_actions(data: dict[str, Any], profiles: tuple[str, ...]) -> str:
         elif kind.startswith(("Set T3 project defaults:", "Keep existing T3 project default:")):
             text = kind
         elif kind == "context pack":
-            text = f"Context pack: {action['path']}"
+            text = f"Context pack: {action.get('description', action['path'])}"
         elif kind == "setup":
-            commands = "; ".join(" ".join(command) for command in action["commands"])
-            text = f"Setup {action['profile']} in {action['dir']}: {commands}"
+            text = f"Setup {action['profile']} in {action['dir']}: "
+            notes = action.get("command_notes", {})
+            commands = []
+            for index, command in enumerate(action["commands"]):
+                line = " ".join(command)
+                if note := notes.get(str(index)):
+                    line += f"\n      {note}"
+                commands.append(line)
+            text += "\n   " + "\n   ".join(commands) if notes else "; ".join(commands)
             if database := action.get("sqlite_database"):
                 text += f" (guarded SQLite file: {database})"
         elif kind == "env":

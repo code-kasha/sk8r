@@ -4,6 +4,36 @@ All notable changes to sk8r are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and sk8r uses
 [semantic versioning](https://semver.org/) from 1.0 onwards.
 
+## [1.5.0] — 2026-12-09
+
+1.5.0: numbered presets and the sk8r mark in the terminal, with clearer first-run output and errors from a first-run review.
+
+### Added
+
+- `sk8r presets list` numbers each preset. Type the number wherever a preset name is asked for (`presets show`, `init --preset`, `run --preset`); files still record the name.
+- In an interactive terminal, bare `sk8r` and `sk8r --version` show the sk8r mark. It never appears when output is piped, in CI, or for agents and hooks, and `NO_COLOR` turns its colour off. Built and tested on Windows only.
+- `sk8r run --pack` accepts `--master` and repeatable `--model`, like `sk8r pack init`.
+- Setup and run previews flag PowerShell modules installed for your user account, which `sk8r undo` leaves in place.
+- `pack init`, the briefing refresh and `sk8r status` warn when top-level tasks sit outside counted sections, and name the `pack.phase_prefixes` entry that counts them.
+- `sk8r doctor` warns with `records-config-missing` when `sk8r.toml` exists locally but not on the records branch.
+
+### Changed
+
+- `sk8r presets list` aligns names and descriptions and wraps to the terminal width.
+- `status`, `team` and the briefing show plain task titles, without Markdown or leftover claim fields; the `task` values in `status` and `team` JSON use the same text.
+- The briefing shows the first five warnings and `sk8r team` the first five open tasks per teammate, each followed by "and N more; see `sk8r status`". JSON still lists everything.
+- `sk8r team` lists record paths one per line, `sk8r defaults` names its file first and says "not set" for empty values, and `sk8r trust` lists each resolved program once.
+- Errors say what to do next: outside a Git repository, without `sk8r.toml`, for a bare `sk8r setup`, when no preset matches and when HEAD cannot be read. "Nothing written." appears once.
+- `sk8r --help` opens with the two ways to start: `sk8r pack init --dry-run` and `sk8r run --dry-run`. `sk8r run --help` no longer lists the old launch arguments, and the hint for the old form keeps `--dry-run`, `--project` and `--defaults`.
+- Agent guide version 19 works in T3 Code, standalone Codex and Claude Code; `--t3 off` skips T3 registration from preview to approval.
+- README opens with a quick start that saves your next task and checks it with `sk8r status`, and a separate "Run this app" entry. The undo promise covers recorded changes only.
+
+### Fixed
+
+- Setup on a feature branch: previews name the records branch, leave the briefing refresh for that branch, and say where to commit the files. `status` and `pack` explain how to recover when `sk8r.toml` is missing from the records branch.
+- `sk8r run` labels a new profile "would create", then "configuration written", instead of calling it configured.
+- In a repository with no commits, `status`, `pack` and `doctor` say to review and commit the generated files, and doctor no longer warns about restore on the unborn branch.
+
 ## [1.4.3] — 2026-12-08
 
 sk8r runs Python projects on Linux systems that only have `python3`, and Django projects start on a fresh clone: development requirements are preferred and a local SQLite database is set up with your approval.

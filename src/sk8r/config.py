@@ -21,6 +21,7 @@ from sk8r.paths import PathError, resolve_inside, validate_relative
 from sk8r.patterns import PatternError, validate_pattern
 
 CONFIG_FILE = "sk8r.toml"
+CONFIG_PREVIEW_HINT = "Preview briefing setup with `sk8r pack init --dry-run` or app setup with `sk8r run --dry-run`."
 SCHEMA_VERSION = 1
 CONTEXT_TOOLS = ("claude", "codex")
 
@@ -303,7 +304,7 @@ def load_config(root: Path) -> Config:
     except PathError as exc:
         raise ConfigError(source, [Issue("", str(exc))]) from exc
     if not source.is_file():
-        raise ConfigError(source, [Issue("", f"no {CONFIG_FILE} found at the repository root")])
+        raise ConfigError(source, [Issue("", f"no {CONFIG_FILE} found at the repository root. {CONFIG_PREVIEW_HINT}")])
     try:
         text = source.read_bytes().decode("utf-8")
     except OSError as exc:

@@ -2,8 +2,8 @@
 
 Codes are defined at each finding below. Git 2.15 is the supported floor: the
 existing status command needs --no-optional-locks, introduced in Git 2.15.
-Only Git is executed here: version and the per-worktree setup record path. Repository checks read files, including
-packed refs and linked-worktree commondir; object integrity is not verified.
+Only Git is executed here. Repository checks read files, including packed refs and linked-worktree commondir,
+and look for sk8r.toml in the records branch's tree when needed. Object integrity is not verified.
 PATH identity uses the invoked launcher or its directory beside this interpreter as evidence;
 it cannot authenticate a wrapper's contents. Missing or different PATH entries
 are advisory because the running installation is already usable.
@@ -11,7 +11,7 @@ are advisory because the running installation is already usable.
 Stable codes: python-ready/python-too-old, sk8r-version, sk8r-not-on-path,
 sk8r-other-installation/sk8r-path-ready, git-missing/git-version-invalid/git-ready,
 repository-invalid/repository-no-commit/repository-ready/repository-unverified, config-missing/config-invalid/config-ready,
-records-branch-missing, plan-missing/pack-missing, launcher-fallback/launcher-ready,
+records-branch-missing, records-config-missing, plan-missing/pack-missing, launcher-fallback/launcher-ready,
 requires-missing/dir-missing/program-missing/profile-ready, setup-needed, python-deps-unmanaged, python-requirements-uwsgi,
 django-database-manual, django-database-changed, t3-file-stale/t3-file-invalid, t3-leftovers, preset-drift/preset-invalid,
 agents-lead-missing, claim-branch-missing, agents-block-stale, entry-file-missing,
@@ -29,7 +29,7 @@ The agents codes appear only with an [agents] table and warn: agents-lead-missin
 claim-branch-missing for an open task whose branch field names no local branch (read like sk8r status, which
 runs Git; a reftable repository is not checked), agents-block-stale on the records branch when the agreement
 block is missing or differs from sk8r.toml, entry-file-missing for an entry file without its pointer block.
-The records-branch-missing, missing-document, launcher-fallback and repository-unverified codes warn;
+The records-branch-missing, records-config-missing, missing-document, launcher-fallback and repository-unverified codes warn;
 failed prerequisites block. The records branch is needed only for status and the context pack.
 Missing ready paths or absent/stale setup records produce setup-needed warnings; start adds tab-specific blocks. Reftable refs cannot be verified and warn for
 both HEAD and the records branch. Environment-overridden Git locations are not
@@ -47,10 +47,18 @@ from pathlib import Path
 from sk8r import __version__
 from sk8r.config import Config, ConfigError, load_config
 from sk8r.django_db import MIGRATE, local_database
+from sk8r.git import GitError, run_git
 from sk8r.launchers import select_launcher
 from sk8r.paths import PathError, resolve_inside
 from sk8r.programs import PYTHON_MISSING, program_name, python_install_hint, which
-from sk8r.records import RecordsBranchError, resolve_records_branch
+from sk8r.records import (
+    FIRST_COMMIT_FIX,
+    NO_COMMITS,
+    RecordsBranchError,
+    missing_records_config,
+    missing_records_config_fix,
+    resolve_records_branch,
+)
 from sk8r.requirements import uwsgi_requirements
 from sk8r.start import build_plan
 
@@ -637,6 +645,7 @@ def diagnose(
         head = (gitdir / "HEAD").read_text(encoding="utf-8").strip()
         oid = ref_value(shared, head[5:]) if head.startswith("ref: ") else head
         committed = bool(oid and re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", oid))
+        unborn = head.startswith("ref: refs/heads/") and oid is None
         reftable = (shared / "reftable").is_dir()
         if reftable:
             add(
@@ -651,8 +660,8 @@ def diagnose(
                 "repository-ready" if committed else "repository-no-commit",
                 "ok" if committed else "block",
                 "repository",
-                str(root),
-                "Create the repository's first commit.",
+                NO_COMMITS if unborn else str(root),
+                FIRST_COMMIT_FIX if unborn else "Create the repository's first commit.",
             )
     except (OSError, ValueError) as exc:
         add("repository-invalid", "block", "repository", str(exc), "Select a Git working tree with --project.")
@@ -684,7 +693,8 @@ def diagnose(
     except RecordsBranchError as exc:
         records = ""
         add("records-branch-detached", "warn", "repository", str(exc), "Set [project] records_branch.")
-    if records and not reftable and not ref_value(shared, "refs/heads/" + records):
+    on_records = head == f"ref: refs/heads/{records}"
+    if records and not reftable and not (unborn and on_records) and not ref_value(shared, "refs/heads/" + records):
         add(
             "records-branch-missing",
             "warn",
@@ -692,6 +702,19 @@ def diagnose(
             records,
             "Restore the local records branch.",
         )
+    elif records and git and not on_records and (root / "sk8r.toml").is_file():
+        try:
+            recorded = run_git(["ls-tree", "--name-only", f"refs/heads/{records}", "--", "sk8r.toml"], root)
+        except GitError:
+            recorded = None  # A failed lookup cannot establish that the file is missing.
+        if recorded == "":
+            add(
+                "records-config-missing",
+                "warn",
+                "repository",
+                missing_records_config(records),
+                missing_records_config_fix(records),
+            )
     if config.agents is not None:
         agents_findings(root, shared, reftable, config, add)
     for code, path in (("plan-missing", config.project.plan), ("pack-missing", config.project.pack)):

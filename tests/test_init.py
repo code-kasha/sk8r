@@ -1,9 +1,11 @@
+import json
 import os
 import stat
 import subprocess
 import sys
 import tomllib
 import unittest
+from importlib import resources
 from pathlib import Path
 from unittest import mock
 
@@ -503,15 +505,93 @@ class InitCommandTests(InitTestCase):
 
 class PresetsCommandTests(InitTestCase):
     def test_list(self):
-        code, out, err = run_cli("presets", "list")
+        with mock.patch("sk8r.cli.get_terminal_size", return_value=os.terminal_size((80, 24))):
+            code, out, err = run_cli("presets", "list")
         self.assertEqual((code, err), (0, ""))
-        for name in ["django-expo", "django-vite", "fastapi-vite", "node-next", "python-server"]:
-            self.assertIn(f"\n{name}: ", "\n" + out)
+        for number, name in enumerate(
+            ["django", "django-expo", "django-vite", "fastapi-vite", "node-next", "powershell-gui", "python-server"], 1
+        ):
+            self.assertIn(f"\n\n{number:>2}. {name:<16}", "\n\n" + out)
         self.assertIn(
-            "django-vite: Django backend and a Vite frontend, each in its own tab.\n  tags: python, django, vite, node\n",
+            " 3. django-vite     Django backend and a Vite frontend, each in its own tab.\n"
+            "                    tags        python, django, vite, node\n",
             out,
         )
-        self.assertIn("python=uv (venv, uv, poetry, plain), node=pnpm (pnpm, npm, yarn)", out)
+        self.assertIn(
+            "\n" + " " * 32 + "python=uv (venv | uv | poetry | plain)\n" + " " * 32 + "node=pnpm (pnpm | npm | yarn)\n",
+            out,
+        )
+
+    def test_list_wraps_on_a_narrow_terminal_and_labels_project_presets(self):
+        folder = self.root / ".sk8r" / "presets"
+        folder.mkdir(parents=True)
+        source = resources.files("sk8r").joinpath("presets", "node-next.toml").read_text(encoding="utf-8")
+        (folder / "ledger.toml").write_text(source.replace('name = "node-next"', 'name = "ledger"'), encoding="utf-8")
+        with (
+            mock.patch("sk8r.cli.find_root", return_value=self.root),
+            mock.patch("sk8r.cli.get_terminal_size", return_value=os.terminal_size((60, 24))) as size,
+        ):
+            code, out, err = run_cli("presets", "list")
+        self.assertEqual((code, err), (0, ""))
+        size.assert_called_once_with(fallback=(80, 24))
+        self.assertTrue(all(len(line) <= 60 for line in out.splitlines()), out)
+        self.assertIn(
+            " 5. ledger          Next.js app through its package.json\n"
+            "                    scripts: dev, or build then start.\n"
+            "                    (project preset,\n"
+            "                    .sk8r/presets/ledger.toml)\n"
+            "                    tags        node, next, react\n"
+            "                    parameters  dir=.\n",
+            out,
+        )
+        # The shipped presets after the project's own one move down by one.
+        self.assertIn("\n\n 6. node-next ", out)
+        self.assertIn("\n\n 8. python-server ", out)
+        self.assertTrue(
+            out.endswith(
+                "\n\nShow one:  sk8r presets show <name or number>\nAdd one:   sk8r init --preset <name or number> --dry-run\n"
+            )
+        )
+
+    def test_a_number_selects_the_listed_preset_and_records_its_name(self):
+        code, out, err = run_cli("presets", "show", "3")
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(out.startswith("# Preset: django-vite\n"), out)
+        self.assertEqual(
+            out.removeprefix("# Preset: django-vite\n"), dump_profiles(load_preset("django-vite").render())
+        )
+        code, out, err = self.init("--preset", "7", "--dry-run")
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(out.startswith("# Preset: python-server\n"), out)
+        self.assertIn("# Added by sk8r init --preset python-server", out)
+        self.assertEqual(self.init("--preset", "7")[0], 0)
+        written = self.target.read_text(encoding="utf-8")
+        self.assertIn("# Added by sk8r init --preset python-server", written)
+        self.assertNotIn("--preset 7", written)
+
+    def test_run_resolves_a_number_to_the_preset_name(self):
+        code, out, err = run_cli(
+            "run", "--project", str(self.root), "--preset", "7", "--dry-run", "--t3", "off", "--json"
+        )
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["identified"]["preset"], "python-server")
+
+    def test_numbers_out_of_range_and_digit_names(self):
+        for selection in ("0", "8", "99999999999999999999999"):
+            with self.subTest(selection=selection):
+                code, out, err = run_cli("presets", "show", selection)
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn(f"no preset number {selection}; choose 1-7 or a name (sk8r presets list)", err)
+        folder = self.root / ".sk8r" / "presets"
+        folder.mkdir(parents=True)
+        source = resources.files("sk8r").joinpath("presets", "node-next.toml").read_text(encoding="utf-8")
+        (folder / "2.toml").write_text(source.replace('name = "node-next"', 'name = "2"'), encoding="utf-8")
+        with mock.patch("sk8r.cli.find_root", return_value=self.root):
+            code, out, err = run_cli("presets", "show", "2")
+        # An exact name wins over a number, so a project preset named "2" stays reachable.
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn("# Preset:", out)
+        self.assertIn('["pnpm"', out)
 
     def test_show_prints_exactly_the_rendered_toml(self):
         preset = load_preset("django-vite")

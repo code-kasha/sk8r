@@ -135,7 +135,7 @@ class TrustTests(TrustTestCase):
             _, err = self.capture(lambda: self.assertFalse(trust.ensure(self.config(), how="test")))
         self.assertIn("not yet approved", err)
         self.assertIn("sk8r trust --yes", err)
-        self.assertIn("program: ", err)
+        self.assertIn("  Programs:\n", err)
         with mock.patch("sys.stdin.isatty", return_value=True), mock.patch("builtins.input", return_value="n"):
             self.capture(lambda: self.assertFalse(trust.ensure(self.config(), how="test")))
         self.assertEqual(trust.status(self.config()).state, "needed")
@@ -222,6 +222,28 @@ class TrustTests(TrustTestCase):
         self.assertIn("Nothing to revoke", run_cli("trust", "--revoke", "--project", str(self.root))[1])
         self.assertEqual(trust.status(self.config()).state, "needed")
 
+    def test_text_lists_each_resolution_once_and_links_commands_to_it(self):
+        write_config(
+            self.root,
+            'schema_version = 1\n[project]\nname = "demo"\n'
+            '[[run.dev.tabs]]\ntitle = "one"\ndir = "a"\ncommands = [["./tool", "first"], ["./tool", "second"]]\n'
+            '[[run.dev.tabs]]\ntitle = "two"\ndir = "b"\ncommands = [["./tool", "third"]]\n',
+        )
+
+        def resolve(_root, folder, _program):
+            return str(folder / "tool")
+
+        with mock.patch("sk8r.start.describe_program", side_effect=resolve):
+            code, out, err = run_cli("trust", "--project", str(self.root))
+        self.assertEqual(code, 0, err)
+        self.assertIn('"first"] [program 1]', out)
+        self.assertIn('"second"] [program 1]', out)
+        self.assertIn('"third"] [program 2]', out)
+        for number, folder in enumerate(("a", "b"), start=1):
+            path = str(self.root / folder / "tool")
+            self.assertEqual(out.count(path), 1)
+            self.assertIn(f"    {number}. ./tool: {path}", out)
+
     def test_doctor_reports_trust(self):
         def code():
             return next(f.code for f in diagnose(self.root).findings if f.subject == "trust")
@@ -241,7 +263,7 @@ class TrustTests(TrustTestCase):
         self.assertEqual(data["trust"]["state"], "needed")
         section = [a for a in data["plan"] if a["action"] == "trust"]
         self.assertEqual(len(section), 1)
-        self.assertIn("program: ", section[0]["description"])
+        self.assertIn("  Programs:\n", section[0]["description"])
         code, out, _ = run_cli("run", "--dry-run", "--t3", "off", "--project", str(self.root))
         self.assertEqual(code, 0)
         self.assertIn("Approve the commands this project runs (first time", out)

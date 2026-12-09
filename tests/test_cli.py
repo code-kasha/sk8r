@@ -39,6 +39,16 @@ class CliTests(TempDirTestCase):
         self.assertEqual(run_cli("config")[0], 2)
         self.assertEqual(run_cli("bogus")[0], 2)
 
+    def test_top_level_help_opens_with_two_setup_previews(self):
+        code, out, err = run_cli("--help")
+        self.assertEqual((code, err), (0, ""))
+        opening, catalogue = out.split("positional arguments:", 1)
+        self.assertIn("Run your projects and carry context between AI coding sessions.\n\nPreview", opening)
+        self.assertIn("Preview a briefing and plan with sk8r pack init --dry-run\n", opening)
+        self.assertIn("Preview app setup and launch checks with sk8r run --dry-run\n", opening)
+        self.assertLess(opening.index("sk8r pack init"), opening.index("sk8r run"))
+        self.assertIn("<command>", catalogue)
+
     def test_action_help_starts_with_the_action_and_shows_its_options(self):
         for command, action, description, option, omitted in (
             ("pack", "init", "Set up the project briefing", "--general", "--check"),
@@ -95,10 +105,22 @@ class CliTests(TempDirTestCase):
         self.assertIn("project.nmae: unknown key; did you mean 'name'?", err)
         self.assertIn("project.name: is required", err)
 
-    def test_config_check_outside_repository_exits_1(self):
-        code, _, err = run_cli("config", "check", "--project", str(self.tmp))
-        self.assertEqual(code, 1)
-        self.assertIn("not inside a Git repository", err)
+    def test_commands_outside_git_suggest_opening_or_initializing_a_repo(self):
+        commands = [("config", "check"), ("run", "--dry-run"), ("pack", "init", "--dry-run")]
+        for args in commands:
+            with self.subTest(command=args):
+                code, _, err = run_cli(*args, "--project", str(self.tmp))
+                self.assertEqual(code, 1)
+                self.assertIn("not inside a Git repository", err)
+                self.assertIn("Open the project's Git repository", err)
+                self.assertIn("`git init`", err)
+        self.assertEqual(list(self.tmp.iterdir()), [])
+
+    def test_bare_setup_points_to_profile_list_before_opening_a_repository(self):
+        code, out, err = run_cli("setup", "--project", str(self.tmp))
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("`sk8r start --list`", err)
+        self.assertIn("`sk8r setup PROFILE`", err)
 
     def test_module_entry_point(self):
         completed = subprocess.run(
@@ -109,7 +131,7 @@ class CliTests(TempDirTestCase):
             check=False,
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertIn("sk8r", completed.stdout)
+        self.assertEqual(completed.stdout, f"sk8r {__version__}\n")
 
 
 if __name__ == "__main__":

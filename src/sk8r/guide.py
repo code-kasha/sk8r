@@ -28,7 +28,7 @@ def load_guide() -> Guide:
     return {
         "guide_version": int(version[1]),
         "sk8r_version": __version__,
-        "steps": re.findall(r"^\d+\. (.+)$", steps, re.MULTILINE),
+        "steps": [step.rstrip() for step in re.split(r"^\d+\. ", steps, flags=re.MULTILINE)[1:]],
         "rules": re.findall(r"^- (.+)$", rules, re.MULTILINE),
         "text": text,
     }

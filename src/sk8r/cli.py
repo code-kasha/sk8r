@@ -8,8 +8,12 @@ Results go to standard output; diagnostics go to standard error.
 from __future__ import annotations
 
 import argparse
+import shlex
 import sys
+import textwrap
 from pathlib import Path
+from shutil import get_terminal_size
+from typing import TYPE_CHECKING
 
 from sk8r import __version__
 from sk8r.config import CONTEXT_TOOLS, Config, ConfigError, load_config
@@ -17,6 +21,9 @@ from sk8r.git import GitError, find_root, private_path
 from sk8r.records import resolve_records_branch
 from sk8r.safewrite import SafeWriteError
 from sk8r.trust import TrustError
+
+if TYPE_CHECKING:
+    from sk8r.presets import Preset
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -52,7 +59,12 @@ def build_parser() -> argparse.ArgumentParser:
     """Build the ``sk8r`` argument parser with every command and its options."""
     parser = argparse.ArgumentParser(
         prog="sk8r",
-        description="Run your projects and carry context between AI coding sessions.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description=(
+            "Run your projects and carry context between AI coding sessions.\n\n"
+            "Preview a briefing and plan with sk8r pack init --dry-run\n"
+            "Preview app setup and launch checks with sk8r run --dry-run"
+        ),
     )
     parser.add_argument("--version", action="version", version=f"sk8r {__version__}")
     parser.add_argument("--defaults", type=Path, help="read user preferences from this file")
@@ -86,7 +98,7 @@ def build_parser() -> argparse.ArgumentParser:
     observed = context_actions.add_parser("observed", help="summarize recent local automatic compactions")
     observed.add_argument("--tool", choices=CONTEXT_TOOLS, help="report only this tool (defaults to both)")
     observed.add_argument("--json", action="store_true", help="print aggregate observations as JSON")
-    guide = commands.add_parser("guide", help="print the agent setup guide for a T3 Code thread")
+    guide = commands.add_parser("guide", help="print the agent setup guide")
     guide.add_argument("--json", action="store_true", help="print the versioned guide as JSON")
 
     verify = commands.add_parser("verify", help="start one tab, check HTTP, then stop its process tree")
@@ -95,8 +107,10 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument("--tab", required=True)
     verify.add_argument("--project", type=Path)
     verify.add_argument("--json", action="store_true")
-    setup = commands.add_parser("setup", help="run declared setup after confirmation")
-    setup.add_argument("profile")
+    setup = commands.add_parser(
+        "setup", help="run declared setup after confirmation", usage="%(prog)s PROFILE [options]"
+    )
+    setup.add_argument("profile", nargs="?", metavar="PROFILE", help="required profile (see sk8r start --list)")
     setup.add_argument("--dry-run", action="store_true")
     setup.add_argument("--yes", action="store_true")
     setup.add_argument("--project", type=Path, metavar="PATH")
@@ -404,9 +418,12 @@ def build_parser() -> argparse.ArgumentParser:
         "Review the plan before approving it.",
     )
     run.add_argument("--pack", action="store_true", help="include the briefing, plan and chat instructions")
-    run.add_argument("profile", nargs="?")
-    run.add_argument("variant", nargs="?")
-    run.add_argument("--preset")
+    run.add_argument("--master", metavar="NAME", action="append", help="with --pack: the project's one master model")
+    run.add_argument("--model", metavar="NAME", action="append", help="with --pack: another model (repeatable)")
+    run.add_argument("profile", nargs="?", help=argparse.SUPPRESS)
+    run.add_argument("variant", nargs="?", help=argparse.SUPPRESS)
+    preset_help = "preset name or number (see: sk8r presets list)"
+    run.add_argument("--preset", metavar="NAME|NUMBER", help=preset_help)
     run.add_argument("--set", dest="values", action="append", default=[], type=_pair)
     run.add_argument("--t3", choices=("auto", "file", "settings", "tool", "both", "off"))
     for flag in ("--no-setup", "--no-env", "--no-verify"):
@@ -457,7 +474,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="print the profiles a preset would add",
         description="Print the exact TOML profiles a preset would add. Nothing is written.",
     )
-    show.add_argument("name", help="preset name (see: sk8r presets list)")
+    show.add_argument("name", metavar="NAME|NUMBER", help=preset_help)
     show.add_argument(
         "--set", dest="values", action="append", default=[], type=_pair, metavar="KEY=VALUE", help=set_help
     )
@@ -476,7 +493,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="add a preset's profiles to sk8r.toml",
         description="Add a preset's run profiles to this repository's sk8r.toml, creating the file when there is none. Existing text is never rewritten.",
     )
-    init.add_argument("--preset", required=True, metavar="NAME", help="preset to add (see: sk8r presets list)")
+    init.add_argument("--preset", required=True, metavar="NAME|NUMBER", help=preset_help)
     init.add_argument(
         "--set", dest="values", action="append", default=[], type=_pair, metavar="KEY=VALUE", help=set_help
     )
@@ -548,6 +565,25 @@ def _pairs(parser: argparse.ArgumentParser, option: str, pairs: list[tuple[str, 
     return result
 
 
+def _start_replacement(args: argparse.Namespace) -> str:
+    """Show the replacement for a legacy positional `run` invocation."""
+    command = ["sk8r"]
+    if args.defaults is not None:
+        command.append(f"--defaults={args.defaults}")
+    command.extend(("start", args.profile))
+    if args.variant is not None:
+        command.append(args.variant)
+    if args.dry_run:
+        command.append("--dry-run")
+    if args.project is not None:
+        command.append(f"--project={args.project}")
+    if sys.platform == "win32":
+        from sk8r.launchers import ps_quote
+
+        return " ".join(arg if shlex.quote(arg) == arg else ps_quote(arg) for arg in command)
+    return shlex.join(command)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the command line and return its exit code; see the module docstring for the codes.
 
@@ -564,6 +600,12 @@ def main(argv: list[str] | None = None) -> int:
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is not None:
             reconfigure(errors="replace")
+
+    if not argv or argv == ["--version"]:
+        from sk8r.banner import show
+
+        if show(__version__) and argv:
+            return EXIT_OK
 
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -775,6 +817,11 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         from sk8r.setup import check_setup_paths, setup_profile
         from sk8r.start import PlanError
 
+        if args.profile is None:
+            print(
+                "sk8r: setup requires a profile. Run `sk8r start --list`, then `sk8r setup PROFILE`.", file=sys.stderr
+            )
+            return EXIT_USAGE
         try:
             config = load_config(find_root(args.project or Path.cwd()))
             from sk8r import trust
@@ -822,11 +869,11 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             print(f"sk8r: {exc}", file=sys.stderr)
             return EXIT_ERROR
     if args.command == "run":
+        if not args.pack and (args.master or args.model):
+            print("sk8r: --master and --model require sk8r run --pack", file=sys.stderr)
+            return EXIT_USAGE
         if args.profile:
-            print(
-                f"sk8r: launching moved to sk8r start {args.profile}" + (f" {args.variant}" if args.variant else ""),
-                file=sys.stderr,
-            )
+            print(f"sk8r: launching moved to {_start_replacement(args)}", file=sys.stderr)
             return EXIT_USAGE
         from sk8r.init import InitError
         from sk8r.paths import PathError
@@ -946,6 +993,43 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     return EXIT_USAGE  # pragma: no cover
 
 
+def _render_presets_list(presets: list[Preset], columns: int) -> str:
+    """Lay out the preset index with aligned names and hanging labels."""
+    name_width = max(16, max((len(preset.name) for preset in presets), default=0) + 2)
+    number_width = max(2, len(str(len(presets))))
+    indent = " " * (number_width + 2 + name_width)
+    values_indent = indent + " " * 12
+    width = max(columns, len(values_indent) + 24)
+
+    def wrapped(value: str, first: str, continuation: str) -> list[str]:
+        return textwrap.wrap(
+            value, width=width, initial_indent=first, subsequent_indent=continuation, break_on_hyphens=False
+        )
+
+    blocks = []
+    for number, preset in enumerate(presets, 1):
+        heading = f"{number:>{number_width}}. {preset.name:<{name_width}}"
+        lines = wrapped(preset.description, heading, indent) or [heading.rstrip()]
+        if preset.origin == "project":
+            lines.extend(wrapped(f"(project preset, {preset.path})", indent, indent))
+        if preset.tags:
+            lines.extend(wrapped(", ".join(preset.tags), indent + f"{'tags':<12}", values_indent))
+        plain = "  ".join(param.summary() for param in preset.params.values() if not param.choices)
+        choices = [
+            f"{param.name}={param.default} ({' | '.join(param.choices)})"
+            for param in preset.params.values()
+            if param.choices
+        ]
+        for index, value in enumerate(filter(None, [plain, *choices])):
+            first = values_indent if index else indent + f"{'parameters':<12}"
+            lines.extend(wrapped(value, first, values_indent))
+        blocks.append("\n".join(lines))
+    blocks.append(
+        "Show one:  sk8r presets show <name or number>\nAdd one:   sk8r init --preset <name or number> --dry-run"
+    )
+    return "\n\n".join(blocks)
+
+
 def presets_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     """Handle ``sk8r presets list|show|detect``; all three are read-only."""
     from sk8r import presets
@@ -956,18 +1040,14 @@ def presets_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -
     except GitError:
         here = None
     if args.presets_action == "list":
-        for preset in presets.load_presets(here):
-            origin = f" (project preset, {preset.path})" if preset.origin == "project" else ""
-            print(f"{preset.name}{origin}: {preset.description}")
-            if preset.tags:
-                print(f"  tags: {', '.join(preset.tags)}")
-            if preset.params:
-                print(f"  parameters: {', '.join(param.summary() for param in preset.params.values())}")
-        print("Show one: sk8r presets show <name>. Add one: sk8r init --preset <name> --dry-run")
+        columns = get_terminal_size(fallback=(80, 24)).columns
+        print(_render_presets_list(presets.load_presets(here), columns))
         return EXIT_OK
     if args.presets_action == "show":
         root = find_root(Path.cwd())
-        preset = presets.load_preset(args.name, root)
+        preset = presets.select_preset(args.name, root)
+        if args.name != preset.name:
+            print(f"# Preset: {preset.name}")
         overrides = _pairs(parser, "--set", args.values)
         choices = preset.identify(root, overrides)
         print(preset.preview(root, overrides))
@@ -1037,12 +1117,14 @@ def trust_command(args: argparse.Namespace) -> int:
 def init_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     """Handle ``sk8r init --preset``: plan the addition, then print it (``--dry-run``) or write it."""
     from sk8r.init import plan_init, write_plan
-    from sk8r.presets import load_preset
+    from sk8r.presets import select_preset
 
     values = _pairs(parser, "--set", args.values)
     renames = _pairs(parser, "--rename", args.renames)
     root = find_root(args.project or Path.cwd())
-    preset = load_preset(args.preset, root)
+    preset = select_preset(args.preset, root)
+    if args.preset != preset.name:
+        print(f"# Preset: {preset.name}")
     if args.replace:
         from sk8r.init import plan_replace
 

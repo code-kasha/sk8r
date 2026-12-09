@@ -480,7 +480,7 @@ class MasterTests(TempDirTestCase):
         other.hardlink_to(pack)
         code, out, err = self.cli("--yes", "--model", "other")
         self.assertEqual(code, 0, err)
-        self.assertIn("Refresh skipped: records branch", out)
+        self.assertIn("Commit the adoption files on 'main', or merge them into it", out)
         self.assertTrue(pack.samefile(other))
 
     def test_a_hard_linked_pack_before_the_first_commit(self):

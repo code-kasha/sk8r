@@ -54,7 +54,8 @@ strengths, delivery, what it may create, its trailer and its open tasks with the
 also lists assignees missing from the registry and the number of unassigned open tasks. Like
 `sk8r status`, off the records branch it reads the records branch's committed `sk8r.toml` and plan,
 so editing the registry on a step branch changes nothing (and `status` reports the disagreement).
-`--json` prints one object with `team_version: 1`. It never writes.
+The text shows the total and the first five open tasks per teammate. `--json` prints one object
+with `team_version: 1` and all open tasks. It never writes.
 
 ### The agreement: `sk8r team init` and `sk8r team refresh`
 

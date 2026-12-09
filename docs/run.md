@@ -5,8 +5,8 @@ First [install sk8r](start.md#install-sk8r) and open the folder that holds the c
 
 ## Show the plan
 
-In T3 Code, use **Add Project → Local folder** to open the folder. Choose **New thread** for that project.
-Then send this message:
+Open your project folder in Codex or Claude Code. In T3 Code, use **Add Project → Local folder** and choose
+**New thread**. Then send this message:
 
 > Set this project up with sk8r. Follow `sk8r guide` and show me the whole plan before you start.
 
@@ -17,8 +17,8 @@ The plan shows what goes into `sk8r.toml`, which buttons you get, what the setup
 local settings they can fill. The plan lists any commands that need your approval. If the project has a local web
 address to check, it also shows where sk8r will wait for an answer.
 
-In a terminal, `sk8r run --dry-run` shows the plan. In a T3 thread the chat can also tell sk8r which T3 project
-should get the buttons.
+In a terminal, `sk8r run --dry-run` shows the plan. In T3 Code, the chat can look up the project that should
+get the buttons. To skip T3 registration, including `t3.json`, add `--t3 off` to the preview and the approved run.
 
 ## Say yes and see what worked
 
@@ -39,7 +39,7 @@ Without T3 Code, `sk8r start --list` shows your run profiles. `sk8r start <profi
 
 | What you see | What to do |
 |---|---|
-| No suitable preset | Ask the chat to read the project's own setup instructions. It can describe the commands in `sk8r.toml`. |
+| No suitable preset | Preview a briefing with `sk8r pack init --dry-run`, or [set up a custom profile](#custom-profiles) to launch the app. |
 | A setup command fails | Give the chat the failed command and its message. After you fix the cause, sk8r can reuse setup steps that already passed and are still current. |
 | A setting is missing | Ask `sk8r doctor` what key is needed. Use the project's setup instructions to fill in the value on your computer. |
 | The port is already in use | Ask the chat which address the plan is checking. Stop a program you own if you meant to close it, or choose another port in the project. |
@@ -47,3 +47,11 @@ Without T3 Code, `sk8r start --list` shows your run profiles. `sk8r start <profi
 
 If you also want the project to carry notes into the next chat, ask for a briefing and plan with `sk8r pack init`.
 For the settings and command options, see [the run reference](run-reference.md).
+
+### Custom profiles
+
+Ask your chat to read the project's own setup instructions and define its launch commands in
+`sk8r.toml`, using the `[run.dev]` section in the [run profile example](contributing-presets.md#the-file).
+Ask for `sk8r config check` to validate the file, then `sk8r start PROFILE --dry-run` to review the
+commands, with `PROFILE` replaced by the name your chat chose. Once the plan looks right,
+`sk8r start PROFILE` launches it. To register T3 buttons, preview `sk8r run --dry-run` again.

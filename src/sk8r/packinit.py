@@ -27,10 +27,11 @@ from sk8r.instructions import (
     marker_lines,
 )
 from sk8r.journal import check_writable, record
-from sk8r.master import COMMON, Model, ask_models, master_lines, model, teammate_tables
+from sk8r.master import COMMON, Model, ask_models, master_lines, parse_model_choices, teammate_tables
 from sk8r.pack import PackSkip, build, find_block, gather_facts, plan_pack
 from sk8r.paths import resolve_inside, validate_relative
-from sk8r.records import detect_records_branch, resolve_records_branch
+from sk8r.plan import parse_plan
+from sk8r.records import detect_records_branch, land_adoption, resolve_records_branch
 from sk8r.safewrite import read_regular, replace_file
 from sk8r.status import Snapshot, plan_facts
 from sk8r.tomlwriter import toml_string
@@ -38,6 +39,7 @@ from sk8r.tomlwriter import toml_string
 AGREEMENT_START = b"<!-- sk8r:agents:start -->"
 AGREEMENT_END = b"<!-- sk8r:agents:end -->"
 _TABLES = ("project", "pack", "agents", "teammates", "run")
+REFRESH_STEP = "Refresh the pack's generated block on the records branch (never stage)"
 
 
 @dataclass(frozen=True)
@@ -49,6 +51,15 @@ class Write:
     new: bytes
     executable: bool = False
     description: str = ""
+
+
+@dataclass(frozen=True)
+class AdoptionPlan:
+    """The writes and notes to preview, plus whether this checkout can refresh the briefing."""
+
+    writes: list[Write]
+    notes: list[str]
+    refresh: bool
 
 
 def read_tables(raw: bytes) -> dict[str, Any]:
@@ -239,7 +250,9 @@ def claude_entry(root: Path, config: Config, notes: list[str]) -> Write | None:
     )
 
 
-def add_models(raw: bytes, master: Model | None, others: list[Model], notes: list[str]) -> tuple[bytes, list[str]]:
+def add_models(
+    raw: bytes, master: Model | None, others: list[Model], notes: list[str], master_hint: str
+) -> tuple[bytes, list[str]]:
     """Add the chosen models to ``sk8r.toml``'s bytes; a configured master is kept."""
     data = read_tables(raw)
     lead = data.get("agents", {}).get("lead")
@@ -254,7 +267,7 @@ def add_models(raw: bytes, master: Model | None, others: list[Model], notes: lis
             raise ValueError("--model adds other models; choose the one master with --master. Nothing written.")
         common = ", ".join(item.identifier for item in COMMON)
         notes.append(
-            f"No master model chosen; set one with --master NAME (common: {common}; other names work too). In a chat, ask the user."
+            f"No master model chosen; set one with {master_hint} NAME (common: {common}; other names work too). In a chat, ask the user."
         )
         return raw, []
     actions = []
@@ -305,7 +318,8 @@ def plan_adoption(
     log: str | None = None,
     master: Model | None = None,
     others: list[Model] | None = None,
-) -> tuple[list[Write], list[str]]:
+    master_hint: str = "--master",
+) -> AdoptionPlan:
     """Validate all destinations and compute adoption without writes.
 
     ``general`` adopts the light setup for a project that is not code (Phase 8): general
@@ -348,8 +362,6 @@ def plan_adoption(
     plan_path = destination(root, chosen_plan)
     pack_path = destination(root, chosen_pack)
     existing_plan = read_regular(plan_path)
-    if existing_plan is not None:
-        existing_plan.decode("utf-8")
     if existing_plan is None:
         writes.append(
             Write(
@@ -369,8 +381,23 @@ def plan_adoption(
             body = re.sub(r"(?ms)^([ \t]*phase_prefixes[ \t]*=[ \t]*)\[.*?\]", r'\g<1>["Phase "]', section[1], count=1)
             raw = (text[: section.start(1)] + body + text[section.end(1) :]).encode()
         raw = assignment(raw, "pack", "phase_prefixes", '["Phase "]')
-    raw, chosen_models = add_models(raw, master, others or [], notes)
+    raw, chosen_models = add_models(raw, master, others or [], notes, master_hint)
     config = parse_config(tomllib.loads(raw.decode()), source=config_path, root=root)
+    branch = _checkout_branch(root)
+    refresh = branch == chosen_branch
+    if not refresh:
+        checkout = f"branch {branch!r}" if branch else "a detached HEAD"
+        notes.append(
+            f"Warning: You are on {checkout}. sk8r status and sk8r pack read sk8r.toml and the plan from "
+            f"records branch {chosen_branch!r}. "
+            f"{land_adoption(chosen_branch)} Then run sk8r pack on {chosen_branch!r} to refresh the briefing."
+        )
+    if existing_plan is not None:
+        notes.extend(
+            f"Warning: {warning.code} ({chosen_plan}:{warning.line}): {warning.message}"
+            for warning in parse_plan(existing_plan.decode("utf-8"), config).warnings
+            if warning.code in ("uncounted-tasks", "no-counted-tasks")
+        )
     writes.append(Write(config_path, old, raw))
     existing_pack = read_regular(pack_path)
     if existing_pack is not None:
@@ -532,15 +559,16 @@ def plan_adoption(
         if write.old != write.new:
             check_single_name(write.path)
             described.append(Write(write.path, write.old, write.new, write.executable, action))
-    return described, notes
+    return AdoptionPlan(described, notes, refresh)
 
 
-def _has_head(root: Path) -> bool:
+def _checkout_branch(root: Path) -> str | None:
+    """Return the checkout branch, including before its first commit, or None for detached HEAD."""
     try:
-        run_git(["rev-parse", "--verify", "HEAD"], root)
+        return run_git(["symbolic-ref", "--quiet", "HEAD"], root).strip().removeprefix("refs/heads/")
     except GitError:
-        return False
-    return True
+        run_git(["rev-parse", "--verify", "HEAD"], root)
+        return None
 
 
 def _refresh(root: Path, target: Path, old: bytes, new: bytes, label: str) -> str:
@@ -587,21 +615,17 @@ def apply(root: Path, writes: list[Write]) -> list[str]:
             write.path.chmod(write.path.stat().st_mode | 0o111)
         results.append(f"Wrote {write.path}")
     config = load_config(root)
-    branch = (
-        run_git(["rev-parse", "--abbrev-ref", "HEAD"], root).strip()
-        if _has_head(root)
-        else run_git(["symbolic-ref", "--quiet", "--short", "HEAD"], root).strip()
-    )
-    if branch != resolve_records_branch(root, config.project):
-        return [*results, f"Refresh skipped: records branch is {resolve_records_branch(root, config.project)!r}."]
+    records = resolve_records_branch(root, config.project)
+    if _checkout_branch(root) != records:
+        return [*results, land_adoption(records)]
     try:
         run_git(["rev-parse", "--verify", "HEAD"], root)
     except GitError:
         data = plan_facts((root / str(config.project.plan)).read_text(encoding="utf-8"), config)
         data["source"] = {
-            "branch": branch,
+            "branch": records,
             "kind": "working-tree",
-            "label": f"working tree ({branch})",
+            "label": f"working tree ({records})",
             "plan": str(config.project.plan),
         }
         target = root / str(config.project.pack)
@@ -623,10 +647,7 @@ def command(args: argparse.Namespace) -> int:
     data = read_tables(existing) if existing is not None else {}
     # A rerun in a general project keeps its kind of instructions without repeating --general.
     general = bool(args.general) or data.get("project", {}).get("kind") == "general"
-    if len(args.master or []) > 1:
-        raise ValueError("A project has one master: pass --master once, and --model for each other model.")
-    master = model(args.master[0]) if args.master else None
-    others = [model(name) for name in args.model or []]
+    master, others = parse_model_choices(args.master, args.model)
     interactive = sys.stdin.isatty() and not (args.yes or args.dry_run or args.json)
     if interactive and (master is None or not others) and data.get("agents", {}).get("lead") is None:
         try:
@@ -634,7 +655,7 @@ def command(args: argparse.Namespace) -> int:
         except EOFError:
             print("sk8r: no answer; nothing written.", file=sys.stderr)
             return 1
-    writes, notes = plan_adoption(
+    adoption = plan_adoption(
         root,
         plan=args.plan,
         pack=args.pack_path,
@@ -645,17 +666,22 @@ def command(args: argparse.Namespace) -> int:
         master=master,
         others=others,
     )
-    steps = [write.description for write in writes] + [
-        "Refresh the pack's generated block on the records branch (never stage)"
-    ]
+    steps = [write.description for write in adoption.writes]
+    if adoption.refresh:
+        steps.append(REFRESH_STEP)
     if args.json:
         print(
             json.dumps(
-                {"pack_init_version": 1, "kind": "general" if general else "code", "plan": steps, "notes": notes}
+                {
+                    "pack_init_version": 1,
+                    "kind": "general" if general else "code",
+                    "plan": steps,
+                    "notes": adoption.notes,
+                }
             )
         )
     else:
-        print("\n".join(notes + [f"{i}. {step}" for i, step in enumerate(steps, 1)]))
+        print("\n".join(adoption.notes + [f"{i}. {step}" for i, step in enumerate(steps, 1)]))
     if args.dry_run:
         return 0
     if not args.yes:
@@ -666,6 +692,6 @@ def command(args: argparse.Namespace) -> int:
         if not confirmed:
             print("sk8r: confirmation required; review the plan and use --yes.", file=sys.stderr)
             return 1
-    results = apply(root, writes)
+    results = apply(root, adoption.writes)
     print("\n".join(results), file=sys.stderr if args.json else sys.stdout)
     return 0

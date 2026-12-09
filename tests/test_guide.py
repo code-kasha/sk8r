@@ -25,11 +25,11 @@ class GuideTests(unittest.TestCase):
         data = json.loads(out)
         self.assertEqual(set(data), {"guide_version", "sk8r_version", "steps", "rules", "text"})
         self.assertEqual(data, load_guide())
-        self.assertEqual(data["guide_version"], 17)
+        self.assertEqual(data["guide_version"], 19)
         self.assertEqual(data["sk8r_version"], __version__)
-        self.assertIn("(version 17)", data["text"])
+        self.assertIn("(version 19)", data["text"])
         sections = data["text"].split("## Steps\n")[1].split("## Rules\n")
-        self.assertEqual([f"{i}. {step}" for i, step in enumerate(data["steps"], 1)], sections[0].strip().splitlines())
+        self.assertEqual("\n".join(f"{i}. {step}" for i, step in enumerate(data["steps"], 1)), sections[0].strip())
         self.assertEqual([f"- {rule}" for rule in data["rules"]], sections[1].strip().splitlines())
         self.assertEqual(len(data["steps"]), 8)
         self.assertEqual(len(data["rules"]), 11)
@@ -42,7 +42,7 @@ class GuideTests(unittest.TestCase):
 
     def test_oversized_guide_version_is_rejected(self):
         text = resources.files("sk8r").joinpath("guide.md").read_text(encoding="utf-8")
-        damaged = text.replace("(version 17)", "(version " + "9" * 5000 + ")")
+        damaged = text.replace("(version 19)", "(version " + "9" * 5000 + ")")
         with mock.patch("sk8r.guide.resources.files") as files:
             files.return_value.joinpath.return_value.read_text.return_value = damaged
             code, out, err = run_cli("guide")
@@ -77,6 +77,17 @@ class GuideTests(unittest.TestCase):
             "In `tool`-only mode, warn that the buttons will not be visible",
         ):
             self.assertIn(text, step)
+
+    def test_guide_offers_terminal_and_t3_setup_paths(self):
+        guide = load_guide()
+        opening = guide["text"].split("## Steps", 1)[0]
+        for text in ("standalone Codex", "Claude Code", "`t3_project_list` only in T3 Code", "`--t3 off`"):
+            self.assertIn(text, opening)
+        preview, approve = guide["steps"][1:3]
+        self.assertIn("If the user wants buttons in T3 Code, match the repository folder", preview)
+        self.assertIn("`sk8r run --t3 off --dry-run --json`", preview)
+        self.assertIn("the same command with the same choices", approve)
+        self.assertIn("`--t3 off` when the preview used it", approve)
 
     def test_approval_and_preservation_instructions(self):
         data = load_guide()
@@ -117,7 +128,7 @@ class GuideTests(unittest.TestCase):
 
     def test_general_project_instructions(self):
         data = load_guide()
-        self.assertIn("not code, go to step 8", data["text"].split("## Steps")[0])
+        self.assertIn("For a project without code, go to step 8", data["text"].split("## Steps")[0])
         step = data["steps"][7]
         for text in (
             "(a side project, a job search, a learning plan)",

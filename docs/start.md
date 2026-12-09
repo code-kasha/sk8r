@@ -44,7 +44,9 @@ before and after setup.
    sk8r --version
    ```
 
-   If you see a version number, it works.
+   If you see a version number, it works. An interactive terminal also shows the sk8r mark.
+   The banner says “Built and tested on Windows. Not tested on Linux, macOS or other terminals.”
+   Scripts and chats see the version line by itself.
 
 You can also ask a chat that is allowed to run commands to do these steps for you.
 
@@ -69,7 +71,15 @@ For anything else:
 5. **Say yes** when you have seen the list of files. If the folder is new to Git, `git init` prepares a hidden folder for
    the history of your notes before the preview. sk8r starts writing your project files after your yes.
 6. **Tell the chat about the project.** It uses your answers to fill in the briefing and plan. It saves the first version in Git,
-   then refreshes the briefing with `sk8r pack` and saves that update.
+   then refreshes the briefing with `sk8r pack` and saves that update. If Git needs an author name and email, set them
+   in the project folder before making the first commit. Replace the example name and email with yours.
+
+   ```text
+   git config user.name "Your Name"
+   git config user.email "you@example.com"
+   ```
+
+   These settings apply to this repository.
 
 ### Open the project in a chat
 
@@ -146,7 +156,7 @@ or result to decide what to do next.
 | `not inside a Git repository` | Ask the chat to run `git init` in the folder, or type it yourself |
 | The new chat knows nothing about the project | Check that it was started in the right folder. Then say: "Read `AGENTS.md` and the files it names. What's next?" |
 | The briefing is still empty | Ask the chat to fill in the briefing and plan, make the first commit if needed, then [wrap up](#four-habits-that-make-it-work) |
-| `no commits yet` | Ask the chat to make the first commit. Then run `sk8r pack` to refresh the briefing |
+| `no commits yet` | Review and commit the generated files. Then run `sk8r pack` to refresh the briefing |
 | You don't know what is wrong | Type `sk8r doctor` in the folder. It changes nothing, and says what is missing and how to fix it |
 
 ## Update or remove sk8r

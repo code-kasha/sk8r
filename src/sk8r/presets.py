@@ -809,6 +809,26 @@ def load_presets(root: Path | None = None) -> list[Preset]:
     return [load_preset(name, root) for name in preset_names(root)]
 
 
+def select_preset(selection: str, root: Path | None = None) -> Preset:
+    """Resolve a CLI name or a one-based number from the repository's preset list.
+
+    An exact name wins, so a project preset whose name is all digits (allowed by the name rule) is still
+    reachable by name, and a detected preset's name always resolves to itself.
+    """
+    if not selection.isdecimal() or selection in preset_names(root):
+        return load_preset(selection, root)
+    presets = load_presets(root)
+    try:
+        number = int(selection)
+    except ValueError:
+        number = 0  # Too many decimal digits for Python's integer conversion.
+    if 1 <= number <= len(presets):
+        return presets[number - 1]
+    raise PresetError(
+        "presets", [Issue("", f"no preset number {selection}; choose 1-{len(presets)} or a name (sk8r presets list)")]
+    )
+
+
 MARKER = re.compile(r"^# Added by (sk8r init .*?)\r?$", re.MULTILINE)
 
 

@@ -227,7 +227,7 @@ def changes(current: Status, limit: int | None = None) -> list[str]:
 
 
 def describe(current: Status, config: Config) -> str:
-    """The surface for a person: every line with its program, then what changed, nearest the prompt.
+    """The surface for a person: commands, resolved programs, then changes nearest the prompt.
 
     A changed project can list dozens of commands; the changes come last so they stay on screen
     above the question instead of scrolling away (G9).
@@ -244,11 +244,21 @@ def describe(current: Status, config: Config) -> str:
     lines = [heading]
     if current.state == "changed":
         lines.append("  All commands now:")
+    programs: dict[tuple[str, str], int] = {}
     for item in items(config):
-        lines.append(f"    {item.text}")
+        line = f"    {item.text}"
         if item.program is not None and item.folder is not None:
             folder = root.joinpath(*item.folder.parts)
-            lines.append(f"      program: {describe_program(root, folder, program_name(folder, item.program))}")
+            program = item.program
+            resolution = describe_program(root, folder, program_name(folder, program))
+            number = programs.setdefault((program, resolution), len(programs) + 1)
+            line += f" [program {number}]"
+        lines.append(line)
+    if programs:
+        lines.append("  Programs:")
+        for (program, resolution), number in programs.items():
+            description = resolution if resolution == program else f"{program}: {resolution}"
+            lines.append(f"    {number}. {description}")
     lines.append(f"  Approvals are stored in {store_path()}, outside the repository.")
     if current.state == "changed":
         lines.append(f"  Changed since you approved them ({len(current.added)} added, {len(current.removed)} removed):")
