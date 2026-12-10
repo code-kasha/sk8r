@@ -178,6 +178,21 @@ class T3StateTests(TempDirTestCase):
         self.assertNotIn("unknown", cleaned["projectScriptOverrides"])
         self.assertNotIn("unknown", cleaned["projectSettingsOverrides"])
 
+    def test_clean_refuses_an_unknown_layout_and_doctor_says_so(self):
+        root = self.repo("alive")
+        raw = self.write_settings(
+            {
+                "projectScriptOverrides": {"named": [FOREIGN, button("a")]},
+                "projectSettingsOverrides": {"named": {"defaultProjectScripts": "not a list"}},
+            }
+        )
+        with self.assertRaises(t3settings.SettingsError):
+            t3state.clean(self.settings, ["named"], yes=True)
+        self.assertEqual(self.settings.read_bytes(), raw)
+        _, out, _ = run_cli("doctor", "--json", "--project", str(root))
+        finding = next(f for f in json.loads(out)["findings"] if f["code"] == "t3-settings-invalid")
+        self.assertIn("projectSettingsOverrides.named.defaultProjectScripts must be a list", finding["message"])
+
     def test_no_t3_settings_file_is_quiet(self):
         root = self.repo("app")
         self.assertEqual(run_cli("t3", "clean", "--t3-settings", str(self.settings), "--yes")[0], 0)

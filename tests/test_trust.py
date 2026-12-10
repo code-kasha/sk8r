@@ -1,8 +1,10 @@
 """Repository trust: a project's commands run only after the user has seen them (H3, T3)."""
 
+import io
 import json
 import subprocess
 import sys
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
 
@@ -122,8 +124,13 @@ class TrustTests(TrustTestCase):
         store.write_text("{not json", encoding="utf-8")
         with self.assertRaises(trust.TrustError):
             trust.status(self.config())
-        with mock.patch("sys.stdin.isatty", return_value=True), mock.patch("builtins.input", return_value="y"):
+        with (
+            mock.patch("sys.stdin.isatty", return_value=True),
+            mock.patch("builtins.input", return_value="y"),
+            redirect_stderr(io.StringIO()) as err,
+        ):
             self.assertFalse(trust.ensure(self.config(), how="test"))
+        self.assertIn("Nothing was trusted.", err.getvalue())
         self.assertEqual(store.read_text(encoding="utf-8"), "{not json")
         codes = [f.code for f in diagnose(self.root).findings]
         self.assertIn("trust-invalid", codes)

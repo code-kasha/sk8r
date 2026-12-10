@@ -40,7 +40,8 @@ class RecordsTests(TempDirTestCase):
             "\n".join(line for line in target.read_text().splitlines() if not line.startswith("records_branch")) + "\n",
             encoding="utf-8",
         )
-        (self.root / "TODO.md").write_text("## Phase 1\n- [x] original\n", encoding="utf-8")
+        plan = self.root / "TODO.md"
+        plan.write_bytes(plan.read_bytes().replace(b"- [ ] original", b"- [x] original"))
         self.git("add", ".")
         self.git("commit", "-qm", "hook refresh", env=git_hook_env(self.tmp / "hook bin"))
         self.assertIn(b"1/1", self.git("show", "HEAD:docs/context-pack.md").stdout)

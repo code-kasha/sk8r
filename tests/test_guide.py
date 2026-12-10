@@ -25,14 +25,14 @@ class GuideTests(unittest.TestCase):
         data = json.loads(out)
         self.assertEqual(set(data), {"guide_version", "sk8r_version", "steps", "rules", "text"})
         self.assertEqual(data, load_guide())
-        self.assertEqual(data["guide_version"], 19)
+        self.assertEqual(data["guide_version"], 20)
         self.assertEqual(data["sk8r_version"], __version__)
-        self.assertIn("(version 19)", data["text"])
+        self.assertIn("(version 20)", data["text"])
         sections = data["text"].split("## Steps\n")[1].split("## Rules\n")
         self.assertEqual("\n".join(f"{i}. {step}" for i, step in enumerate(data["steps"], 1)), sections[0].strip())
         self.assertEqual([f"- {rule}" for rule in data["rules"]], sections[1].strip().splitlines())
         self.assertEqual(len(data["steps"]), 8)
-        self.assertEqual(len(data["rules"]), 11)
+        self.assertEqual(len(data["rules"]), 12)
 
     def test_help_and_usage(self):
         self.assertIn("guide", run_cli("--help")[1])
@@ -42,7 +42,7 @@ class GuideTests(unittest.TestCase):
 
     def test_oversized_guide_version_is_rejected(self):
         text = resources.files("sk8r").joinpath("guide.md").read_text(encoding="utf-8")
-        damaged = text.replace("(version 19)", "(version " + "9" * 5000 + ")")
+        damaged = text.replace("(version 20)", "(version " + "9" * 5000 + ")")
         with mock.patch("sk8r.guide.resources.files") as files:
             files.return_value.joinpath.return_value.read_text.return_value = damaged
             code, out, err = run_cli("guide")
@@ -144,6 +144,22 @@ class GuideTests(unittest.TestCase):
         rules = " ".join(data["rules"])
         self.assertIn("run `sk8r checkpoint guard` and stop unless it exits 0", rules)
         self.assertIn("only when the user accepted losing the links", rules)
+
+    def test_pulse_setup_and_session_instructions(self):
+        guide = load_guide()
+        self.assertIn("includes a Pulse by default", guide["steps"][1])
+        self.assertIn("sk8r pack init --no-pulse --dry-run", guide["steps"][1])
+        rule = next(rule for rule in guide["rules"] if rule.startswith("When `[plan] pulse` is set"))
+        for text in (
+            "run `sk8r pulse` at the start of the chat",
+            "Leave the generated block to sk8r",
+            "On the records branch the lead sets Next",
+            "`sk8r pulse add",
+            "`sk8r pulse done",
+            "fix and commit the records before starting a new step",
+            "commit the setup files before running `sk8r pulse`",
+        ):
+            self.assertIn(text, rule)
 
 
 if __name__ == "__main__":

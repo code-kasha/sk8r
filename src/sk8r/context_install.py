@@ -1,4 +1,4 @@
-"""Preview and journal project-local chat length hook changes."""
+"""Preview and journal project-local context hook changes."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from sk8r.safewrite import SafeWriteError, locked, read_regular, replace_file
 
 _TARGETS = {"claude": ".claude/settings.local.json", "codex": ".codex/hooks.json"}
 _EVENT = "UserPromptSubmit"
+_START = "SessionStart"
 _OWNED = re.compile(rf"\b{HOOK_COMMAND}\b|\bsk8r(?:\.exe)?\s+context\s+hook\b", re.IGNORECASE)
 
 
@@ -37,13 +38,16 @@ class Plan:
     parent: tuple[int, int] | None
 
 
-def _group(tool: str) -> Record:
+def _group(tool: str, event: str = _EVENT) -> Record:
     handler: Record = {"type": "command", "timeout": HOOK_TIMEOUT_SECONDS, "async": False}
     if tool == "claude":
         handler.update(command=HOOK_COMMAND, args=[tool], onFailure="continue")
     else:
         handler["command"] = f"{HOOK_COMMAND} {tool}"
-    return {"hooks": [handler]}
+    group: Record = {"hooks": [handler]}
+    if event == _START:
+        group["matcher"] = "^startup$"
+    return group
 
 
 def _directory(path: Path) -> tuple[int, int] | None:
@@ -120,19 +124,28 @@ def _plan(tool: str, target: Path, *, install: bool) -> Plan:
     if not isinstance(hooks, dict):
         raise SettingsError("Settings must use a JSON object for hooks.")
     managed = _managed_groups(hooks)
-    expected = _group(tool)
-    if managed and (
-        len(managed) != 1
-        or managed[0][0] != _EVENT
-        or json.dumps(managed[0][1], sort_keys=True) != json.dumps(expected, sort_keys=True)
-    ):
-        raise SettingsError("Found a changed or ambiguous sk8r chat length hook. Review it in the settings file.")
-    if bool(managed) == install:
+    expected = {event: _group(tool, event) for event in (_EVENT, _START)}
+    owned = {}
+    for event, group in managed:
+        if (
+            event not in expected
+            or event in owned
+            or json.dumps(group, sort_keys=True) != json.dumps(expected[event], sort_keys=True)
+        ):
+            raise SettingsError("Found a changed or ambiguous sk8r context hook. Review it in the settings file.")
+        owned[event] = group
+    if (install and owned.keys() == expected.keys()) or (not install and not owned):
         return Plan(old, old, parent)
     if install:
-        data.setdefault("hooks", hooks).setdefault(_EVENT, []).append(expected)
+        data.setdefault("hooks", hooks)
+        for event, group in expected.items():
+            if event not in owned:
+                hooks.setdefault(event, []).append(group)
     else:
-        hooks[_EVENT].remove(managed[0][1])
+        for event, group in owned.items():
+            hooks[event].remove(group)
+            if not hooks[event]:
+                del hooks[event]
     text = json.dumps(data, indent=2, ensure_ascii=True, allow_nan=False) + "\n"
     new = text.encode("utf-8").replace(b"\n", line_end(old or b""))
     if old and old.startswith(b"\xef\xbb\xbf"):
@@ -143,8 +156,9 @@ def _plan(tool: str, target: Path, *, install: bool) -> Plan:
 def _trust_steps() -> None:
     print(
         "In the Codex CLI, open this project and approve the project trust prompt. "
-        f"Then run /hooks, review the UserPromptSubmit hook ({HOOK_COMMAND} codex) in .codex/hooks.json, "
-        "and trust that hook.\nT3 Code 0.1.14 does not display Codex hook warnings yet."
+        f"Then run /hooks, review the UserPromptSubmit and SessionStart hooks ({HOOK_COMMAND} codex) "
+        "in .codex/hooks.json, and trust that hook configuration.\n"
+        "T3 Code 0.1.14 does not display Codex hook warnings yet."
     )
 
 
@@ -193,7 +207,7 @@ def _apply(root: Path, target: Path, tool: str, plan: Plan, action: str) -> None
 
 
 def command(args: Namespace) -> int:
-    """Report observations or install/remove a project-level prompt hook."""
+    """Report observations or install/remove project-level context hooks."""
     if args.context_action == "observed":
         context_history.print_report((args.tool,) if args.tool else CONTEXT_TOOLS, as_json=args.json)
         return 0
@@ -206,10 +220,10 @@ def command(args: Namespace) -> int:
         plan = _plan(tool, target, install=install)
         changed = plan.new != plan.old
         if changed:
-            print(f"{action.capitalize()} sk8r's {_EVENT} hook in {relative}.")
-            print(json.dumps(_group(tool), indent=2))
+            print(f"{action.capitalize()} sk8r's {_EVENT} and {_START} hooks in {relative}.")
+            print(json.dumps({event: _group(tool, event) for event in (_EVENT, _START)}, indent=2))
         else:
-            print(f"sk8r's chat length hook is already {'installed in' if install else 'absent from'} {relative}.")
+            print(f"sk8r's context hooks are already {'installed in' if install else 'absent from'} {relative}.")
         if args.dry_run:
             if install and tool == "codex":
                 _trust_steps()

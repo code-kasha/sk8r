@@ -21,7 +21,6 @@ from typing import Any
 from sk8r.config import ConfigError
 from sk8r.git import GitError, find_root, run_git, run_git_bytes
 from sk8r.paths import PathError
-from sk8r.plan import parse_plan
 from sk8r.status import dirty_counts, gather_snapshot
 
 STEP_VERSION = 1
@@ -138,9 +137,24 @@ def plan_step(project: Path, branch: str, base: str, *, create_base: bool = Fals
 
     # 4. A recorded claim with one assignee, a known and active teammate when teammates are configured.
     config = snapshot.config
-    plan = parse_plan(snapshot.plan_text, config)
-    claim_notes = [f"{plan_path}:{w.line}: {w.message}" for w in plan.claim_warnings(branch)]
+    plan = snapshot.joined()
+    claim_notes = [f"{w.file or plan_path}:{w.line}: {w.message}" for w in plan.claim_warnings(branch)]
     notes.extend(claim_notes)
+
+    # 5. The pulse check (P3): a flatlined Pulse blocks new work; a skipped beat is only behind.
+    from sk8r.pulse import judge
+
+    pulse = judge(root, config, plan, snapshot.plan_text, records)
+    if pulse is not None and pulse.state == "flatlined":
+        reason = pulse.reasons[0].message.rstrip(".")
+        reason = reason[:1].upper() + reason[1:]
+        raise StepRefused(
+            "pulse-flatlined",
+            f"Pulse check failed: flatlined. {reason}.",
+            "Update the Pulse, then start new work.",
+        )
+    if pulse is not None and pulse.state == "skipped":
+        notes.append(f"The Pulse skipped a beat: run sk8r pack on {records} to revive it.")
     open_locks = [t for t in plan.tasks if not t.completed and t.field("branch")]
     claims = [t for t in open_locks if t.field("branch") == branch]
     where = f"{plan_path} on {records}@{revision[:7]}"

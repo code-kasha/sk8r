@@ -1,8 +1,6 @@
 # Checks written into a task
 
-A small model on your own computer can stop half-way, forget a heading or leave out the one number that
-mattered, and still say it is done. With checks, the plan says what the finished result must look like, and
-`sk8r check` tells the model (and you) whether it does.
+Put checks in the task to describe the expected files. `sk8r check` tells you whether the local model's result matches.
 
 ```text
 - [ ] Sort the berry notes into a table · `assigned_to: bonsai-2:27b`
@@ -20,9 +18,7 @@ TODO.md:12 Sort the berry notes into a table
 1 of 2 checks failed. Fix the result and run this again.
 ```
 
-**Checks are for local models.** They are models you run yourself, for example with Ollama. Larger models from
-OpenAI, Anthropic and others come with tools that already help them check their work, so sk8r leaves their
-tasks alone.
+Checks apply to [local models](agents.md#give-a-small-task-to-a-local-model).
 
 ## Contents
 
@@ -39,10 +35,9 @@ When it is done, it runs `sk8r finish`, which runs the checks too: see [When a l
 
 ## Set it up once
 
-Choose a **master** to look after the plan. sk8r saves this choice under `[agents]` in `sk8r.toml`.
-If this is a new everyday project, run `sk8r pack init --general --master claude-opus-5-5` or ask the chat to set it up.
-For code, run `sk8r pack init --master claude-opus-5-5`. Use the name of the model you want as master.
-The task message from `sk8r brief` needs this choice to fill in the model's instructions.
+Choose a [master model](briefing.md#the-master-model-and-the-other-models) so `sk8r brief` can fill in the instructions.
+Use `sk8r pack init --general --master claude-opus-5-5` for an everyday project or
+`sk8r pack init --master claude-opus-5-5` for code.
 
 Tell your lead AI which model is local and which paths it may write to. Review its changes to `sk8r.toml`:
 
@@ -64,15 +59,11 @@ Tell the AI that leads your project what the result needs to look like:
 > Give this task to my local model. Under the task in TODO.md, add `check:` lines that say what the finished
 > files must look like, following docs/checks.md of sk8r. Show me the task, and commit it after my OK.
 
-1. **Review the checks.** Your lead AI puts them right under the task, indented and starting with `check:`. A blank line
-   ends the task's notes, so don't leave one in between.
-2. **Ask the lead to commit the plan.** Checks are read from the committed plan. Changes that are not committed don't count, so
-   a model cannot pass by editing its own task.
-3. **Give the task to the model.** `sk8r brief TODO.md:12` prints its first message. For a local model, the message lists the
-   checks in plain words and ends with the command to run when the result is saved.
-4. **The model works and runs `sk8r finish TODO.md:12 "..."`.** It runs the checks, and [refuses](finish.md#when-it-refuses) until they pass.
-5. **Ask your lead to run `sk8r check TODO.md:12` independently** before you accept the work. It takes a second and changes nothing.
-6. **Read the result.** Passing means it has the right form. It does not mean the facts are right.
+1. Review the indented `check:` lines directly below the task. A blank line ends its notes.
+2. Have the lead commit the plan so the checks count.
+3. Give the model the output of `sk8r brief TODO.md:12`, including its checks and finish instructions.
+4. The model runs `sk8r finish TODO.md:12 "..."`. It [refuses](finish.md#when-it-refuses) until the checks pass.
+5. Run `sk8r check TODO.md:12` independently, then read the result before accepting it.
 
 A task can be named by its line (`12` or `TODO.md:12`) or, when it has one, by its branch. Lines move when the plan is
 edited, so look at the title that `sk8r check` prints first.
@@ -138,7 +129,7 @@ Every check is `check: <file> <kind> <value>`. The file is a path inside the pro
 
 ## Which checks to write
 
-Tell your lead what you know **before** the work starts. Most checks are already described in the task:
+Translate the task's criteria into checks before the model starts.
 
 | Your task says | Check |
 |---|---|
@@ -153,13 +144,9 @@ Tell your lead what you know **before** the work starts. Most checks are already
 | "at most 150 words" | `max-words 150` |
 | "keep every amount and name" | `mentions` with those that must not be lost |
 
-- **Two to four checks are usually enough.** If a task needs ten, split the task.
-- **Take numbers from your notes, not from a guess.** A wrong check sends a model off to break a right result.
-- **Don't put the answer in a check.** If the model has to find a total, `mentions 896` gives it away, and a model can write
-  it down without working it out.
-- **Be careful with `filled`.** When a fact is missing, it can push a model to invent one. The message tells the model to ask,
-  but use it only where every cell can really be filled.
-- **Allow the usual spellings** of numbers and dates with `|`. Otherwise a good summary fails over "nine" instead of "9".
+Aim for two to four checks. Split a task that needs ten. Use known values from your notes. A check such as
+`mentions 896` gives away a total the model should calculate. Reserve `filled` for required, known values.
+Accept equivalent formats with `|`, such as “nine” and “9”.
 
 ## Examples to copy
 
@@ -218,30 +205,42 @@ Two files from one task:
 | `the first line has no column euros` | The heading has another name | Correct the heading, or the check if you wrote it differently |
 | `row 2 (first floor) has nothing in used` | A cell is empty | Find out whether the fact was there. If it wasn't, give it to the model |
 
-`sk8r status` warns about checks that cannot be used (`check-invalid`) and about checks on a task for a model that is not local
-(`check-ignored`). A task that cannot be checked never counts as passed: the command then ends with exit code 1.
-
-For scripts and agents, `sk8r check 12 --json` prints `passed` and one entry per check. Exit codes are 0 when every check passed, 1 when one failed or the task could not be checked, and 2 for a wrong command.
+See [Reference](#reference) for warnings and JSON output.
 
 ## What checks cannot do
 
-- **They don't know whether a number is right.** A table with the right form and five wrong sums passes. Read the result, or have
-  a stronger model recheck it.
-- **They don't run anything.** A program can be `valid` and still crash or give wrong answers. Testing a program by running its tests is not part of
-  this yet.
-- **They don't stop a model.** A model can ignore the message or claim it ran the command. That is why you run it too.
+Checks verify form. Read the result to catch wrong sums, run tests to catch runtime bugs and rerun
+`sk8r check` yourself if a model ignores it.
 
-How much do they catch? We applied checks afterwards to the saved results of two rounds of local-model trials, with up to 20 small jobs per model and round. Each check came from the
-wording of its task. The last column adds one `mentions` check, for a summary that had lost its facts.
+In two trials with up to 20 small jobs per model and round, we applied checks derived from the task after seeing the results.
 
 | Wrong results that a model had reported as done | Caught by the task's wording | With `mentions` too |
 |---|---|---|
 | First round | 2 of 5 | 3 of 5 |
 | Second round | 4 of 5 | 4 of 5 |
 
-The three that were missed are a table with wrong numbers and two programs that only a test run would have caught. None of the right results
-failed. But we chose the kinds of check **after** seeing what went wrong, so treat this as a first sign and not as a measurement. No model had seen the checks.
+The checks missed a table with wrong numbers and two programs that needed a test run. No correct result failed.
+The models had not seen these checks. In a later 11-job trial, Bonsai 2 27B ran `sk8r check` on all ten completed jobs
+and asked one question. All ten results were correct, including three it fixed after its first check. It also solved
+those jobs without checks.
 
-Then one local model, Bonsai 2 27B, worked with them in 11 small jobs. It ran `sk8r check` before it finished in all 10 jobs that it
-completed, and asked for a missing fact in the other one. All 10 results were right. In three of them it started from a wrong result and
-a failed check, and corrected it at the first attempt. This does not show that checks make its work better: it had also solved the new jobs without them.
+## Reference
+
+### Checks in a local model's task: `sk8r check`
+
+```text
+sk8r check TODO.md:12          # or the line alone, or the branch the task claims
+sk8r check 12 --json           # check_version, source, task, passed, results
+```
+
+
+
+See [The kinds of check](#the-kinds-of-check) for syntax and examples.
+
+- **What is read:** the checks come from the records branch's committed plan, the files from the working folder. A file must be inside the project
+  (links that lead out are refused), UTF-8 for every kind but `exists`, and at most 20 MB. Nothing is written and nothing is run.
+- **Never a silent pass:** a task without checks, with an invalid one, or assigned to a teammate that is not local is an error.
+- **The brief** of such a task lists its checks; an invalid one is left out and named on standard error (`check-invalid`).
+- **Plan warnings:** `check-invalid`, and `check-ignored` for valid checks on an open task whose assignee is not local. Other notes that start with
+  "check:" keep their meaning.
+- **Exit codes:** 0 every check passed; 1 one failed or the task cannot be checked; 2 usage.

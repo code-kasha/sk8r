@@ -88,7 +88,9 @@ class GeneralAdoptionTests(TempDirTestCase):
         self.assertEqual(self.cli("--yes")[0], 0)
         self.assertEqual((self.root / "LOG.md").read_text(encoding="utf-8"), "# My log\n")
         self.assertEqual(sorted(p.name for p in self.root.iterdir() if p.name.lower() == "log.md"), ["LOG.md"])
-        self.assertEqual((self.root / "TODO.md").read_text(encoding="utf-8"), "- [ ] Mine\n")
+        plan = (self.root / "TODO.md").read_text(encoding="utf-8")
+        self.assertIn("## Pulse\n", plan)
+        self.assertTrue(plan.endswith("- [ ] Mine\n"))
         self.assertTrue((self.root / "AGENTS.md").read_text(encoding="utf-8").startswith("Mine.\n"))
         self.assertEqual(str(load_config(self.root).project.log), "LOG.md")
 

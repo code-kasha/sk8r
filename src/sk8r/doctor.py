@@ -303,6 +303,7 @@ def profile_findings(
     from sk8r.setup_records import needed
 
     for index, entry in enumerate(selected.setup):
+        folder = root.joinpath(*entry.dir.parts)
         if entry.sqlite_database is not None:
             try:
                 database = local_database(resolve_inside(root, entry.dir))
@@ -324,7 +325,6 @@ def profile_findings(
                 )
                 continue
         if sys.platform == "win32":
-            folder = root.joinpath(*entry.dir.parts)
             for name, source in uwsgi_requirements(root, folder, entry.commands):
                 result.append(
                     Finding(
@@ -345,18 +345,21 @@ def profile_findings(
             applies = tab_titles is None or any(
                 tab.title in tab_titles and tab.relative_dir.is_relative_to(entry.dir) for tab in plan.tabs
             )
-            if applies and any(command[0] == "python" for command in entry.commands):
-                folder = root.joinpath(*entry.dir.parts)
-                if not resolve_program(root, folder, "python") and (python_hint := python_install_hint("python")):
-                    result.append(
-                        Finding(
-                            "program-missing",
-                            "block",
-                            subject,
-                            f"setup {entry.description!r}: {PYTHON_MISSING}",
-                            Fix(python_hint, dir=str(folder)),
-                        )
+            if (
+                applies
+                and any(command[0] == "python" for command in entry.commands)
+                and not resolve_program(root, folder, "python")
+                and (python_hint := python_install_hint("python"))
+            ):
+                result.append(
+                    Finding(
+                        "program-missing",
+                        "block",
+                        subject,
+                        f"setup {entry.description!r}: {PYTHON_MISSING}",
+                        Fix(python_hint, dir=str(folder)),
                     )
+                )
             result.append(
                 Finding(
                     "setup-needed",
@@ -717,7 +720,24 @@ def diagnose(
             )
     if config.agents is not None:
         agents_findings(root, shared, reftable, config, add)
-    for code, path in (("plan-missing", config.project.plan), ("pack-missing", config.project.pack)):
+    if len(config.project.plans) > 1:
+        for path in config.project.plans:
+            try:
+                present = resolve_inside(root, path).is_file()
+            except (PathError, OSError):
+                present = False
+            if not present:
+                add(
+                    "plan-file-missing",
+                    "warn",
+                    "repository",
+                    str(path),
+                    "Create this plan file, or remove it from [project] plan in sk8r.toml.",
+                )
+    checks = (("pack-missing", config.project.pack),)
+    if len(config.project.plans) == 1:
+        checks = (("plan-missing", config.project.plan), *checks)
+    for code, path in checks:
         try:
             present = resolve_inside(root, path).is_file()
         except (PathError, OSError):
@@ -871,7 +891,15 @@ def diagnose(
                 "Review them with sk8r t3 clean --dry-run; sk8r t3 clean removes them after asking.",
                 ("sk8r", "t3", "clean"),
             )
-    except (OSError, ValueError, SafeWriteError):
-        pass  # T3 absent or its settings unreadable: nothing of sk8r's to report there.
+    except (OSError, SafeWriteError):
+        pass  # T3 absent or its settings unreachable: nothing of sk8r's to report there.
+    except ValueError as exc:
+        add(
+            "t3-settings-invalid",
+            "warn",
+            "t3",
+            f"sk8r cannot safely edit T3's settings: {exc}.",
+            "Fix the file named in the message, or let T3 rewrite it, before sk8r adds or removes buttons.",
+        )
     findings.extend(profile_results)
     return Report(tuple(findings))

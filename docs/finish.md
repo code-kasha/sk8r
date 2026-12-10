@@ -1,8 +1,6 @@
 # When a local model is done
 
-A small model on your own computer can do the work well and still not know how to stop. It runs the same thing again, tries
-to save its work in Git where it may not, or says "done" without a file. `sk8r finish` is its one last command: it looks at the
-result, writes down what was done and tells the model to stop.
+`sk8r finish` checks the local model's result, records what it did and tells it to stop.
 
 ```text
 $ sk8r finish TODO.md:5 "Worked out the water for both flats."
@@ -13,11 +11,7 @@ results/water.csv is saved (3 lines):
 All 2 checks passed. The task is reported as done. The session is complete. Reply with one sentence and stop.
 ```
 
-Every session of a local model should end in one of two ways: with `sk8r finish`, or with a
-[question](questions.md). `sk8r status` shows you when neither has happened.
-
-**This is for local models**, the ones you run yourself, for example with Ollama. In an app such as Claude Code or
-Codex, a larger model can commit its own work and tell you about it.
+A [local model session](agents.md#give-a-small-task-to-a-local-model) ends with `sk8r finish` or a [question](questions.md).
 
 ## Contents
 
@@ -33,10 +27,8 @@ Codex, a larger model can commit its own work and tell you about it.
 
 ## Set it up once
 
-Choose a **master** to look after the plan. sk8r saves this choice under `[agents]` in `sk8r.toml`.
-If this is a new everyday project, run `sk8r pack init --general --master claude-opus-5-5` or ask the chat to set it up.
-For code, run `sk8r pack init --master claude-opus-5-5`. Use the name of the model you want as master.
-The task message from `sk8r brief` needs this choice to fill in the model's instructions.
+Follow [the local model setup](checks.md#set-it-up-once). Use `sk8r pack init --general --master claude-opus-5-5`
+for everyday projects or `sk8r pack init --master claude-opus-5-5` for code.
 
 Tell your lead AI which model is local and which paths it may write to. Review its changes to `sk8r.toml`:
 
@@ -131,28 +123,19 @@ Tasks leave these lists when they are ticked in the committed plan.
 
 ### Which job a report belongs to
 
-A **job** comes from the committed task's title, assigned model, note lines and set of `may_create` patterns.
-Change any of these and commit to start a new job. Only records for that job count. Renaming its branch or reordering
-its patterns keeps the same job.
+A **job** uses the committed title, assignee, note lines and set of `may_create` patterns. Renaming its branch
+or reordering its patterns keeps the same job. Changing those task fields and committing starts a new one.
 
-Each brief, report, question and answer gets the next number of its job. The highest number decides what status shows.
-An open question keeps the task waiting until it has an answer. Branches in the same checkout share its private
-`sk8r brief` notes. Each branch has its own question files.
-To drop a question, save an owner answer that withdraws it and keep the file. Deleting an uncommitted question can
-expose an older report as current. See [When nobody knows the answer](questions.md#when-nobody-knows-the-answer).
+Each brief, report, question and answer takes the next sequence number. The highest decides what status shows,
+except that an open question keeps the job waiting. Branches share private `sk8r brief` notes in one checkout
+and hold their own question files. To withdraw a question, use [an owner answer](questions.md#when-nobody-knows-the-answer).
 
 ## When a session ends without a result
 
-`Given out, no result yet` looks the same for a model that is still working and for one that gave up, because sk8r doesn't see
-the session. Look at the window where the model runs:
+The status is the same for a session still working and one that stopped. If it ended or is looping, inspect its
+files, then run `sk8r brief` and start a new session. If it happens twice, split the task or use a stronger model.
 
-- **It is still working.** Let it.
-- **It has ended, or goes in circles.** End it. Look at what it left in the project, then print the message again with `sk8r brief` and start a **new** session.
-  A new one starts with everything it needs; telling the old one to go on rarely helps.
-- **It happens a second time.** The task is probably too big or unclear. Split it, or give it to a larger model.
-
-The time is noted on this computer only, in Git's own folder, when `sk8r brief` is run for a local model's open task. Nothing is added to your project.
-If you printed the message only to read it, the task shows up too. That does no harm.
+`sk8r brief` notes when you printed an open local task, even if you only read it. The note lives in Git's private folder.
 
 ## When the result is not good enough
 
@@ -161,12 +144,13 @@ If you printed the message only to read it, the task shows up too. That does no 
 2. Run `sk8r brief` again and start a new session with it. The status then shows the task as given out.
 3. When the model finishes, its log gets a second entry. The first one stays.
 
-Running `sk8r finish` twice in one session adds nothing. If the new session leaves the old result unchanged, it is reported again, and the status says
-`the same result as in an earlier report`. So say clearly in the task what has to change.
+Running `sk8r finish` twice adds one report. After a fresh brief it can report the same result, flagged in status.
+Say exactly what must change.
 
-**Giving the task to another model:** ask the lead to change `assigned_to`, commit after review, and run `sk8r brief` again. That is a new job too. The first model's report stays in its log,
-but it no longer counts, and a file that it left is not taken for the new model's result until the new model changes it. If the task has checks, they look at the file as
-it is, whoever made it. If the task goes back to the first model with exactly the same words, it is the first job again, and its last report counts again until you run `sk8r brief`.
+Changing `assigned_to` also starts a new job. A previous model's report stays in its log. Without checks, an unchanged
+file from the old model does not count as the new model's result. With checks, the current file counts regardless
+of who wrote it. Returning to the original assignee with the original task text revives that job's last report until
+the next `sk8r brief`.
 
 ## The model's log
 
@@ -188,12 +172,12 @@ Entries are added and never changed.
 - What was done: Worked out the water for both flats.
 ```
 
-- **The name** comes from the model's key in `sk8r.toml`. To choose another, ask the lead to set `log = "water.md"` in its table. Two models can't share one.
-- **The short code** after `sha256` is made from the file's contents. It is how sk8r sees that a file was changed later.
-- **Commit it with the result.** The command doesn't commit anything.
-- **Job and Sequence** say which [job](#which-job-a-report-belongs-to) the entry belongs to and where it comes in it. The line in `Task` is only for people, because lines move.
-- **Give every task its own title**, also one that comes again: "Read the meters, May" and not only "Read the meters". Two open tasks with one title can't be told apart,
-  so the commands refuse both. A task that you remove and later add again with exactly the same words is the same job, and its old report shows again.
+The log defaults to the model's key. Set `log = "water.md"` in its table for a different, unique file.
+`sha256` identifies the file version checked later. Job and Sequence identify the [job](#which-job-a-report-belongs-to).
+The `Task` line is for readers because line numbers move. Commit the log with the result.
+
+Use unique titles, including for recurring tasks (e.g. “Read the meters, May”). Two open tasks with the same
+title are ambiguous. Re-adding a task with exactly the same wording can revive its old report.
 
 ## When something goes wrong
 
@@ -221,7 +205,23 @@ one exception: a command that is killed **in WSL** leaves an empty folder with t
 
 ## What this cannot do
 
-- **It doesn't know whether the result is right.** It runs the [checks](checks.md), which look at the form. Someone has to read the result.
-- **It cannot stop the model.** It tells the model to stop, but only the program that runs the model can end the session.
-- **It cannot prove who changed a file.** It only sees that a file is not as it was.
-- **It cannot make a model run it.** If a model says "done" without running it, the task stays under `Given out, no result yet`.
+Review the result yourself. [Checks](checks.md) validate the form. The command cannot end the model's session
+or prove who changed a file. A model that skips the command stays under `Given out, no result yet`.
+
+## Reference
+
+### A local model's last command: `sk8r finish`
+
+```text
+sk8r finish TODO.md:12 "Worked out the water for both flats."   # the model; then its session is over
+```
+
+- **It works** for an open task of the committed plan that is assigned to a teammate with `local = true`. The text becomes one line of at most 2,000 characters.
+- **Result files** are the ones that the task's checks name. Without checks, they are the changed files and the new files that `may_create` allows; records and `.team/` don't count.
+- See [When it refuses](#when-it-refuses) for the conditions that prevent a report.
+- **It writes** one entry to the model's log, `.team/logs/<log>`, and nothing else. It doesn't commit, change the plan or write through links. Each entry names its model, and
+  only those of the assigned model count. The same result again adds nothing, except after a new `sk8r brief`.
+- **`sk8r status`** lists such tasks until they are ticked. With `--json`: `reported_done` (with `results`, `changed_since` and `same_as_before`) and `no_result`
+  (`sk8r brief` was run, and there was no report and no question since); both are left out when empty. Warning: `log-invalid`.
+- **`sk8r step check`** accepts a local model's own log, whatever its `may_create` says.
+- **Exit codes:** 0 reported as done (also when it already was); 1 not finished; 2 usage.

@@ -466,7 +466,7 @@ class _PresetValidator(_Validator):
     def __init__(self) -> None:
         super().__init__(None)
 
-    def strings(self, value: Any, location: str, *, allow_empty_list: bool = True) -> tuple[str, ...] | None:
+    def string_list(self, value: Any, location: str, *, allow_empty_list: bool = True) -> tuple[str, ...] | None:
         if not isinstance(value, list):
             self.problem(location, f"must be an array of strings, not {_type_name(value)}")
             return None
@@ -532,11 +532,11 @@ class _PresetValidator(_Validator):
             if "description" in table
             else None
         )
-        tags = self.strings(table["tags"], "preset.tags") if "tags" in table else None
+        tags = self.string_list(table["tags"], "preset.tags") if "tags" in table else None
 
         maintainers = None
         if "maintainers" in table:
-            maintainers = self.strings(table["maintainers"], "preset.maintainers", allow_empty_list=False)
+            maintainers = self.string_list(table["maintainers"], "preset.maintainers", allow_empty_list=False)
             for index, handle in enumerate(maintainers or (), start=1):
                 where = f"preset.maintainers[{index}]"
                 if "@" in handle:
@@ -556,7 +556,9 @@ class _PresetValidator(_Validator):
                     if text is not None:
                         tested[tool] = text
 
-        detect = self.strings(table["detect"], "preset.detect", allow_empty_list=False) if "detect" in table else None
+        detect = (
+            self.string_list(table["detect"], "preset.detect", allow_empty_list=False) if "detect" in table else None
+        )
         if len(self.issues) > before:
             return None
         return {
@@ -641,7 +643,7 @@ class _PresetValidator(_Validator):
                 continue
             evidence = "files" if "files" in rule else "exists"
             choice = rule.get("choice")
-            paths = self.strings(rule[evidence], f"{where}.infer.{evidence}", allow_empty_list=False)
+            paths = self.string_list(rule[evidence], f"{where}.infer.{evidence}", allow_empty_list=False)
             problem = check_value(param, choice) if isinstance(choice, str) else "must be a string"
             if problem:
                 self.problem(where + ".infer.choice", problem)

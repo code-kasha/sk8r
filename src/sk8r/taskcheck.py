@@ -307,8 +307,8 @@ def _text(read: Reader, path: PurePosixPath) -> str:
 def _rows(text: str) -> list[list[str]]:
     """The table's rows with the heading first. Blank lines are left out; a line of commas is a row of empty cells."""
     csv.field_size_limit(MAX_BYTES)  # Python's own limit for one cell is far below that of the file
+    table = csv.reader(io.StringIO(text, newline=""), strict=True)
     try:
-        table = csv.reader(io.StringIO(text, newline=""), strict=True)
         rows = [row for row in table if row]
     except csv.Error as exc:
         if "unexpected end" in str(exc):
@@ -559,14 +559,13 @@ def command(args: argparse.Namespace) -> int:
     from sk8r.brief import BriefError, find_task
     from sk8r.config import ConfigError
     from sk8r.git import GitError, find_root
-    from sk8r.plan import parse_plan
     from sk8r.status import gather_snapshot
 
     try:
         project = args.project or Path.cwd()
         snapshot = gather_snapshot(project, committed_only=True)
         source = snapshot.data["source"]
-        task = find_task(parse_plan(snapshot.plan_text, snapshot.config), source["plan"], args.task)
+        task = find_task(snapshot.joined(), source["plan"], args.task, snapshot.plan_files)
         results = check_task(snapshot.config, task, reader(find_root(project)))
     except (BriefError, CheckError) as exc:
         print(f"sk8r: {exc}. Checks are read from the committed plan.", file=sys.stderr)

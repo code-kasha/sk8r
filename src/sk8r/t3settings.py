@@ -28,6 +28,47 @@ def settings_path(path: Path | None = None) -> Path:
     )
 
 
+def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    keys = [key for key, _ in pairs]
+    if len(set(keys)) != len(keys):
+        duplicate = next(key for key in keys if keys.count(key) > 1)
+        raise SettingsError(f"invalid T3 settings: the key {duplicate!r} appears twice in one object")
+    return dict(pairs)
+
+
+def load(raw: bytes | None) -> dict[str, Any]:
+    """T3's settings from ``raw`` (None or empty: no file yet), after checking the whole layout sk8r edits.
+
+    Run, undo and ``sk8r t3 clean`` all read through here, so none of them starts changing a file it would
+    later find it cannot handle. Keys sk8r does not know are kept as they are.
+    """
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw, object_pairs_hook=_unique)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise SettingsError(f"invalid T3 settings: not valid JSON ({exc})") from exc
+    if not isinstance(data, dict):
+        raise SettingsError("invalid T3 settings: expected a JSON object")
+    direct = data.get("projectScriptOverrides", {})
+    if not isinstance(direct, dict):
+        raise SettingsError("invalid T3 settings: projectScriptOverrides must be an object")
+    for project, items in direct.items():
+        if not isinstance(items, list):
+            raise SettingsError(f"invalid T3 settings: projectScriptOverrides.{project} must be a list")
+    nested = data.get("projectSettingsOverrides", {})
+    if not isinstance(nested, dict):
+        raise SettingsError("invalid T3 settings: projectSettingsOverrides must be an object")
+    for project, settings in nested.items():
+        if not isinstance(settings, dict):
+            raise SettingsError(f"invalid T3 settings: projectSettingsOverrides.{project} must be an object")
+        if not isinstance(settings.get("defaultProjectScripts", []), list):
+            raise SettingsError(
+                f"invalid T3 settings: projectSettingsOverrides.{project}.defaultProjectScripts must be a list"
+            )
+    return data
+
+
 def owned(script: Any) -> bool:
     """Recognize generated ids and ids renamed by T3's importer."""
     return isinstance(script, dict) and (
@@ -61,9 +102,7 @@ def plan(
 ) -> tuple[bytes | None, bytes]:
     """Validate settings and return original and updated bytes without writing."""
     old = read_regular(path)
-    data = json.loads(old) if old is not None else {}
-    if not isinstance(data, dict):
-        raise SettingsError("invalid T3 settings: expected a JSON object")
+    data = load(old)
     new = copy.deepcopy(data)
     for key in ("projectScriptOverrides", "projectSettingsOverrides"):
         mapping = new.setdefault(key, {})

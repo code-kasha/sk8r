@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from sk8r.config import Config, PackSettings
@@ -31,6 +32,7 @@ class PlanWarning:
     code: str
     line: int
     message: str
+    file: str = ""  # the plan file, set when several are joined (P1); not part of the output until P2
 
 
 @dataclass(frozen=True)
@@ -50,6 +52,7 @@ class Task:
     top_level: bool
     notes: tuple[str, ...] = ()  # indented plain lines right after the task, stripped (Step 4.4)
     misplaced_claims: tuple[tuple[int, str, str], ...] = ()
+    file: str = ""  # the plan file, set when several are joined (P1)
 
     def field(self, key: str) -> str | None:
         """Return the first value of trailer field ``key``, or ``None`` when the task has none."""
@@ -95,11 +98,12 @@ def task_patterns(value: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
 
 @dataclass(frozen=True)
 class Phase:
-    """A counted ``##`` section and every task under it, nested ones included."""
+    """A counted section and every task under it, nested ones included."""
 
     title: str
     line: int
     tasks: tuple[Task, ...]
+    file: str = ""  # the plan file, set when several are joined (P1)
 
     @property
     def progress(self) -> tuple[int, int]:
@@ -137,6 +141,52 @@ class Plan:
         return next((phase for phase in self.phases if phase.progress[0] < phase.progress[1]), None)
 
 
+def join_plans(parts: Sequence[tuple[str, Plan]]) -> Plan:
+    """One plan from several files, each parsed alone, in list order; one file is returned as it is.
+
+    Every task, phase and warning carries its file. A branch claimed by open tasks in different files
+    is warned about as it is within one file.
+    """
+    if len(parts) == 1:
+        return parts[0][1]
+    phases: list[Phase] = []
+    tasks: list[Task] = []
+    warnings: list[PlanWarning] = []
+    for file, plan in parts:
+        tasks += [replace(task, file=file) for task in plan.tasks]
+        phases += [
+            replace(phase, file=file, tasks=tuple(replace(task, file=file) for task in phase.tasks))
+            for phase in plan.phases
+        ]
+        warnings += [replace(warning, file=file) for warning in plan.warnings]
+    files: dict[str, set[str]] = {}
+    for task in tasks:
+        branch = task.field("branch")
+        if branch and not task.completed:
+            files.setdefault(branch, set()).add(task.file)
+    for task in tasks:
+        branch = task.field("branch")
+        if branch and not task.completed and len(files[branch]) > 1:
+            others = ", ".join(sorted(files[branch] - {task.file}))
+            message = f"multiple open tasks claim branch {branch!r}; also in {others}"
+            warnings.append(PlanWarning("duplicate-branch", task.line, message, task.file))
+    order = {file: index for index, (file, _) in enumerate(parts)}
+    warnings.sort(key=lambda warning: (order[warning.file], warning.line))
+    return Plan(tuple(phases), tuple(tasks), tuple(warnings))
+
+
+def pulse_lines(text: str, title: str | None) -> range:
+    """The line numbers of the ``## <title>`` section, heading included; empty when there is none."""
+    if not title:
+        return range(0)
+    lines = text.split("\n")
+    start = next((n for n, raw in enumerate(lines, 1) if raw.rstrip("\r").strip() == f"## {title}"), None)
+    if start is None:
+        return range(0)
+    end = next((n for n, raw in enumerate(lines[start:], start + 1) if re.match(r"^#{1,2} ", raw)), len(lines) + 1)
+    return range(start, end)
+
+
 def parse_plan(text: str, settings: Config) -> Plan:
     r"""Parse plan text in the dialect described in the module docstring.
 
@@ -148,11 +198,12 @@ def parse_plan(text: str, settings: Config) -> Plan:
         The plan with its warnings sorted by line. Parsing never fails: lines
         outside the dialect are skipped.
     """
-    tasks, warnings, headings, stack = [], [], [], []
+    tasks, warnings, stack = [], [], []
+    sections: dict[int, str] = {}
+    counted_sections: dict[int, str] = {}
     notes: dict[int, list[str]] = {}
     misplaced: dict[int, list[tuple[int, str, str]]] = {}
     open_notes: int | None = None  # the task whose note lines are being collected
-    phase_line = None
     heading: tuple[int, str] | None = None
     first_omitted: tuple[int, str] | None = None
     fence = None
@@ -162,8 +213,11 @@ def parse_plan(text: str, settings: Config) -> Plan:
     def warn(code, line, message):
         warnings.append(PlanWarning(code, line, message))
 
+    skipped = pulse_lines(text, settings.pulse)
     for line, raw in enumerate(text.split("\n"), 1):
         raw = raw.removesuffix("\r")
+        if line in skipped:
+            continue  # the generated Pulse holds no plan tasks; its one-offs are sk8r's own (P3)
         marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", raw)
         if fence:
             if marker and marker[1][0] == fence[0] and len(marker[1]) >= fence[1] and not marker[2].strip():
@@ -184,16 +238,17 @@ def parse_plan(text: str, settings: Config) -> Plan:
         if raw.startswith("## "):
             title = raw[3:].strip()
             heading = (line, title)
-            phase_line = line if title.startswith(settings.pack.phase_prefixes) else None
-            if phase_line:
-                headings.append((title, line))
+            sections[line] = title
+            if title.startswith(settings.pack.phase_prefixes):
+                counted_sections[line] = title
             stack.clear()
             continue
         match = _TASK.match(raw)
         if not match:
             continue
         indent = len(match[1].expandtabs(4))
-        if indent == 0 and phase_line is None and first_omitted is None:
+        section_line = heading[0] if heading is not None else None
+        if indent == 0 and section_line not in counted_sections and first_omitted is None:
             first_omitted = heading if heading is not None else (line, "")
         while stack and stack[-1][0] >= indent:
             stack.pop()
@@ -212,7 +267,7 @@ def parse_plan(text: str, settings: Config) -> Plan:
                 remainder = _FIELD.sub("", trailer).strip(" ·")
                 body = title + (" · " + remainder if remainder else "")
         task = Task(
-            body, match[2] != " ", line, tuple(fields), stack[-1][1] if stack else None, phase_line, indent == 0
+            body, match[2] != " ", line, tuple(fields), stack[-1][1] if stack else None, section_line, indent == 0
         )
         tasks.append(task)
         stack.append((indent, line))
@@ -259,14 +314,22 @@ def parse_plan(text: str, settings: Config) -> Plan:
         if len(claims) > 1:
             for task in claims:
                 warn("duplicate-branch", task.line, f"multiple open tasks claim branch {branch!r}")
-    phases = tuple(
-        Phase(title, line, tuple(task for task in tasks if task.phase_line == line)) for title, line in headings
-    )
-    if first_omitted is not None:
+    counted = any(task.top_level and task.phase_line in counted_sections for task in tasks)
+    if first_omitted is not None and not counted:
+        # Plain plans use their own sections with tasks when no configured phase counts.
+        task_sections = {task.phase_line for task in tasks}
+        counted_sections = {line: title for line, title in sections.items() if line in task_sections}
+        preamble = next((task.line for task in tasks if task.top_level and task.phase_line is None), None)
+        if preamble is not None:
+            counted_sections = {preamble: "Tasks", **counted_sections}
+            tasks = [replace(task, phase_line=preamble) if task.phase_line is None else task for task in tasks]
+    elif first_omitted is not None:
         line, title = first_omitted
-        counted = any(task.top_level and task.phase_line is not None for task in tasks)
-        code = "uncounted-tasks" if counted else "no-counted-tasks"
-        summary = "some checklist tasks are missing from progress" if counted else "no checklist tasks are counted"
+        code = "uncounted-tasks"
+        missing = sum(
+            1 for task in tasks if task.top_level and not task.completed and task.phase_line not in counted_sections
+        )
+        summary = f"some checklist tasks are missing from progress ({missing} open)"
         prefixes = " or ".join(repr(prefix) for prefix in settings.pack.phase_prefixes)
         advice = f"Put tasks below a ## heading that starts with {prefixes}"
         if title:
@@ -278,6 +341,16 @@ def parse_plan(text: str, settings: Config) -> Plan:
             )
         else:
             warn(code, line, f"{summary}. {advice}, or add a heading and include it in pack.phase_prefixes.")
+    tasks = [
+        replace(task, phase_line=None)
+        if task.phase_line is not None and task.phase_line not in counted_sections
+        else task
+        for task in tasks
+    ]
+    phases = tuple(
+        Phase(title, line, tuple(task for task in tasks if task.phase_line == line))
+        for line, title in counted_sections.items()
+    )
     return Plan(phases, tuple(tasks), tuple(sorted(warnings, key=lambda item: item.line)))
 
 

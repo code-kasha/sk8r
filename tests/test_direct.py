@@ -1,9 +1,11 @@
 """Settings and reversal safety, using only disposable repositories."""
 
+import io
 import json
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -43,7 +45,8 @@ class DirectTests(unittest.TestCase):
         return old, new
 
     def undo(self, **kwargs):
-        return journal.undo(self.root, t3_settings=self.settings, **kwargs)
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            return journal.undo(self.root, t3_settings=self.settings, **kwargs)
 
     def test_settings_format_backup_unchanged_and_roundtrip(self):
         original = self.settings.read_bytes()
@@ -98,6 +101,31 @@ class DirectTests(unittest.TestCase):
                 t3settings.plan(self.settings, "project", [SCRIPT])
             self.assertEqual(self.settings.read_bytes(), raw)
         self.assertFalse(self.backups())
+
+    def test_whole_layout_is_checked_before_writing(self):
+        for raw in (
+            b'{"favorites": 1, "favorites": 2}',
+            b'{"projectScriptOverrides": {"other": {}}}',
+            b'{"projectSettingsOverrides": {"other": []}}',
+            b'{"projectSettingsOverrides": {"other": {"defaultProjectScripts": "x"}}}',
+        ):
+            with self.subTest(raw=raw):
+                self.settings.write_bytes(raw)
+                with self.assertRaises(t3settings.SettingsError):
+                    t3settings.plan(self.settings, "project", [SCRIPT])
+                self.assertEqual(self.settings.read_bytes(), raw)
+        self.assertFalse(self.backups())
+
+    def test_undo_refuses_a_malformed_layout_before_changing_anything(self):
+        self.apply()
+        applied = json.loads(self.settings.read_bytes())
+        for broken in ([], {"project": "not an object"}):
+            with self.subTest(broken=broken):
+                raw = json.dumps({**applied, "projectSettingsOverrides": broken}).encode("utf-8")
+                self.settings.write_bytes(raw)
+                self.assertEqual(self.undo(yes=True), 1)
+                self.assertEqual(self.settings.read_bytes(), raw)
+                self.assertEqual(len(journal.read(self.root)[1]), 1)
 
     def test_files_kinds_changed_and_appended(self):
         created = self.root / "created"
@@ -192,7 +220,8 @@ class DirectTests(unittest.TestCase):
             source=self.root / "sk8r.toml",
             root=self.root,
         )
-        self.assertEqual(setup_profile(config, "dev", yes=True), 0)
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(setup_profile(config, "dev", yes=True), 0)
         entries = journal.read(self.root)[1]
         folders = [entry for entry in entries if entry["kind"] == "dir-created"]
         self.assertEqual({Path(entry["path"]).name for entry in folders}, {"edited", "added", "unchanged"})
@@ -385,7 +414,8 @@ class DirectTests(unittest.TestCase):
             source=self.root / "sk8r.toml",
             root=self.root,
         )
-        self.assertEqual(setup_profile(config, "dev", yes=True), 1)
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(setup_profile(config, "dev", yes=True), 1)
         self.assertEqual([e["kind"] for e in journal.read(self.root)[1]], ["dir-created"])
         self.assertEqual(self.undo(yes=True), 0)
         self.assertFalse((self.root / ".venv").exists())

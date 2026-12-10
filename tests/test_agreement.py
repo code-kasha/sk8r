@@ -4,6 +4,7 @@ import json
 import subprocess
 import tomllib
 import unittest
+from hashlib import sha256
 from pathlib import Path
 from unittest.mock import patch
 
@@ -68,6 +69,23 @@ class RenderTests(unittest.TestCase):
         self.assertIn("No `never_create` patterns are set.", text)
         self.assertIn("none listed yet", text)
         self.assertIn("change only on `trunk`", text)
+
+    def test_pulse_rule_is_scoped_to_projects_that_enable_it(self):
+        settings = BASE + "[agents]\n"
+        disabled = render_agreement(parse(settings), "trunk")
+        self.assertNotIn(b"**Pulse:**", disabled)
+        # Exact bytes rendered for this config at 74ac324, before P5.
+        self.assertEqual(
+            sha256(disabled).hexdigest(), "6d50a2d33d375f58d28839d99b635cb54121276a0fe41a1e4f59fb78ca6e2bc2"
+        )
+
+        enabled = render_agreement(parse(settings + '\n[plan]\npulse = "Current work"\n'), "trunk")
+        rule = (
+            b"- **Pulse:** run `sk8r pulse` at the start of a chat. The lead updates it with `sk8r pulse`\n"
+            b"  on `trunk` and commits any repair before starting a new step.\n"
+            b"  Leave the generated block to sk8r.\n"
+        )
+        self.assertEqual(enabled, disabled.replace(b"- **Steps:**", rule + b"- **Steps:**", 1))
 
     def test_placement(self):
         body = b"BODY\n"

@@ -1,9 +1,11 @@
 """Isolated user defaults and T3 integration tests."""
 
+import io
 import json
 import os
 import subprocess
 import sys
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -235,7 +237,8 @@ class DefaultsTests(TempDirTestCase):
         assert backup is not None
         self.assertEqual(Path(backup).read_bytes(), original)
         record(root, path, "t3-entries", old, new, project="p", scripts=scripts)
-        self.assertEqual(undo(root, yes=True, t3_settings=path), 0)
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(undo(root, yes=True, t3_settings=path), 0)
         self.assertEqual(path.read_bytes(), original)
 
     def test_run_json_sources_and_registration_override(self):
@@ -292,7 +295,9 @@ class DefaultsTests(TempDirTestCase):
         (root / ".env").write_bytes(b"DEBUG=keep-me\n")
         env = config.run["dev"].env
         assert env is not None
-        apply(root, env)
+        with redirect_stdout(io.StringIO()) as out:
+            apply(root, env)
+        self.assertEqual(out.getvalue(), "added EXTRA to .env\n")
         self.assertIn(b"DEBUG=keep-me", (root / ".env").read_bytes())
         self.assertIn(b'EXTRA="private-value"', (root / ".env").read_bytes())
         shown = run_cli("defaults", "--json")[1]
@@ -356,5 +361,6 @@ class DefaultsTests(TempDirTestCase):
         self.assertEqual(
             json.loads(path.read_bytes())["projectSettingsOverrides"]["p"]["defaultThreadEnvMode"], "local"
         )
-        self.assertEqual(undo(root, yes=True, t3_settings=path), 0)
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(undo(root, yes=True, t3_settings=path), 0)
         self.assertEqual(path.read_bytes(), b'{"foreign": 1}\r\n')

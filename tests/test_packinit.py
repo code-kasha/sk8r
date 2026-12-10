@@ -11,6 +11,7 @@ from support import TempDirTestCase, git_hook_env, init_repo, run_cli
 
 from sk8r.journal import check_writable
 from sk8r.packinit import plan_adoption
+from sk8r.safewrite import SafeWriteError
 
 
 class AdoptionTests(TempDirTestCase):
@@ -108,6 +109,9 @@ class AdoptionTests(TempDirTestCase):
         pack = (self.root / "docs/context-pack.md").read_text()
         for value in ("Rules for agents", "Next task", "Open questions", "10,000", "0/2", "Git wins"):
             self.assertIn(value, pack)
+        self.assertIn("<!-- context-pack:auto:start -->\nPulse: resting", pack)
+        config = tomllib.loads((self.root / "sk8r.toml").read_text(encoding="utf-8"))
+        self.assertEqual(config["plan"]["pulse"], "Pulse")
         self.assertEqual(self.git("diff", "--cached"), b"")
         self.assertEqual(run_cli("undo", "--yes", "--project", str(self.root))[0], 0)
         for name in (
@@ -119,6 +123,174 @@ class AdoptionTests(TempDirTestCase):
             ".git/hooks/pre-commit",
         ):
             self.assertFalse((self.root / name).exists(), name)
+
+    def test_existing_plan_pulse_preview_and_undo(self):
+        plan = self.root / "TODO.md"
+        config = self.root / "sk8r.toml"
+        original = b"# Plan\r\n\r\n## Phase 1: Build\r\n\r\n- [ ] Existing task\r\n"
+        plan.write_bytes(original)
+        code, out, err = self.cli("--dry-run", "--json")
+        self.assertEqual((code, err), (0, ""))
+        preview = json.loads(out)["plan"]
+        self.assertTrue(any('[plan] pulse = "Pulse"' in step for step in preview))
+        self.assertTrue(any("Add the Pulse to TODO.md" in step and "Set Next" in step for step in preview))
+        self.assertEqual(plan.read_bytes(), original)
+        self.assertFalse(config.exists())
+        self.assertEqual(self.cli("--yes")[0], 0)
+        self.assertIn(b"\r\n## Pulse\r\n", plan.read_bytes())
+        self.assertIn(original.split(b"## Phase", 1)[1], plan.read_bytes())
+        self.assertEqual(run_cli("undo", "--yes", "--project", str(self.root))[0], 0)
+        self.assertEqual(plan.read_bytes(), original)
+        self.assertFalse(config.exists())
+
+    def test_adoption_picks_a_starter_next_that_avoids_finished_tasks(self):
+        path = self.root / "TODO.md"
+        path.write_text("## Phase 1: Build\n- [x] Review the plan\n", encoding="utf-8")
+        code, out, err = self.cli("--yes")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("Ask the project owner to choose the next task.", out)
+        self.assertIn(b"Pulse: resting", (self.root / "docs/context-pack.md").read_bytes())
+
+    def test_no_pulse_skips_new_pulse_setup_and_is_init_only(self):
+        self.assertEqual(self.cli("--yes", "--no-pulse")[0], 0)
+        self.assertNotIn(b"pulse", (self.root / "sk8r.toml").read_bytes())
+        self.assertNotIn(b"## Pulse", (self.root / "TODO.md").read_bytes())
+        self.assertNotIn(b"Pulse:", (self.root / "docs/context-pack.md").read_bytes())
+        self.assertEqual(run_cli("pack", "--no-pulse", "--project", str(self.root))[0], 2)
+
+    def test_adoption_keeps_an_existing_plan_list_and_reads_topic_claims(self):
+        config = self.root / "sk8r.toml"
+        config.write_text(
+            'schema_version = 1\n[project]\nname = "test"\nplan = ["TODO.md", "topic.md"]\n', encoding="utf-8"
+        )
+        (self.root / "TODO.md").write_text("# Plan\n", encoding="utf-8")
+        topic = self.root / "topic.md"
+        original = "## Phase 1: Build\n- [ ] M1 Build it · `branch: phase-1-m1`\n".encode()
+        topic.write_bytes(original)
+        self.assertEqual(self.cli("--yes")[0], 0)
+        self.assertEqual(tomllib.loads(config.read_text(encoding="utf-8"))["project"]["plan"], ["TODO.md", "topic.md"])
+        self.assertEqual(topic.read_bytes(), original)
+        self.assertIn(b"Pulse: beating", (self.root / "docs/context-pack.md").read_bytes())
+
+    def test_existing_pulse_is_never_overwritten_during_adoption(self):
+        plan = self.root / "TODO.md"
+        handwritten = b"# Plan\n\n## Pulse\nThis is a handwritten section.\n"
+        plan.write_bytes(handwritten)
+        code, out, err = self.cli("--yes")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("Kept the existing ## Pulse", out)
+        self.assertNotIn(b"[plan]", (self.root / "sk8r.toml").read_bytes())
+        self.assertEqual(plan.read_bytes(), handwritten)
+        (self.root / "sk8r.toml").write_bytes((self.root / "sk8r.toml").read_bytes() + b'\n[plan]\npulse = "Pulse"\n')
+        self.assertEqual(self.cli("--yes")[0], 0)
+        self.assertEqual(plan.read_bytes(), handwritten)
+
+    def test_undo_reverses_repeated_briefing_refreshes(self):
+        plan = self.root / "TODO.md"
+        plan.write_bytes(b"## Phase 1\n- [ ] Original task\n")
+        self.git("add", "TODO.md")
+        self.git("commit", "-qm", "existing plan")
+        self.assertEqual(self.cli("--yes", "--no-pulse")[0], 0)
+        args = ("--project", str(self.root))
+        briefing = self.root / "docs/context-pack.md"
+        for title in (b"First change", b"Second change"):
+            plan.write_bytes(b"## Phase 1\n- [ ] " + title + b"\n")
+            code, out, err = run_cli("pack", *args)
+            self.assertEqual((code, err), (0, ""), out)
+            self.assertIn(title, briefing.read_bytes())
+
+        refreshed = briefing.read_bytes()
+        plan.write_bytes(b"## Phase 1\n- [ ] Third change\n")
+        with mock.patch("sk8r.pack.replace_file", side_effect=SafeWriteError("fixture refused replacement")):
+            code, _, err = run_cli("pack", *args)
+        self.assertEqual(code, 1)
+        self.assertIn("fixture refused replacement", err)
+        self.assertEqual(briefing.read_bytes(), refreshed)
+
+        code, out, err = run_cli("undo", *args, "--yes")
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(sorted(path.name for path in self.root.iterdir()), [".git", "TODO.md"])
+        self.assertIn(b"Third change", plan.read_bytes())
+
+    def test_undo_preserves_human_briefing_edit(self):
+        self.assert_undo_keeps_edited_briefing(None)
+
+    def test_unusable_undo_history_does_not_block_briefing_refresh(self):
+        plan = self.root / "TODO.md"
+        plan.write_bytes(b"## Phase 1\n- [ ] Original task\n")
+        self.git("commit", "--allow-empty", "-qm", "fixture")
+        self.assertEqual(self.cli("--yes")[0], 0)
+        history = self.root / ".git/sk8r/journal.json"
+        original_history = history.read_bytes()
+        briefing = self.root / "docs/context-pack.md"
+        original_briefing = briefing.read_bytes()
+        plan.write_bytes(b"## Phase 1\n- [ ] Refreshed task\n")
+        args = ("--project", str(self.root))
+        for bad_history in (
+            b"{}",
+            b"[{}]",
+            json.dumps([{"path": str(briefing), "command": "sk8r pack init"}]).encode(),
+            b"{",
+        ):
+            with self.subTest(history=bad_history):
+                history.write_bytes(bad_history)
+                briefing.write_bytes(original_briefing)
+                code, out, err = run_cli("pack", *args)
+                self.assertEqual((code, err), (0, ""), out)
+                self.assertIn(b"Refreshed task", briefing.read_bytes())
+                self.assertEqual(history.read_bytes(), bad_history)
+
+        refreshed = briefing.read_bytes()
+        code, _, err = run_cli("undo", *args, "--yes")
+        self.assertEqual(code, 1)
+        self.assertTrue(err)
+        self.assertEqual(briefing.read_bytes(), refreshed)
+
+        history.write_bytes(original_history)
+        briefing.write_bytes(original_briefing)
+        with mock.patch("sk8r.journal.replace_file", side_effect=OSError("fixture refused journal write")):
+            code, out, err = run_cli("pack", *args)
+        self.assertEqual((code, err), (0, ""), out)
+        refreshed = briefing.read_bytes()
+        self.assertIn(b"Refreshed task", refreshed)
+        self.assertEqual(history.read_bytes(), original_history)
+
+        code, out, err = run_cli("undo", *args, "--yes")
+        self.assertEqual((code, err), (1, ""))
+        self.assertIn(f"Left in place: {briefing} (modified). changed since; left alone", out)
+        self.assertEqual(briefing.read_bytes(), refreshed)
+
+    def test_undo_preserves_human_briefing_edit_after_refresh(self):
+        self.assert_undo_keeps_edited_briefing("before edit")
+
+    def test_refresh_does_not_claim_human_briefing_edit(self):
+        self.assert_undo_keeps_edited_briefing("after edit")
+
+    def assert_undo_keeps_edited_briefing(self, refresh):
+        plan = self.root / "TODO.md"
+        plan.write_bytes(b"## Phase 1\n- [ ] Original task\n")
+        self.git("commit", "--allow-empty", "-qm", "fixture")
+        self.assertEqual(self.cli("--yes")[0], 0)
+        args = ("--project", str(self.root))
+        briefing = self.root / "docs/context-pack.md"
+        note = b"\nA handwritten note to keep.\n"
+        if refresh:
+            plan.write_bytes(b"## Phase 1\n- [ ] A new next task\n")
+        if refresh == "before edit":
+            self.assertEqual(run_cli("pack", *args)[0], 0)
+        briefing.write_bytes(briefing.read_bytes() + note)
+        if refresh == "after edit":
+            self.assertEqual(run_cli("pack", *args)[0], 0)
+        edited = briefing.read_bytes()
+        self.assertTrue(edited.endswith(note))
+        if refresh:
+            self.assertIn(b"A new next task", edited)
+
+        code, out, err = run_cli("undo", *args, "--yes")
+        self.assertEqual((code, err), (1, ""))
+        self.assertIn(f"Left in place: {briefing} (modified). changed since; left alone", out)
+        self.assertEqual(briefing.read_bytes(), edited)
+        self.assertFalse((self.root / "sk8r.toml").exists())
 
     def test_adopted_unborn_branch_only_needs_its_first_commit(self):
         self.assertEqual(self.cli("--yes")[0], 0)
@@ -168,7 +340,7 @@ class AdoptionTests(TempDirTestCase):
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(raw)
-        self.assertEqual(self.cli("--yes", "--hook", "--remind", "claude")[0], 0)
+        self.assertEqual(self.cli("--yes", "--hook", "--remind", "claude", "--no-pulse")[0], 0)
         self.assertEqual((self.root / "TODO.md").read_bytes(), files["TODO.md"])
         config = (self.root / "sk8r.toml").read_bytes()
         self.assertEqual(
@@ -180,7 +352,7 @@ class AdoptionTests(TempDirTestCase):
         hook = (self.root / ".git/hooks/pre-commit").read_bytes()
         self.assertLess(hook.index(b"# >>>"), hook.index(b"exit 0"))
         self.assertTrue((self.root / "AGENTS.md").read_bytes().startswith(files["AGENTS.md"]))
-        self.assertEqual(self.cli("--yes", "--hook", "--remind", "claude")[0], 0)
+        self.assertEqual(self.cli("--yes", "--hook", "--remind", "claude", "--no-pulse")[0], 0)
         settings = json.loads((self.root / ".claude/settings.json").read_bytes())
         self.assertEqual(settings["other"], 42)
         self.assertEqual(len(settings["hooks"]["PostToolUse"]), 2)
@@ -194,14 +366,14 @@ class AdoptionTests(TempDirTestCase):
         plan.write_bytes(original)
         self.git("add", "TODO.md")
         self.git("commit", "-qm", "existing plan")
-        code, out, err = self.cli("--dry-run", "--json")
+        code, out, err = self.cli("--dry-run", "--json", "--no-pulse")
         self.assertEqual((code, err), (0, ""))
         (note,) = [note for note in json.loads(out)["notes"] if note.startswith("Warning:")]
         self.assertIn("uncounted-tasks (TODO.md:4)", note)
         self.assertIn('add "Next" to pack.phase_prefixes', note)
         self.assertFalse((self.root / "sk8r.toml").exists())
 
-        code, out, err = self.cli("--yes")
+        code, out, err = self.cli("--yes", "--no-pulse")
         self.assertEqual((code, err), (0, ""))
         self.assertIn(note, out)
         self.assertEqual(plan.read_bytes(), original)
@@ -340,7 +512,7 @@ class AdoptionTests(TempDirTestCase):
             'schema_version = 1\n[project]\nname = "x"\n[pack]\nstart_marker = "<!-- begin -->"\nend_marker = "<!-- end -->"\n'
         )
         self.assertEqual(self.cli("--yes")[0], 0)
-        self.assertIn(b"<!-- begin -->\nGenerated by", (self.root / "docs/context-pack.md").read_bytes())
+        self.assertIn(b"<!-- begin -->\nPulse: resting", (self.root / "docs/context-pack.md").read_bytes())
 
     def test_tty_confirmation(self):
         with mock.patch("sys.stdin.isatty", return_value=True), mock.patch("builtins.input", side_effect=["", "yes"]):
@@ -367,7 +539,7 @@ class AdoptionTests(TempDirTestCase):
         self.assertIn(b'plan = "todo.md"', (self.root / "sk8r.toml").read_bytes())
         self.assertIn(b"`todo.md`", (self.root / "AGENTS.md").read_bytes())
         env = git_hook_env(self.tmp / "hook bin")
-        self.git("add", "sk8r.toml", "AGENTS.md", "docs/context-pack.md")
+        self.git("add", "sk8r.toml", "AGENTS.md", "docs/context-pack.md", "todo.md")
         self.git("commit", "-qm", "adopt", env=env)
         path.write_bytes(path.read_bytes().replace(b"[ ] First", b"[x] First"))
         self.git("add", "todo.md")
@@ -412,7 +584,7 @@ class AdoptionTests(TempDirTestCase):
             "Create the pre-commit hook (.git/hooks/pre-commit) with the sk8r stanza",
             "Create .claude/settings.json with the commit reminder",
         ):
-            self.assertIn(phrase, steps)
+            self.assertTrue(any(step.startswith(phrase) for step in steps), steps)
         self.assertNotIn(str(self.root), result[1])
         (self.root / "AGENTS.md").write_text("existing")
         (self.root / "sk8r.toml").write_text('schema_version = 1\n[project]\nname = "test"\n')

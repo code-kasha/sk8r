@@ -38,10 +38,11 @@ class BannerTests(unittest.TestCase):
         labels = (
             f"sk8r {__version__}",
             "Keep your momentum",
-            "Built and tested on Windows.",
-            "Not tested on Linux, macOS or other terminals.",
+            "Windows: used daily. Linux: used under WSL.",
+            "Linux and macOS: automated tests each release.",
         )
         self.assertEqual(out, "".join(f"{row:<30}   {label}\n" for row, label in zip(ROWS, labels, strict=True)))
+        self.assertTrue(all(len(line) <= 80 for line in out.splitlines()))
 
     def test_version_terminal_has_coral_art_and_dim_labels(self):
         with patch.object(banner.sys, "platform", "linux"):
@@ -54,7 +55,7 @@ class BannerTests(unittest.TestCase):
 
     def test_bare_command_keeps_usage_and_exit_status(self):
         expected_code, piped, expected_usage = run_cli()
-        with patch.dict(os.environ, {"NO_COLOR": ""}):
+        with patch.dict(os.environ, {"NO_COLOR": "1"}):
             code, out, usage = self.terminal_cli()
         self.assertEqual((expected_code, piped), (2, ""))
         self.assertEqual((code, usage), (2, expected_usage))
@@ -62,7 +63,7 @@ class BannerTests(unittest.TestCase):
 
     def test_no_color_bypasses_windows_console_setup(self):
         with (
-            patch.dict(os.environ, {"NO_COLOR": ""}),
+            patch.dict(os.environ, {"NO_COLOR": "1"}),
             patch.object(banner.sys, "platform", "win32"),
             patch.object(banner, "_windows_vt") as windows_vt,
         ):

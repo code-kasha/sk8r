@@ -335,14 +335,13 @@ def ask_command(args: argparse.Namespace) -> int:
     """``sk8r ask``: save one question and tell the model to stop; exit 0 only when it is saved."""
     from sk8r.brief import BriefError, find_task
     from sk8r.config import ConfigError
-    from sk8r.plan import parse_plan
     from sk8r.status import gather_snapshot
 
     try:
         snapshot = gather_snapshot(args.project or Path.cwd(), committed_only=True)
-        plan_path = snapshot.data["source"]["plan"]
-        plan = parse_plan(snapshot.plan_text, snapshot.config)
-        task = find_task(plan, plan_path, args.task)
+        plan = snapshot.joined()
+        task = find_task(plan, snapshot.data["source"]["plan"], args.task, snapshot.plan_files)
+        plan_path = task.file or snapshot.data["source"]["plan"]
         item, saved = ask(snapshot.root, snapshot.config, plan, plan_path, task, " ".join(args.question))
     except (BriefError, QuestionError) as exc:
         print(f"sk8r: {exc}. The question was not saved.", file=sys.stderr)

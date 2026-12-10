@@ -10,7 +10,8 @@ from unittest import mock
 from support import git_hook_env, run_cli
 from test_pack import PackCase
 
-from sk8r.hooks import template
+from sk8r import pulse
+from sk8r.hooks import PULSE_REFUSED, template
 
 
 class HooksTests(PackCase):
@@ -35,6 +36,33 @@ class HooksTests(PackCase):
     def test_unstaged_pack_skips(self):
         old = self.git("show", ":docs/context-pack.md")
         self.pack.write_bytes(self.pack.read_bytes() + b"handwritten\n")
+        self.assertIn("unstaged", self.hook()[2])
+        self.assertEqual(self.git("show", ":docs/context-pack.md"), old)
+
+    def test_crlf_checkout_still_refreshes(self):
+        # P8: core.autocrlf=true stores LF and checks out CRLF; an unchanged briefing is not an unstaged change.
+        self.git("config", "core.autocrlf", "true")
+        self.pack.write_bytes(self.pack.read_bytes().replace(b"\n", b"\r\n"))
+        plan = self.root / "TODO.md"
+        plan.write_bytes(plan.read_bytes().replace(b"[ ] Step two", b"[x] Step two"))
+        self.git("add", "TODO.md")
+        code, _, err = self.hook()
+        self.assertEqual(code, 0)
+        self.assertNotIn("unstaged", err)
+        working = self.pack.read_bytes()
+        self.assertIn(b"3/5", working)
+        self.assertNotIn(b"\n", working.replace(b"\r\n", b""))  # the checkout keeps CRLF
+        show = ["git", "show", ":docs/context-pack.md"]
+        blob = subprocess.run(show, cwd=self.root, capture_output=True, check=True).stdout
+        self.assertIn(b"3/5", blob)
+        self.assertNotIn(b"\r", blob)  # the staged blob stays LF
+        diff = subprocess.run(["git", "diff", "--quiet", "--", "docs/context-pack.md"], cwd=self.root, check=False)
+        self.assertEqual(diff.returncode, 0)
+
+    def test_crlf_checkout_with_a_real_edit_skips(self):
+        self.git("config", "core.autocrlf", "true")
+        old = self.git("show", ":docs/context-pack.md")
+        self.pack.write_bytes(self.pack.read_bytes().replace(b"\n", b"\r\n") + b"handwritten\r\n")
         self.assertIn("unstaged", self.hook()[2])
         self.assertEqual(self.git("show", ":docs/context-pack.md"), old)
 
@@ -171,14 +199,18 @@ class HooksTests(PackCase):
         from pathlib import Path
 
         from sk8r.config import load_config
-        from sk8r.status import plan_facts
+        from sk8r.plan import join_plans, parse_plan
+        from sk8r.status import facts_of
 
         root = Path(__file__).resolve().parents[1]
         if not (root / "TODO.md").is_file():
             self.skipTest("this repository's own plan is not part of this copy (for example the public export)")
         config = load_config(root)
         self.assertIn("Product research", config.pack.phase_prefixes)
-        facts = plan_facts((root / "TODO.md").read_text(encoding="utf-8"), config)
+        plans = [
+            (str(path), parse_plan((root / path).read_text(encoding="utf-8"), config)) for path in config.project.plans
+        ]
+        facts = facts_of(join_plans(plans), config)
         # Only the configuration is checked here, not live progress: which phase is current
         # changes as this repository's own plan moves on.
         research = [phase for phase in facts["phases"] if phase["title"].startswith("Product research")]
@@ -200,3 +232,152 @@ class HooksTests(PackCase):
         (self.root / "sk8r.toml").unlink()
         with mock.patch("sys.stdin", io.StringIO(json.dumps(event))):
             self.assertEqual(run_cli("remind", "claude"), (0, "", ""))
+
+
+class PulseHookTests(PackCase):
+    def enable_pulse(self, next_text="Review open work"):
+        config = self.root / "sk8r.toml"
+        config.write_bytes(config.read_bytes() + b'\n[plan]\npulse = "Pulse"\n')
+        path = self.root / "TODO.md"
+        path.write_bytes(pulse.seed_section(path.read_text(encoding="utf-8"), "Pulse", next_text).encode())
+        return path
+
+    def test_hook_refuses_missing_next_in_staged_records_even_with_a_working_tree_fix(self):
+        path = self.enable_pulse("")
+        self.git("add", "TODO.md", "sk8r.toml")
+        index = self.git("ls-files", "--stage")
+        old_pack = self.pack.read_bytes()
+        path.write_bytes(path.read_bytes().replace(b"**Next:** \n", b"**Next:** Review open work\n"))
+        code, _, err = self.cli("--hook")
+        self.assertEqual(code, PULSE_REFUSED)
+        self.assertIn(
+            'Commit refused. The Pulse has no Next line (TODO.md:3). Set it with sk8r pulse next "<text>"', err
+        )
+        self.assertEqual(self.git("ls-files", "--stage"), index)
+        self.assertEqual(self.pack.read_bytes(), old_pack)
+        self.assertIn(b"**Next:** Review open work", path.read_bytes())
+
+    def test_real_wrapper_blocks_then_accepts_the_corrected_commit(self):
+        if shutil.which("sh") is None and not (os.name == "nt" and os.path.exists("C:/Program Files/Git/bin/sh.exe")):
+            self.skipTest("POSIX sh unavailable")
+        path = self.enable_pulse("")
+        self.git("add", "TODO.md", "sk8r.toml")
+        wrapper = self.root / ".git/hooks/pre-commit"
+        wrapper.write_bytes(template("pre-commit.sh").encode())
+        wrapper.chmod(0o755)
+        env = git_hook_env(self.tmp / "hook bin")
+
+        def commit():
+            return subprocess.run(
+                ["git", "commit", "-m", "Pulse checks"], cwd=self.root, env=env, capture_output=True, check=False
+            )
+
+        head = self.git("rev-parse", "HEAD")
+        blocked = commit()
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertIn(b"Commit refused.", blocked.stderr)
+        self.assertNotIn(b"pack hook failed", blocked.stderr)
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertEqual(run_cli("pulse", "next", "Review open work", "--project", str(self.root))[0], 0)
+        self.git("add", "TODO.md")
+        accepted = commit()
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        self.assertIn("**Next:** Review open work", self.git("show", "HEAD:TODO.md"))
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertTrue(path.is_file())
+
+        (self.tmp / "hook bin" / "sk8r").write_bytes(b"#!/bin/sh\nexit 17\n")
+        (self.root / "work.txt").write_bytes(b"other work\n")
+        self.git("add", "work.txt")
+        advisory = commit()
+        self.assertEqual(advisory.returncode, 0, advisory.stderr)
+        self.assertIn(b"warning: pack hook failed", advisory.stderr)
+
+    def test_hook_revives_skipped_pulse_on_code_only_commit_and_records_undo(self):
+        from sk8r import journal
+
+        path = self.enable_pulse()
+        self.commit("opt in with a skipped Pulse")
+        (self.root / "example.py").write_bytes(b"print('example')\n")
+        self.git("add", "example.py")
+        # Git's index may use LF even when the checkout has Windows line endings.
+        before = path.read_bytes().replace(b"\n", b"\r\n")
+        path.write_bytes(before)
+        self.assertEqual(self.cli("--hook"), (0, "", ""))
+        staged = self.git("show", ":TODO.md")
+        self.assertIn("phase-1-two", staged)
+        saved = pulse.read_section(staged, "Pulse")
+        self.assertTrue(saved and saved.in_progress and not saved.edited)
+        status = json.loads(run_cli("status", "--json", "--project", str(self.root))[1])
+        self.assertEqual(status["pulse"]["state"], "beating")
+        working = path.read_bytes()
+        self.assertNotIn(b"\n", working.replace(b"\r\n", b""))
+        self.assertIn(b"phase-1-two", working)
+        self.assertEqual(journal.read(self.root)[1][-1]["command"], "sk8r pack --hook")
+        self.assertEqual(run_cli("undo", "--yes", "--project", str(self.root))[0], 0)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_hook_uses_all_staged_topic_files_for_check_b(self):
+        path = self.enable_pulse()
+        root_plan = path.read_text(encoding="utf-8")
+        config = self.root / "sk8r.toml"
+        config.write_bytes(
+            config.read_bytes().replace(b'name = "sample"', b'name = "sample"\nplan = ["TODO.md", "topic.md"]')
+        )
+        root_plan = root_plan.replace("Step two with `code` and a | pipe", "M2 Step two")
+        task = next(line for line in root_plan.splitlines() if line.startswith("- [ ] M2"))
+        entry = "- M2 Step two · Builder Two · `phase-1-two` · not started (`topic.md:2`)"
+        path.write_bytes(pulse.revived(root_plan.replace(task + "\n", ""), "Pulse", (entry,)).encode())
+        topic = self.root / "topic.md"
+        topic.write_bytes(f"## Phase 1: Build\n{task}\n".encode())
+        self.commit("record a beating Pulse")
+        topic.write_bytes(b"## Phase 1: Build\n- [x] M2 Step two\n")
+        self.git("add", "topic.md")
+        topic.write_text(f"## Phase 1: Build\n{task}\n", encoding="utf-8")
+        code, _, err = self.cli("--hook")
+        self.assertEqual(code, PULSE_REFUSED)
+        self.assertIn("M2 is finished but still listed in the Pulse", err)
+        self.assertIn("sk8r pulse next", err)
+
+    def test_hook_keeps_unstaged_and_hand_edited_pulses_intact(self):
+        path = self.enable_pulse()
+        self.commit("opt in with a skipped Pulse")
+        staged = self.git("show", ":TODO.md")
+        path.write_bytes(path.read_bytes() + b"\nUnstaged note\n")
+        before = path.read_bytes()
+        code, _, err = self.cli("--hook")
+        self.assertEqual(code, 0)
+        self.assertIn("unstaged changes; Pulse refresh skipped", err)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(self.git("show", ":TODO.md"), staged)
+        edited = before.replace(b"**Next:** Review open work", b"**Next:** Review open work tomorrow")
+        path.write_bytes(edited)
+        self.git("add", "TODO.md")
+        code, _, err = self.cli("--hook")
+        self.assertEqual(code, 0)
+        self.assertIn("sk8r pulse adopt", err)
+        self.assertEqual(path.read_bytes(), edited)
+
+    def test_flatline_allows_unrelated_commits_and_never_writes_on_another_branch(self):
+        path = self.enable_pulse("")
+        self.commit("flatline without a hook")
+        (self.root / "example.py").write_bytes(b"print('example')\n")
+        self.git("add", "example.py")
+        index = self.git("ls-files", "--stage")
+        before = path.read_bytes()
+        self.assertEqual(self.cli("--hook"), (0, "", ""))
+        self.assertEqual(self.git("ls-files", "--stage"), index)
+        self.git("switch", "-c", "feature")
+        path.write_bytes(before + b"\nExtra records\n")
+        self.git("add", "TODO.md")
+        self.assertEqual(self.cli("--hook"), (0, "", ""))
+        self.assertEqual(path.read_bytes(), before + b"\nExtra records\n")
+
+    def test_hook_refuses_removing_the_root_plan_when_pulse_is_enabled(self):
+        self.enable_pulse()
+        self.commit("enable the Pulse")
+        self.git("rm", "TODO.md")
+        code, _, err = self.cli("--hook")
+        self.assertEqual(code, PULSE_REFUSED)
+        self.assertIn("TODO.md has no ## Pulse section", err)
+        self.assertIn("Restore TODO.md", err)

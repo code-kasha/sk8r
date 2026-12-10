@@ -1,4 +1,4 @@
-# sk8r agent guide (version 19)
+# sk8r agent guide (version 20)
 
 Use this guide in T3 Code, standalone Codex, or Claude Code. Use `t3_project_list` only in T3 Code. Elsewhere, skip the lookup.
 To skip T3 registration and `t3.json`, pass `--t3 off` in both the preview and the approved run.
@@ -13,6 +13,8 @@ Use `sk8r defaults` to inspect user preferences. Previews label their choices `f
 
    - To set up the app and briefing together, preview `sk8r run --pack --master <name> --model <name> --dry-run --json`. Include `--pack` when passing model choices, even if briefing setup is enabled in user defaults.
    - To set up the briefing separately, preview `sk8r pack init --master <name> --model <name> --dry-run`.
+     Briefing setup includes a Pulse by default. If the user wants the separate setup without a Pulse,
+     preview `sk8r pack init --no-pulse --dry-run` with the same model choices.
    - To set up the app on its own, preview `sk8r run --dry-run --json`. To skip T3 registration, add `--t3 off`, as in `sk8r run --t3 off --dry-run --json`.
 
    For either briefing setup, use one `--model` per additional model and omit it if there are none. Ask before including hooks. If requested, show `sk8r pack init --hook --remind claude --dry-run` separately. If preset detection is unclear, use `sk8r presets list` and `sk8r presets show <name>`, then add `--preset <name>` and any `--set k=v` choices to the preview, as in `sk8r run --dry-run --json --preset <name> --set k=v`. Use inferred choices unless the user asks for different ones. Plain Python leaves dependency management to the user.
@@ -38,3 +40,4 @@ Use `sk8r defaults` to inspect user preferences. Previews label their choices `f
 - Before changing anything in a declared folder, by any means, run `sk8r checkpoint guard` and stop unless it exits 0. Use `sk8r checkpoint switch <label> --allow-hard-links` only when the user accepted losing the links.
 - Never run `sk8r trust --yes` unless the user approved the exact commands `sk8r trust` showed. `sk8r start`, `setup` and `verify` refuse unapproved commands without a terminal; show the user `sk8r trust` instead of working around it.
 - Claims and the registry belong to the lead. If you are the lead, show the user proposed teammate changes and wait for approval before writing them. Otherwise send your proposal to the lead without editing the registry or claims. Run `sk8r step new <branch> --from <base> --yes` only after the user approved its plan.
+- When `[plan] pulse` is set, run `sk8r pulse` at the start of the chat. Leave the generated block to sk8r. On the records branch the lead sets Next with `sk8r pulse next "<text>"` and uses `sk8r pulse add "<text>"` and `sk8r pulse done <id>` for one-offs. If the Pulse is flatlined, have the lead fix and commit the records before starting a new step. In a new repository, commit the setup files before running `sk8r pulse`.

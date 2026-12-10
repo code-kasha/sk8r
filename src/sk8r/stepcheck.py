@@ -20,7 +20,6 @@ from sk8r.finish import log_name
 from sk8r.git import GitError, find_root, run_git, run_git_bytes
 from sk8r.paths import PathError
 from sk8r.patterns import matches_any
-from sk8r.plan import parse_plan
 from sk8r.questions import FOLDER
 from sk8r.status import gather_snapshot
 from sk8r.step import STEP_VERSION, StepRefused
@@ -59,7 +58,7 @@ def check_step(project: Path, branch: str, base: str) -> dict[str, Any]:
     config = snapshot.config
     source = snapshot.data["source"]
     records, revision, plan_path = source["branch"], source["revision"], source["plan"]
-    plan = parse_plan(snapshot.plan_text, config)
+    plan = snapshot.joined()
     warnings = plan.claim_warnings(branch)
     tasks = plan.tasks
     claims = [t for t in tasks if t.field("branch") == branch and not t.completed] or [
@@ -69,7 +68,7 @@ def check_step(project: Path, branch: str, base: str) -> dict[str, Any]:
         raise StepRefused(
             "no-claim",
             f"no task in {plan_path} on {records}@{revision[:7]} claims branch {branch!r}.",
-            "\n".join(f"{plan_path}:{w.line}: {w.message}" for w in warnings)
+            "\n".join(f"{w.file or plan_path}:{w.line}: {w.message}" for w in warnings)
             or "Put `assigned_to` and `branch` on the task's first line, or name a branch that is still claimed.",
         )
     assignee = claims[0].assignee
@@ -85,12 +84,23 @@ def check_step(project: Path, branch: str, base: str) -> dict[str, Any]:
     own = [f"refs/heads/{branch}", f"^refs/heads/{base}", f"^{revision}"]
     findings: list[dict[str, str]] = []
     info = [
-        {"code": w.code, "subject": f"{plan_path}:{w.line}", "message": f"{plan_path}:{w.line}: {w.message}"}
+        {
+            "code": w.code,
+            "subject": f"{w.file or plan_path}:{w.line}",
+            "message": f"{w.file or plan_path}:{w.line}: {w.message}",
+        }
         for w in warnings
     ]
 
     def finding(code: str, subject: str, message: str) -> None:
         findings.append({"code": code, "subject": subject, "message": message})
+
+    from sk8r.pulse import judge
+
+    pulse = judge(root, config, plan, snapshot.plan_text, records)
+    if pulse is not None and pulse.state == "flatlined":
+        reason = pulse.reasons[0]
+        finding("pulse-flatlined", f"{plan_path}:{reason.line}" if reason.line else plan_path, reason.message + ".")
 
     tips = run_git(["rev-parse", f"refs/heads/{branch}", f"refs/heads/{base}"], root).split()
     if tips[0] == tips[1]:

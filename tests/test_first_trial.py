@@ -71,6 +71,7 @@ class FirstTrialTests(TempDirTestCase):
         self.assertFalse((root / "sk8r.toml").exists())
 
     def test_server_and_unknown_django_settings_require_manual_migration(self):
+        fake_programs(self, "python")  # a Linux without `python` would rightly get `python3`
         root, settings = self.django_project()
         args = ("run", "--project", str(root), "--dry-run", "--t3", "off", "--json")
         for case in ("postgres", "unknown", "sqlite-outside"):
@@ -112,6 +113,22 @@ class FirstTrialTests(TempDirTestCase):
             code, out, err = run_cli(*args, "--replace", "dev", "--dry-run")
             self.assertEqual(code, 1, out + err)
             self.assertIn("Generated block was modified", err)
+
+    def test_doctor_points_a_changed_django_database_at_the_setup_folder(self):
+        root, _ = self.django_project()
+        code, out, err = run_cli("init", "--project", str(root), "--preset", "django", "--yes")
+        self.assertEqual(code, 0, out + err)
+        (root / "web").mkdir()  # a later tab in another folder must not lend the setup entry its folder
+        config = root / "sk8r.toml"
+        text = config.read_text(encoding="utf-8").replace(
+            'sqlite_database = "db.sqlite3"', 'sqlite_database = "elsewhere.sqlite3"'
+        )
+        tab = '[[run.dev.tabs]]\ntitle = "web"\ndir = "web"\ncommands = [["python", "-V"]]\n\n'
+        config.write_text(text.replace("[[run.dev.setup]]", tab + "[[run.dev.setup]]", 1), encoding="utf-8")
+        code, out, err = run_cli("doctor", "--json", "--project", str(root))
+        findings = [f for f in json.loads(out)["findings"] if f["code"] == "django-database-changed"]
+        self.assertEqual(len(findings), 1, out + err)
+        self.assertEqual(findings[0]["fix"]["dir"], str(root))
 
     def test_django_records_migrations_and_checks_the_effective_database(self):
         root, _ = self.django_project()
@@ -157,7 +174,7 @@ class FirstTrialTests(TempDirTestCase):
         self.assertFalse(outside.exists())
 
     def test_guide_from_missing_config_through_setup_preview(self):
-        fake_programs(self, "pnpm")
+        fake_programs(self, "pnpm", "python")  # a Linux without `python` would rightly get `python3`
         root = self.repo()
         for name in (
             "backend/manage.py",
@@ -290,7 +307,7 @@ class FirstTrialTests(TempDirTestCase):
 name = "fixture"
 [[run.dev.tabs]]
 title = "probe"
-commands = [["{venv_python}", "-c", "import sys; assert sys.prefix != sys.base_prefix; print(1)"]]
+commands = [["{venv_python}", "-c", "import sys; assert sys.prefix != sys.base_prefix"]]
 [[run.dev.setup]]
 description = "Empty requirements"
 commands = [["python", "-m", "venv", ".venv"], ["{venv_python}", "-m", "pip", "install", "--no-index", "-r", "requirements.txt"]]

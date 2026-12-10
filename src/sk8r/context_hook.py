@@ -1,4 +1,4 @@
-"""Fail-open ``sk8r-context-hook claude|codex`` entry point."""
+"""Fail-open startup and prompt hooks for Claude Code and Codex."""
 
 from __future__ import annotations
 
@@ -107,6 +107,31 @@ def _marker(tool: str, session: str) -> Path:
     return context_cache.state_directory() / "context-warnings" / key
 
 
+def _emit(data: context.Record) -> None:
+    # A failed write must not surface again during Python's stdout flush.
+    os.write(sys.stdout.fileno(), (json.dumps(data) + "\n").encode())
+
+
+def _startup(event: context.Record, deadline: float) -> None:
+    if event.get("source") != "startup" or event.get("agent_id") or monotonic() >= deadline:
+        return
+    cwd = _absolute(event.get("cwd"))
+    if cwd is None:
+        return
+    from sk8r.pulse import status_line
+    from sk8r.pulse_startup import read_pulse
+
+    root = _project(cwd, deadline)
+    found = read_pulse(root, deadline)
+    if found is None or monotonic() >= deadline:
+        return
+    line = status_line(found.facts())[:1600]
+    output: context.Record = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": line}}
+    if found.state == "flatlined":
+        output["systemMessage"] = "The Pulse has flatlined. Update it before starting new work."
+    _emit(output)
+
+
 def _warn(tool: str, event: context.Record, deadline: float) -> None:
     if event.get("hook_event_name") != "UserPromptSubmit" or event.get("agent_id") or monotonic() >= deadline:
         return
@@ -142,26 +167,29 @@ def _warn(tool: str, event: context.Record, deadline: float) -> None:
     # Exclusive creation is the only point at which an invocation wins the warning.
     with marker.open("xb"):
         pass
-    # Write straight to the pipe so a failed write cannot surface again during Python's stdout flush.
-    os.write(sys.stdout.fileno(), (json.dumps({"systemMessage": WARNING}) + "\n").encode())
+    _emit({"systemMessage": WARNING})
 
 
 def command(args: list[str]) -> int:
-    """Read one hook payload and emit either the fixed JSON notice or nothing."""
+    """Read one event and emit the matching startup context or prompt notice."""
     deadline = monotonic() + _WORK_SECONDS
     if len(args) != 1 or args[0] not in CONTEXT_TOOLS:
         return 0
     try:
         raw = sys.stdin.buffer.read(_INPUT_BYTES + 1)
         if len(raw) <= _INPUT_BYTES:
-            _warn(args[0], context.table(json.loads(raw.decode("utf-8"))), deadline)
+            event = context.table(json.loads(raw.decode("utf-8")))
+            if event.get("hook_event_name") == "SessionStart":
+                _startup(event, deadline)
+            else:
+                _warn(args[0], event, deadline)
     except Exception:  # noqa: BLE001 - The hook must fail open without exposing exception or chat text.
         return 0
     return 0
 
 
 def main() -> int:
-    """Run the prompt hook without importing the CLI."""
+    """Run the context hook without importing the CLI."""
     return command(sys.argv[1:])
 
 

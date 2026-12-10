@@ -347,7 +347,7 @@ class VerifyAndGuardTests(CheckpointTestCase):
         os.rename(self.tmp / "moved", self.saves)
         subprocess.run(["git", "symbolic-ref", "HEAD", "refs/heads/main"], cwd=self.root, check=True)
         (self.root / "TODO.md").write_text("## Phase 1: Start\n\n- [ ] One\n", encoding="utf-8")
-        subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
+        subprocess.run(["git", "add", "-A"], cwd=self.root, check=True, capture_output=True)
         subprocess.run(["git", "commit", "-qm", "init"], cwd=self.root, check=True)
         code, out, _ = run_cli("status", "--project", str(self.root))
         self.assertEqual(code, 0)

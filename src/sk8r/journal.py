@@ -16,6 +16,7 @@ from typing import Any
 
 from sk8r.git import private_path, run_git
 from sk8r.safewrite import SafeWriteError, read_regular, replace_file
+from sk8r.t3settings import load as load_settings
 from sk8r.t3settings import owned, settings_path, write
 
 
@@ -115,6 +116,35 @@ def write_file(root: Path, path: Path, old: bytes | None, new: bytes, *, command
     )
 
 
+def _matches_written(entry: dict[str, Any], current: bytes | None) -> bool:
+    if "sha256" in entry:
+        return current is not None and hashlib.sha256(current).hexdigest() == entry["sha256"]
+    expected = base64.b64decode(entry["written"]) if entry["written"] is not None else None
+    if current == expected:
+        return True
+    refreshes = entry.get("pack_refreshes", ())
+    return bool(refreshes and current is not None and hashlib.sha256(current).hexdigest() in refreshes)
+
+
+def record_pack_refresh(root: Path, path: Path, old: bytes, new: bytes) -> None:
+    """Extend the adoption entry only when the refresh starts from known sk8r bytes."""
+    raw, entries = read(root)
+    entry = next((item for item in reversed(entries) if Path(item["path"]) == path), None)
+    if (
+        entry is None
+        or entry.get("command") != "sk8r pack init"
+        or entry["kind"] not in ("created", "modified")
+        or not _matches_written(entry, old)
+    ):
+        return
+    digest = hashlib.sha256(new).hexdigest()
+    refreshes = entry.setdefault("pack_refreshes", [])
+    if digest not in refreshes:
+        # Record before replacing the pack. Retain earlier evidence in case the replace fails.
+        refreshes.append(digest)
+        replace_file(location(root), raw, (json.dumps(entries, indent=2) + "\n").encode())
+
+
 def safe_directory(root: Path, path: Path) -> None:
     """Reject traversal, repository roots, links and junctions before recursion."""
     if not path.is_relative_to(root) or path == root or ".git" in path.relative_to(root).parts:
@@ -202,12 +232,11 @@ def undo(root: Path, *, dry_run: bool = False, yes: bool = False, t3_settings: P
                 if path != settings_path(t3_settings):
                     raise ValueError("settings path differs; pass --t3-settings")
                 current = read_regular(path)
-                data = json.loads(current or b"{}")
-                if not isinstance(data, dict):
-                    raise JournalError("invalid settings object; left alone")
-                original = json.loads(Path(entry["previous"]).read_bytes()) if entry["previous"] else {}
+                # The whole layout is checked before anything changes, so undo never stops partway in a file.
+                data = load_settings(current)
+                original = load_settings(Path(entry["previous"]).read_bytes()) if entry["previous"] else {}
                 project = entry["project"]
-                expected = json.loads(base64.b64decode(entry["written"]))
+                expected = load_settings(base64.b64decode(entry["written"]))
                 prior_settings = original.get("projectSettingsOverrides", {}).get(project, {})
                 expected_settings = expected.get("projectSettingsOverrides", {}).get(project, {})
                 current_settings = data.get("projectSettingsOverrides", {}).get(project, {})
@@ -306,7 +335,6 @@ def undo(root: Path, *, dry_run: bool = False, yes: bool = False, t3_settings: P
                     if ancestor.is_symlink() or getattr(status, "st_file_attributes", 0) & 0x400:
                         raise ValueError("symlinked file parent; left alone")
                 current = read_regular(path)
-                expected = base64.b64decode(entry["written"]) if entry["written"] is not None else None
                 previous = Path(entry["previous"]).read_bytes() if entry["previous"] else None
                 if kind == "appended":
                     tail = base64.b64decode(entry["appended"])
@@ -314,12 +342,7 @@ def undo(root: Path, *, dry_run: bool = False, yes: bool = False, t3_settings: P
                         raise ValueError("changed since; left alone")
                     replace_file(path, current, current[: -len(tail)] if tail else current)
                 else:
-                    matches = (
-                        current is not None and hashlib.sha256(current).hexdigest() == entry["sha256"]
-                        if "sha256" in entry
-                        else current == expected
-                    )
-                    if not matches:
+                    if not _matches_written(entry, current):
                         raise ValueError("changed since; left alone")
                     if kind == "env-modified":
                         assert current is not None

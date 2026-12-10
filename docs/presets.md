@@ -189,7 +189,7 @@ while only these setup-fixable programs block; `start` still blocks until setup 
 
 ### Local application settings
 
-See the [run reference](run-reference.md#local-application-settings) for environment files, required keys
+See the [run reference](run.md#local-application-settings) for environment files, required keys
 and the values that a preset can fill.
 
 The `django` preset listens on localhost by default. Use `sk8r start dev lan` to make it reachable from the local network; its check URL remains on 127.0.0.1.

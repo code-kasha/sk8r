@@ -185,10 +185,12 @@ def _projects_with_buttons(settings: dict[str, Any]) -> dict[str, int]:
 
 def survey(settings_file: Path) -> Survey:
     """Classify every project in T3's settings that carries sk8r buttons."""
-    raw = read_regular(settings_file)
-    settings = json.loads(raw) if raw is not None else {}
-    if not isinstance(settings, dict):
-        raise T3StateError("invalid T3 settings: expected a JSON object")
+    from sk8r.t3settings import load
+
+    return _survey(settings_file, load(read_regular(settings_file)))
+
+
+def _survey(settings_file: Path, settings: dict[str, Any]) -> Survey:
     repositories = _read()[1]["repositories"]
     current: dict[str, tuple[str, str]] = {}
     earlier: dict[str, str] = {}
@@ -260,11 +262,12 @@ def clean(
     """
     import sys
 
-    found = survey(settings_file)
+    from sk8r.t3settings import load
+
+    # One read: the preview and the edit come from the same bytes, and replace_file refuses if they changed since.
     raw = read_regular(settings_file)
-    settings = json.loads(raw) if raw is not None else {}
-    if not isinstance(settings, dict):
-        raise T3StateError("invalid T3 settings: expected a JSON object")
+    settings = load(raw)
+    found = _survey(settings_file, settings)
     named = {project: owned_count(settings, project) for project in projects}
     leftover_ids = {leftover.project for leftover in found.leftovers}
     targets = leftover_ids | {project for project, count in named.items() if count}

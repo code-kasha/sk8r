@@ -139,6 +139,12 @@ class ProjectSettings:
     pack_rules: PurePosixPath = _DEFAULT_PACK_RULES
     kind: str = "code"  # "general": a project that is not code; no run kit (Phase 8)
     log: PurePosixPath | None = None  # the project's dated log, when it keeps one
+    extra_plans: tuple[PurePosixPath, ...] = ()  # the plan files after the first, when plan is a list (P1)
+
+    @property
+    def plans(self) -> tuple[PurePosixPath, ...]:
+        """Every plan file, in the order the plan is read: ``plan`` first, then the rest of the list."""
+        return (self.plan, *self.extra_plans)
 
 
 @dataclass(frozen=True)
@@ -273,6 +279,7 @@ class Config:
     checkpoints_dir: str | None = None  # [checkpoints] dir: absolute or ~/
     share_include: tuple[PurePosixPath, ...] = ()  # [share] include: explicit project files
     compaction_tokens: dict[str, dict[str, int]] = field(default_factory=dict)
+    pulse: str | None = None  # [plan] pulse: the title of the root plan file's generated Pulse section (P3)
 
     def teammate(self, identifier: str) -> tuple[str, Teammate] | None:
         """The ``(key, teammate)`` whose identifier is ``identifier``, or ``None``."""
@@ -286,7 +293,7 @@ class Config:
         tables are records too, but only those tables, so they are not listed as a path.
         """
         project = self.project
-        paths = [project.plan, project.pack, project.pack_rules]
+        paths = [*project.plans, project.pack, project.pack_rules]
         paths += [project.log] if project.log is not None else []
         if self.agents is not None:
             paths += [self.agents.agreement, *self.agents.entry_files]
@@ -484,6 +491,7 @@ class _Validator:
                 "checkpoints",
                 "share",
                 "context",
+                "plan",
             ),
             ("schema_version", "project"),
         )
@@ -505,6 +513,12 @@ class _Validator:
         checkpoints_dir = self.checkpoints(data["checkpoints"]) if "checkpoints" in data else None
         share_include = self.share(data["share"]) if "share" in data else ()
         compaction_tokens = self.context(data.get("context", {}))
+        pulse = None
+        plan_table = self.table(data.get("plan", {}), "plan")
+        if plan_table is not None:
+            self.keys(plan_table, "plan", ("pulse",), ())
+            if "pulse" in plan_table:
+                pulse = self.string(plan_table["pulse"], "plan.pulse", allow_empty=False)
         t3 = self.table(data.get("t3", {}), "t3")
         mode = "auto"
         if t3 is not None:
@@ -527,6 +541,7 @@ class _Validator:
             checkpoints_dir=checkpoints_dir,
             share_include=share_include,
             compaction_tokens=compaction_tokens,
+            pulse=pulse,
         )
 
     def context(self, value: Any) -> dict[str, dict[str, int]]:
@@ -567,7 +582,8 @@ class _Validator:
             branch = self.string(table["records_branch"], "project.records_branch", allow_empty=False)
         if name is None or branch is None:
             return None
-        plan = self.path(table.get("plan", str(_DEFAULT_PLAN)), "project.plan")
+        plans = self.plan_paths(table.get("plan", str(_DEFAULT_PLAN)))
+        plan = plans[0] if plans else None
         pack = self.path(table.get("pack", str(_DEFAULT_PACK)), "project.pack")
         pack_rules = self.path(table.get("pack_rules", str(_DEFAULT_PACK_RULES)), "project.pack_rules")
         kind = table.get("kind", "code")
@@ -582,6 +598,7 @@ class _Validator:
             records_branch=branch,
             records_branch_explicit="records_branch" in table,
             plan=plan,
+            extra_plans=plans[1:],
             pack=pack,
             pack_rules=pack_rules,
             plan_explicit="plan" in table,
@@ -589,6 +606,24 @@ class _Validator:
             kind=kind,
             log=log,
         )
+
+    def plan_paths(self, value: Any) -> tuple[PurePosixPath, ...]:
+        """``[project] plan``: one path, or a non-empty list of distinct paths read in order. Empty on a problem."""
+        if not isinstance(value, list):
+            path = self.path(value, "project.plan")
+            return (path,) if path is not None else ()
+        if not value:
+            self.problem("project.plan", "must name at least one plan file")
+            return ()
+        paths = [self.path(item, f"project.plan[{index}]") for index, item in enumerate(value, 1)]
+        if any(path is None for path in paths):
+            return ()
+        found = tuple(path for path in paths if path is not None)
+        duplicates = sorted({str(path) for path in found if found.count(path) > 1})
+        if duplicates:
+            self.problem("project.plan", f"lists {', '.join(duplicates)} more than once")
+            return ()
+        return found
 
     def pack_settings(self, value: Any) -> PackSettings:
         table = self.table(value, "pack")

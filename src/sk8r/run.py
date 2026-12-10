@@ -67,6 +67,7 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
             "Use sk8r status, sk8r pack and sk8r doctor here."
         )
     identified: dict[str, Any] = {"preset": None, "written": False, "would_write": False}
+    new_config: bytes | None = None  # the configuration sk8r would write, if any
     data: dict[str, Any] = {
         "run_version": 1,
         "identified": identified,
@@ -163,6 +164,7 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
         print(preset.preview(root, values), file=output)
         plan = plan_init(root, preset, values)
         identified.update(preset=preset.name, would_write=True)
+        new_config = plan.new_bytes
         preview = plan.addition
         for profile_data in preset.run.values():
             for value in profile_data.get("env", {}).get("defaults", {}).values():
@@ -181,7 +183,7 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
 
         adoption = plan_adoption(
             root,
-            config_bytes=plan.new_bytes if identified["would_write"] else None,
+            config_bytes=new_config,
             master=master,
             others=others,
             master_hint="--master" if args.pack else "--pack --master",

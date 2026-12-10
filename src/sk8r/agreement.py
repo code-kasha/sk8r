@@ -110,6 +110,13 @@ def render_agreement(config: Config, records_branch: str) -> bytes:
         if agents and agents.never_create
         else "No `never_create` patterns are set.",
         "checks": _code(agents.checks) if agents and agents.checks else "none listed yet (`[agents] checks`)",
+        "pulse_rule": (
+            "- **Pulse:** run `sk8r pulse` at the start of a chat. The lead updates it with `sk8r pulse`\n"
+            f"  on `{records_branch}` and commits any repair before starting a new step.\n"
+            "  Leave the generated block to sk8r.\n"
+        )
+        if config.pulse
+        else "",
     }
     text = files("sk8r").joinpath("templates", "agreement.md").read_text(encoding="utf-8")
     return re.sub(r"\{(\w+)\}", lambda m: values.get(m[1], m[0]), text).encode()

@@ -205,7 +205,7 @@ class DocumentationTests(unittest.TestCase):
         documents = list(self.pages.values())
         mentioned, documented = documented_cli(documents, commands)
         general_help = any("sk8r <command> --help" in line for page in documents for _, line in rendered_lines(page))
-        reference = self.pages[ROOT / "docs/reference.md"]
+        reference = self.pages[ROOT / "docs/README.md"]
         _, _, shared_section = reference.partition("\n## Options every command takes\n")
         shared_section = shared_section.partition("\n## ")[0]
         shared = set(re.findall(r"(?m)^- `(--[a-z][\w-]*)(?:[ `])", shared_section))

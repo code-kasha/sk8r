@@ -7,7 +7,13 @@
 | **Model** | The AI you choose for a chat. A **local model** runs on your computer. |
 | **Master** | The model you choose to look after the plan and review other models' work. The settings call it the **lead**. You decide what to accept. |
 | **Briefing** or **pack** | A short file with what the project is, where things stand and what comes next. Your chat writes the notes. `sk8r pack` updates the marked part with progress from the plan. |
-| **Plan** | The list of tasks in `TODO.md`. Ask your AI to tick a task when you accept the work. |
+| **Plan** | The list of tasks, usually in `TODO.md`. A plan can span several files. Ask your AI to tick a task when you accept the work. |
+| **Pulse** | The generated section near the top of the plan with current work, Next and one-offs. [Read about the Pulse](pulse.md). |
+| **beat** | The context for your work that stays with the plan as you switch chats or models. |
+| **Revive** | Refresh the Pulse's in-progress list from the plan and Git after it skips a beat. |
+| **Pulse check** | The check `sk8r step new` runs before starting a claimed task. |
+| **Jack in** | Give a fresh chat the Pulse through the chat-start hook. |
+| **Flatlined** | The Pulse needs repair because it names finished work, has a ticked one-off still listed, or is missing its section or Next line. |
 | **Log** | Dated notes about what happened or what you decided. In an everyday project the main log is `log.md`. Each local model can also have its own work log. |
 | **Git** | A program that keeps a history of versions of files. A project folder with a Git history is a **repository**. |
 | **`git init`** | Starts a Git repository in the current folder. It creates the hidden `.git` folder where Git keeps its records. |
@@ -36,6 +42,6 @@
 | **Run profile** | The set of commands for one way to start a project, such as running the whole app during development. |
 | **`.env` file** | A file of settings the app can read on your machine. It can hold passwords and other values that belong on your computer. |
 | **Dry run** | A preview of what a command would do. It leaves the project as it is. |
-| **Hook** | A command Git can call automatically. The optional sk8r hook refreshes the briefing just before a commit. |
+| **Hook** | A command Git or your chat app calls automatically. sk8r has hooks for commits, long chats and fresh chats. |
 
-To set up a project, go to [Start here](start.md). To look up a command, see [All commands](commands.md).
+To set up a project, go to [Start here](start.md). To look up a command, see [All commands](README.md#all-commands).

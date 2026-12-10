@@ -1,17 +1,8 @@
 # Everyday projects
 
-A side project, a job search or a learning plan can span several AI chats. sk8r gives the project a
-briefing, a plan and a dated log, so the next chat picks up where the last one stopped.
-
-If your notes live in the project folder, start with [the simple version](#the-simple-version-notes-only).
-If your project uses files elsewhere, such as a manuscript or app settings, [add checkpoints](#add-folders-and-checkpoints)
-for those folders. You can also [make a local copy of a list to share](#share-a-list).
-
-New to sk8r? [Start here](start.md) explains how to install it and set up a project through a chat.
-[Your first try](first-try.md) shows the difference in ten minutes with a made-up example.
-
-Every key and command is in
-[the reference](records-reference.md#projects-that-are-not-code-sk8r-pack-init---general).
+Keep an everyday project's briefing, plan and log in one folder. [Set up sk8r](start.md), try a [birthday plan](first-try.md),
+or jump to [checkpoints](#add-folders-and-checkpoints) for files outside the folder and [sharing](#share-a-list) for local exports.
+See [everyday project settings](briefing.md#projects-that-are-not-code-sk8r-pack-init---general).
 
 ## The simple version: notes only
 
@@ -23,14 +14,9 @@ Every key and command is in
    sk8r pack init --general
    ```
 
-   The second command asks which model is the project's **master**, the one that owns the plan. With
-   `--yes` it doesn't ask, so name it: `sk8r pack init --general --master claude-opus-5-5 --yes`. In a
-   chat, the AI asks you and passes your answer. You can also type another name, such as a local model's; see
-   [the reference](records-reference.md#the-master-model-and-the-other-models).
-
-   This creates the briefing (`docs/context-pack.md`), `TODO.md`, `log.md`, a small `sk8r.toml`, the
-   instructions in `AGENTS.md`, and a `CLAUDE.md` that loads them for Claude. Existing files are kept,
-   and `sk8r undo` reverses it.
+   Choose the [master model](briefing.md#the-master-model-and-the-other-models) when asked. With `--yes`, pass it
+   explicitly: `sk8r pack init --general --master claude-opus-5-5 --yes`. See [the files created](README.md#files-that-sk8r-uses).
+   `sk8r undo` reverses the setup.
 
 2. **Ask your AI to fill in the briefing and plan.** Tell it what you know and review what it writes. For a trip:
 
@@ -44,19 +30,13 @@ Every key and command is in
    Day 1, Alfama and the castle. Done when the review and the day's expenses are written down.
    ```
 
-   After your review, ask your AI to commit, run `sk8r pack` to update the progress in the briefing, and commit that update.
-   At any point after the first commit, `sk8r status` shows the plan's progress.
+   Ask the chat to commit, run `sk8r pack` and commit the refresh. Check progress with `sk8r status`.
 
-3. **Work in chats.** Ask "What's next?" in a new one. At the end, ask it to wrap up: add a log entry,
-   update the briefing and the plan, run `sk8r pack` and commit. What isn't written down, the next chat
-   doesn't know.
-
-That is all a trip, a course or a big decision needs.
+3. **Work in chats.** Ask “What's next?” and follow [the wrap-up routine](start.md#four-habits-that-make-it-work).
 
 ## A full example: a trip
 
-A made-up trip with a budget of $1,200. It starts with the money and ends with a report. sk8r creates
-the plan, the briefing and the log; the chat adds three files of its own as the trip goes on:
+A Lisbon trip with a $1,200 budget:
 
 | File | What goes in it | When |
 |---|---|---|
@@ -170,24 +150,13 @@ This works as long as it is written down. End each chat with "Wrap up", as in th
 
 ### Job search
 
-- **Why not a spreadsheet?** Keep it. A spreadsheet tracks applications; sk8r tracks the work around them (the CV
-  tailored per company, the prep for each interview, what's next), and any AI you open already knows it.
-- **Why not one long chat?** Chats fill up, hit limits and forget; a job search runs for weeks.
-- **Is my data private?** Everything stays in a folder on your computer. sk8r has no server and no account; only what
-  your AI tool sends anyway leaves your computer.
-- **Do I need to learn something new?** No. You talk to your AI as usual; sk8r keeps the record.
-
-The rest of this page is for projects with important files elsewhere.
+Keep your application spreadsheet. Use the briefing and plan for the work around it, such as tailoring CVs and
+preparing for interviews across several chats. sk8r has no account or server. Your chat app handles its own data.
 
 ## The rule: back up first
 
-Nothing replaces a live file until a reliable copy of the current state exists. *Reliable* means
-every file was copied, read back and matched its checksum. A backup with a locked or missing file
-does not count.
-
-sk8r enforces this in its own `switch`. For everything else (you, an AI agent, a script),
-`sk8r checkpoint guard` answers the question "is it safe to change these folders now?" with its exit
-code: 0 for yes, 1 for no. It cannot stop a program that does not ask.
+Before changing outside folders, run `sk8r checkpoint guard`. Exit 0 means every folder matches a reliable,
+verified checkpoint. Exit 1 means save a checkpoint first. `switch` enforces this for its own writes.
 
 ## Add folders and checkpoints
 
@@ -213,9 +182,7 @@ Ask your chat to help you set up the paths and show you what will be copied.
    dir = "E:/Checkpoints/my-book"
    ```
 
-   Use `base` when the path starts inside a known folder such as Documents. See the available bases in the
-   [checkpoint reference](checkpoint-reference.md#folders-outside-the-project-and-checkpoints-sk8r-checkpoint).
-   A folder over its `max_size` (2 GB unless you set it) is refused, never cut short.
+   See [checkpoint settings](#folders-outside-the-project-and-checkpoints-sk8r-checkpoint) for bases and size limits.
 
 2. **Save the first checkpoint.** Close the programs that use the folders, then:
 
@@ -244,16 +211,14 @@ and may hold account details.
   sk8r checkpoint switch draft-1 --folder manuscript --yes
   ```
 
-  The plan lists what will be added, overwritten and removed. sk8r saves and verifies the current
-  state as a *safety* checkpoint, makes the change, checks every file, and prints how to go back:
+  Read the plan, including what will be removed. The output names the safety checkpoint:
 
   ```text
   Switched: every file matches 20261203T065703Z-draft-1.
   To go back: sk8r checkpoint switch 20261203T065705Z-before-draft-1
   ```
 
-  If a step fails, sk8r puts the previous state back.
-- **At the end of a session:** ask your AI to add a log entry, update the briefing, run `sk8r pack` and commit after review.
+- **At the end of a session:** follow the [wrap-up routine](start.md#four-habits-that-make-it-work).
 
 ## Share a list
 
@@ -279,8 +244,109 @@ secret. sk8r sends nothing anywhere.
 - Checkpoints are full copies. Large folders take time and space, and sk8r never deletes old
   checkpoints, including safety ones. Remove the ones you don't need yourself.
 - Links inside a folder are recorded, not followed or recreated.
-- [Switching hard-linked files](checkpoint-reference.md#folders-outside-the-project-and-checkpoints-sk8r-checkpoint)
+- [Switching hard-linked files](#folders-outside-the-project-and-checkpoints-sk8r-checkpoint)
   can break the link between two names for the same file.
 - sk8r copies and compares files. Open the restored files in the program that uses them to check that they work.
 - Hands-on switching trials with real data have been limited to Windows and one kind of folder. Linux is covered
   by the test suite.
+
+## Reference
+
+### Shareable lists: `sk8r share`
+
+Each `[share] include` entry is a repository-relative path to a UTF-8 file. The default export path is
+`share/<project>/<timestamp>/` beside the user defaults file. Use
+`--to DIR` for a new directory outside the project, or when the project name cannot be used as a
+directory name. Use `--project PATH` to select a repository and `--json` for one result object.
+Applying in JSON mode requires `--yes`.
+
+The placeholders are `<home>`, `<user>` and `<machine>`. A generated README counts replacements by file.
+The command also refuses links and filenames containing local identifiers.
+
+For `.json` files, share checks decoded strings, including object keys, and keeps other formatting.
+It refuses invalid JSON or a replacement that would give distinct keys the same name.
+
+### Folders outside the project and checkpoints: `sk8r checkpoint`
+
+Settings for the [checkpoint workflow](#add-folders-and-checkpoints):
+
+```toml
+[folders.editor-settings]
+base = "appdata"                          # home, documents, appdata, localappdata or saved_games
+path = "DraftDesk"                        # relative to the base
+holds = "Editor settings"                 # shown in the briefing
+
+[folders.manuscript]
+path = "D:/Writing/Field Notes"           # absolute (a drive or / path, or ~/) when there is no base
+include = ["chapters/**", "notes/**"]     # default: everything
+exclude = ["**/*.log"]
+max_size = "5 GB"                         # default 2 GB; decimal units
+
+[checkpoints]
+dir = "E:/Checkpoints/field-notes"         # default: sk8r's user folder, checkpoints/<project>/
+```
+
+- **Bases** are found per platform. On Windows, `documents` and `saved_games` are the known
+  folders (they follow redirection such as OneDrive), `appdata` is `%APPDATA%` and `localappdata`
+  `%LOCALAPPDATA%`. On Linux, `appdata` is `XDG_CONFIG_HOME` or `~/.config` and `localappdata`
+  `XDG_DATA_HOME` or `~/.local/share`. The `saved_games` base is available on Windows.
+- **Another machine** can use its own location. Ask your AI to set it in the user's `defaults.toml`, for example
+  `[folders."<project>".manuscript] path = "E:/Writing/Field Notes"`. `[checkpoints] dir` there is
+  used (with `/<project>` added) when `sk8r.toml` sets none.
+- **Refused:** a folder that is missing, the home folder or a drive root itself, the project or a
+  folder inside it, a folder containing the project, and a checkpoint folder inside the project or
+  overlapping a declared folder. Patterns are case-sensitive. Links are recorded, never followed.
+
+```text
+sk8r checkpoint save LABEL [--note TEXT] [--folder NAME]... [--dry-run] [--yes] [--json]
+sk8r checkpoint list [--json]
+sk8r checkpoint verify LABEL|--latest [--quick] [--json]
+sk8r checkpoint guard [--folder NAME]... [--quick] [--json]
+sk8r checkpoint switch LABEL [--folder NAME]... [--allow-hard-links] [--dry-run] [--yes] [--json]
+```
+
+`save` measures every folder first and refuses, copying nothing, when one is missing, covers no
+files or is over its `max_size`. It shows the plan and asks once. Each file is hashed while it is
+read, written with its modification time, then read back and hashed again; the checkpoint is
+written as `<UTC time>-<label>.partial` and renamed when finished. A file that cannot be read (for
+example, locked by a running app), changes while it is read, or does not read
+back the same makes its folder *incomplete*. Exit 0 only when the checkpoint is reliable.
+
+Each checkpoint holds `folders/<name>/...`, a README and `checkpoint.json` version 1 with label, note, kind,
+time, folder locations, status and problems, and each file's size, modification time and SHA-256.
+`sk8r undo` leaves checkpoints in place.
+
+`verify` re-reads every file (`--quick`: presence and sizes) and also reports files that are not
+listed; exit 0 when reliable. `list` shows each checkpoint with its kind, folders, size and
+whether its sizes still match.
+
+`guard` compares live paths, sizes and modification times after checkpoint verification. `sk8r status` adds a
+`Protection:` line (sizes only) and `protection` in JSON. Doctor reports `backup-missing` (block), `backup-stale`
+(warn), `backup-ready`, `folder-missing` (warn) and `checkpoints-invalid` (block). The generated briefing lists
+configured folders only, so its output is machine-independent.
+
+`sk8r checkpoint switch LABEL` makes the declared folders match a checkpoint. It refuses unless
+every declared folder has a reliable checkpoint, checks every file of the target, shows what will be
+added, overwritten and removed, and asks once. Then it:
+
+1. saves the current state as a `safety` checkpoint (`before-<label>`) and verifies it in full;
+2. checks that no file to be replaced is in use or read-only, and that nothing changed since the plan;
+3. writes each file beside its target, checks it and moves it into place; removals come last;
+4. compares every live file with the checkpoint.
+
+A problem in the first two leaves the folders untouched. A failure after that, Ctrl+C included, puts
+back what was changed from the safety checkpoint and checks the result. If sk8r itself is killed or
+the power goes, run `sk8r checkpoint switch <safety checkpoint>`, whose name was printed before the
+first change.
+
+A switch refuses to replace or remove hard-linked files and counts them in the plan. `--folder` can
+exclude affected folders. `--allow-hard-links` accepts splitting the links. A later switch cannot rejoin them,
+so apps may see changed files.
+
+Only files your patterns cover are touched, and a file is removed only if the checkpoint's own
+patterns covered it too. Folders left empty by a removal are removed. Links are neither followed nor
+recreated. Without `--folder`, every folder in the checkpoint is switched. Exit 0 means the folders
+match the checkpoint; 1 means not confirmed, stopped or put back. `--json` gives `state`:
+`planned`, `unchanged`, `switched`, `stopped`, `restored` or `failed` (not fully put back).
+Safety checkpoints are never removed automatically. After a switch `guard` still passes, because
+the live files match a reliable checkpoint, though not the newest one.

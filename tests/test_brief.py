@@ -131,11 +131,42 @@ class BriefTests(RepoCase):
         for ref, message in (
             ("PLAN.md:5", "PLAN.md is not the plan; the plan is TODO.md"),
             ("6", "no task at TODO.md:6"),
-            ("nowhere", "no task in TODO.md claims branch 'nowhere'"),
+            ("nowhere", "no task in TODO.md has the code 'nowhere' or claims branch 'nowhere'"),
         ):
             code, _, err = self.brief(ref)
             self.assertEqual(code, 1)
             self.assertIn(message, err)
+
+    def test_task_codes(self):
+        # P9: a bare number or code finds the task that starts with it (log 532).
+        self.write(
+            "TODO.md",
+            PLAN
+            + "\n## Phase 2: more (S)\n\n"
+            + "- [x] **P4 Old (S)** · `assigned_to: gpt-6.1-sol`\n"
+            + "- [ ] **P4 New (S)** · `assigned_to: gpt-6.1-sol`\n"
+            + "- [ ] **40 Docs (S)** · `assigned_to: gpt-6.1-sol`\n"
+            + "- [ ] **M1 One (S)** · `assigned_to: gpt-6.1-sol`\n"
+            + "- [ ] **M1 Two (S)** · `assigned_to: gpt-6.1-sol`\n",
+        )
+        self.commit("codes")
+        # With one plan file, a number that is a task's line keeps meaning that line (14 is "P4 New").
+        for ref, title in (
+            ("P4", "P4 New"),
+            ("p4", "P4 New"),
+            ("40", "40 Docs"),
+            ("5", "1.1 Build it"),
+            ("14", "P4 New"),
+        ):
+            code, out, err = self.brief(ref, "--from", "phase-1")
+            self.assertEqual(code, 0, (ref, err))
+            self.assertIn(title, out)
+        code, _, err = self.brief("M1")
+        self.assertEqual(code, 1)
+        self.assertIn("several tasks have the code M1: TODO.md:16, TODO.md:17; name one as <file>:<line>", err)
+        code, _, err = self.brief("Q9")
+        self.assertEqual(code, 1)
+        self.assertIn("no task in TODO.md has the code 'Q9' or claims branch 'Q9'", err)
 
     def test_lead_brief(self):
         code, out, _ = self.brief("phase-1-lead", "--from", "phase-1")

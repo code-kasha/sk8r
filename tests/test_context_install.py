@@ -72,6 +72,8 @@ class ContextInstallTest(unittest.TestCase):
                 installed = json.loads(raw)
                 self.assertEqual(installed["hooks"]["Stop"], [])
                 self.assertEqual(installed["hooks"]["UserPromptSubmit"][0], other_group)
+                self.assertEqual(installed["hooks"]["SessionStart"], [context_install._group(tool, "SessionStart")])
+                self.assertEqual(installed["hooks"]["SessionStart"][0]["matcher"], "^startup$")
                 self.assertEqual(installed["unrelated"], original["unrelated"])
                 handler = installed["hooks"]["UserPromptSubmit"][1]["hooks"][0]
                 self.assertEqual(handler["timeout"], 1)
@@ -91,6 +93,20 @@ class ContextInstallTest(unittest.TestCase):
                 self.assertEqual(self.run_command("remove", tool, "--yes")[0], 0)
                 self.assertEqual(target.read_bytes(), raw)
         self.assertEqual(len(journal.read(self.project)[1]), 4)
+
+    def test_upgrade_keeps_legacy_prompt_hook_and_unrelated_startup_handler(self) -> None:
+        target = self.target("claude")
+        target.parent.mkdir()
+        legacy = context_install._group("claude")
+        other = {"matcher": "startup", "hooks": [{"type": "command", "command": "user-startup"}]}
+        prior = {"hooks": {"UserPromptSubmit": [legacy], "SessionStart": [other]}}
+        target.write_bytes(json.dumps(prior).encode())
+        self.assertEqual(self.run_command("install", "claude", "--yes")[0], 0)
+        hooks = json.loads(target.read_bytes())["hooks"]
+        self.assertEqual(hooks["UserPromptSubmit"], [legacy])
+        self.assertEqual(hooks["SessionStart"], [other, context_install._group("claude", "SessionStart")])
+        self.assertEqual(self.run_command("remove", "claude", "--yes")[0], 0)
+        self.assertEqual(json.loads(target.read_bytes()), {"hooks": {"SessionStart": [other]}})
 
     def test_preview_decline_and_undo(self) -> None:
         target = self.target("claude")

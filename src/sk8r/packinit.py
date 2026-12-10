@@ -11,6 +11,7 @@ from datetime import date
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from sk8r import pulse
 from sk8r.config import Config, load_config, parse_config
 from sk8r.git import GitError, find_root, run_git
 from sk8r.hooks import template
@@ -30,16 +31,21 @@ from sk8r.journal import check_writable, record
 from sk8r.master import COMMON, Model, ask_models, master_lines, parse_model_choices, teammate_tables
 from sk8r.pack import PackSkip, build, find_block, gather_facts, plan_pack
 from sk8r.paths import resolve_inside, validate_relative
-from sk8r.plan import parse_plan
+from sk8r.plan import join_plans, parse_plan, pulse_lines
 from sk8r.records import detect_records_branch, land_adoption, resolve_records_branch
 from sk8r.safewrite import read_regular, replace_file
-from sk8r.status import Snapshot, plan_facts
+from sk8r.status import Snapshot, facts_of
 from sk8r.tomlwriter import toml_string
 
 AGREEMENT_START = b"<!-- sk8r:agents:start -->"
 AGREEMENT_END = b"<!-- sk8r:agents:end -->"
-_TABLES = ("project", "pack", "agents", "teammates", "run")
+_TABLES = ("project", "pack", "plan", "agents", "teammates", "run")
 REFRESH_STEP = "Refresh the pack's generated block on the records branch (never stage)"
+_FIRST_NEXT = (
+    "Review the plan and decide what comes next.",
+    "Ask the project owner to choose the next task.",
+    "Decide which pending work to pick up.",
+)
 
 
 @dataclass(frozen=True)
@@ -306,6 +312,31 @@ def refreshed_agreement(root: Path, config: Config, agents: Path, agents_bytes: 
     return Write(path, prior, place(prior, body))
 
 
+def _adoption_plan_files(root: Path, config: Config, text: str) -> list[tuple[str, str]]:
+    files = [(str(config.project.plan), text)]
+    files.extend(
+        (str(path), resolve_inside(root, path).read_bytes().decode("utf-8")) for path in config.project.extra_plans
+    )
+    return files
+
+
+def _initial_pulse(root: Path, config: Config, text: str, records: str) -> tuple[bytes, str]:
+    assert config.pulse
+    files = _adoption_plan_files(root, config, text)
+    topics = [(path, parse_plan(body, config)) for path, body in files[1:]]
+    for next_text in _FIRST_NEXT:
+        seeded = pulse.seed_section(text, config.pulse, next_text)
+        plan = join_plans([(files[0][0], parse_plan(seeded, config)), *topics])
+        found = pulse.judge(root, config, plan, seeded, records)
+        if found is None or found.state == "flatlined":
+            continue
+        if found.state == "skipped":
+            snapshot = Snapshot(root, config, {"source": {"branch": records}}, seeded, plan)
+            seeded = pulse.revived_snapshot(snapshot, found)
+        return seeded.encode("utf-8"), next_text
+    raise ValueError("Cannot choose a starter Next line that avoids finished tasks. Use pack init --no-pulse.")
+
+
 def plan_adoption(
     root: Path,
     *,
@@ -319,6 +350,7 @@ def plan_adoption(
     master: Model | None = None,
     others: list[Model] | None = None,
     master_hint: str = "--master",
+    offer_pulse: bool = False,
 ) -> AdoptionPlan:
     """Validate all destinations and compute adoption without writes.
 
@@ -333,7 +365,11 @@ def plan_adoption(
     raw = old if old is not None else f"schema_version = 1\n\n[project]\nname = {toml_string(root.name)}\n".encode()
     data = read_tables(raw)
     project = data.get("project", {})
-    chosen_plan = project.get("plan") or plan or detect_plan(root)
+    configured_plan = project.get("plan")
+    plan_root = next(iter(configured_plan), None) if isinstance(configured_plan, list) else configured_plan
+    if configured_plan is not None and (not isinstance(plan_root, str) or not plan_root):
+        raise ValueError("sk8r.toml: project.plan must name a plan file or a non-empty list of plan files.")
+    chosen_plan = plan_root if isinstance(plan_root, str) else plan or detect_plan(root)
     chosen_pack = project.get("pack") or pack or "docs/context-pack.md"
     chosen_branch = project.get("records_branch") or detect_records_branch(root)
     for key, chosen in (("plan", chosen_plan), ("pack", chosen_pack), ("records_branch", chosen_branch)):
@@ -362,15 +398,12 @@ def plan_adoption(
     plan_path = destination(root, chosen_plan)
     pack_path = destination(root, chosen_pack)
     existing_plan = read_regular(plan_path)
+    plan_text = existing_plan
     if existing_plan is None:
-        writes.append(
-            Write(
-                plan_path,
-                None,
-                GENERAL_PLAN + (GENERAL_BACKUP if data.get("folders") else GENERAL_NEXT)
-                if general
-                else b"# Task list\n\n## Phase 1: Getting started\n\n- [ ] Define the first task.\n- [ ] Review the result.\n",
-            )
+        plan_text = (
+            GENERAL_PLAN + (GENERAL_BACKUP if data.get("folders") else GENERAL_NEXT)
+            if general
+            else b"# Task list\n\n## Phase 1: Getting started\n\n- [ ] Define the first task.\n- [ ] Review the result.\n"
         )
         prefixes = data.get("pack", {}).get("phase_prefixes")
         if prefixes is not None and not any("Phase 1: Getting started".startswith(prefix) for prefix in prefixes):
@@ -382,7 +415,22 @@ def plan_adoption(
             raw = (text[: section.start(1)] + body + text[section.end(1) :]).encode()
         raw = assignment(raw, "pack", "phase_prefixes", '["Phase "]')
     raw, chosen_models = add_models(raw, master, others or [], notes, master_hint)
+    assert plan_text is not None
+    added_setting = False
+    if offer_pulse and "pulse" not in data.get("plan", {}):
+        if pulse_lines(plan_text.decode("utf-8"), "Pulse"):
+            notes.append(
+                f"Kept the existing ## Pulse in {chosen_plan}. Choose a different [plan] pulse heading to enable it."
+            )
+        else:
+            raw = assignment(raw, "plan", "pulse", '"Pulse"')
+            added_setting = True
     config = parse_config(tomllib.loads(raw.decode()), source=config_path, root=root)
+    starter_next = None
+    if offer_pulse and config.pulse and not pulse_lines(plan_text.decode("utf-8"), config.pulse):
+        plan_text, starter_next = _initial_pulse(root, config, plan_text.decode("utf-8"), chosen_branch)
+    if plan_text != existing_plan:
+        writes.append(Write(plan_path, existing_plan, plan_text))
     branch = _checkout_branch(root)
     refresh = branch == chosen_branch
     if not refresh:
@@ -395,8 +443,8 @@ def plan_adoption(
     if existing_plan is not None:
         notes.extend(
             f"Warning: {warning.code} ({chosen_plan}:{warning.line}): {warning.message}"
-            for warning in parse_plan(existing_plan.decode("utf-8"), config).warnings
-            if warning.code in ("uncounted-tasks", "no-counted-tasks")
+            for warning in parse_plan(plan_text.decode("utf-8"), config).warnings
+            if warning.code == "uncounted-tasks"
         )
     writes.append(Write(config_path, old, raw))
     existing_pack = read_regular(pack_path)
@@ -518,17 +566,26 @@ def plan_adoption(
             action = f"Update the team agreement in {label} to match sk8r.toml (other content kept)"
         elif write.path == config_path:
             general_keys = f', kind = "general", log = {toml_string(chosen_log)}' if chosen_log is not None else ""
+            plan_setting = (
+                "Keep the configured plan list and set"
+                if isinstance(configured_plan, list)
+                else f"Set plan = {toml_string(chosen_plan)},"
+            )
             action = (
-                f"Set plan = {toml_string(chosen_plan)}, pack = {toml_string(chosen_pack)}{general_keys} "
+                f"{plan_setting} pack = {toml_string(chosen_pack)}{general_keys} "
                 f"and records_branch = {toml_string(chosen_branch)} "
                 f"in {label} ({'create it' if write.old is None else 'keep other settings'})"
             )
             if chosen_models:
                 action += "; record " + " and ".join(chosen_models)
+            if added_setting:
+                action += '. Set [plan] pulse = "Pulse"'
         elif write.path == log_path:
             action = f"Create {label}, the project's dated log, with its first entry"
         elif write.path == plan_path:
-            action = f"Create {label} with starter tasks"
+            action = f"Create {label} with starter tasks" if write.old is None else f"Add the Pulse to {label}"
+            if starter_next:
+                action += f'. Set Next to "{starter_next}"'
         elif write.path == pack_path:
             action = f"Create {label} from the {'general ' if general else ''}template"
         elif write.path == agents:
@@ -621,7 +678,9 @@ def apply(root: Path, writes: list[Write]) -> list[str]:
     try:
         run_git(["rev-parse", "--verify", "HEAD"], root)
     except GitError:
-        data = plan_facts((root / str(config.project.plan)).read_text(encoding="utf-8"), config)
+        text = (root / str(config.project.plan)).read_bytes().decode("utf-8")
+        plan = join_plans([(path, parse_plan(body, config)) for path, body in _adoption_plan_files(root, config, text)])
+        data = facts_of(plan, config)
         data["source"] = {
             "branch": records,
             "kind": "working-tree",
@@ -630,7 +689,7 @@ def apply(root: Path, writes: list[Write]) -> list[str]:
         }
         target = root / str(config.project.pack)
         prior = target.read_bytes()
-        new, _, _ = build(prior, gather_facts(Snapshot(root, config, data)))
+        new, _, _ = build(prior, gather_facts(Snapshot(root, config, data, text, plan)))
         return [*results, _refresh(root, target, prior, new, str(config.project.pack))]
     refresh = plan_pack(root)
     if isinstance(refresh, PackSkip):
@@ -665,6 +724,7 @@ def command(args: argparse.Namespace) -> int:
         log=args.log,
         master=master,
         others=others,
+        offer_pulse=not args.no_pulse,
     )
     steps = [write.description for write in adoption.writes]
     if adoption.refresh:

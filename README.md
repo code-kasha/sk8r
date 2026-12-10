@@ -11,6 +11,13 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/code-kasha/sk8r/blob/main/LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 
+<!-- 2.0 notice (Akash, logs 510 and 520): remove when 2.0 is released -->
+> **sk8r 2.0 is on its way.** It will be sk8r's stable release. Before it lands, the repository's layout and the
+> docs are being reorganised, so some pages are moving; old links keep working until 2.0, and 2.0 comes with an
+> upgrade guide. Thanks for bearing with it, it won't be long. Feedback and issues are welcome:
+> [see what's open](https://github.com/code-kasha/sk8r/issues).
+<!-- end 2.0 notice -->
+
 ## Keep your momentum
 
 **Start a new AI chat and pick up where you left off.**
@@ -27,8 +34,8 @@ uv tool update-shell
 ```
 
 1. **Preview the briefing and plan.** In your Git project folder, run `sk8r pack init --dry-run`.
-2. **Approve the setup.** If the preview looks right, run `sk8r pack init` and confirm when asked.
-3. **Save a real next task.** Ask your AI to add one task you actually want to do to `TODO.md`. If sk8r created a starter task, replace it. If this repository has no commits yet, review the files and make the first commit.
+2. **Approve the setup.** If the preview looks right, run `sk8r pack init` and confirm when asked. It adds the briefing, your plan and a Pulse at the top of the plan.
+3. **Save a real next task.** Ask your AI to add one task you actually want to do to `TODO.md`. If sk8r created a starter task, replace it. If this repository has no commits yet, review the files and make the first commit. Then ask your AI to set the Pulse's Next to that task with `sk8r pulse next`.
 4. **Check the handoff.** Run `sk8r status` and check that it names your task. Run `sk8r pack` to refresh the briefing, then open a new chat in the same folder and ask **“What’s next?”**
 
 ### Run this app
@@ -65,9 +72,25 @@ update the plan and briefing while you still have room, check both, then open a 
 "What's next?"
 
 The early chat length warning works with Claude Code in T3 Code. Codex sends the warning, but T3 Code
-0.1.14 does not display it yet. [Set up the warning](https://github.com/code-kasha/sk8r/blob/main/docs/context-warning.md).
+0.1.14 does not display it yet. [Set up the warning](https://github.com/code-kasha/sk8r/blob/main/docs/briefing.md#chat-length-warning).
+
+### sk8r 1.6.0: your project has a Pulse.
+
+**Fresh chat? Switched models? No sweat. With sk8r, every beat stays in sync.**
+
+Your beat lives right alongside your work, so your tools naturally follow its lead.
+
+The Pulse sits near the top of your plan. It shows what's in progress, what comes next,
+and which one-off jobs are still open. `sk8r pack init` sets it up by default.
+
+**You read the Pulse. Your agent keeps the pace.**
+Your agent updates it with `sk8r pulse`. You don't edit it by hand.
+
+**Keep the beat. Don't let your project flatline.** [Set up and use the Pulse](https://github.com/code-kasha/sk8r/blob/main/docs/pulse.md).
 
 ### What sk8r adds to `AGENTS.md` and `TODO.md`
+
+- `sk8r pulse` shows what's in progress and what comes next; your agent updates it with `pulse next`, `add` and `done`.
 
 - `sk8r pack` refreshes the briefing's generated status block from the plan, keeping your notes.
 - `sk8r status` shows progress, next tasks and warnings in the terminal.
@@ -130,9 +153,10 @@ sk8r also works for birthdays, job searches and other everyday projects. [Everyd
 | | Status |
 |---|---|
 | T3 Code, Claude Code, Codex | ✅ Tested daily |
-| Windows, Linux | ✅ Tested on every release |
+| Windows | ✅ Used daily |
+| Linux | ✅ Used under WSL. Automated tests run on every release. |
 | Gemini CLI, Cursor, Copilot, Kiro and other file-editing AIs | 🟡 Should work, not yet tested. Tell us how it goes |
-| macOS | 🟡 Not tested on a real Mac. Automatic tests run on macOS, but nothing is promised until someone tries it on one |
+| macOS | 🟡 Automated tests only. [Tried it on a Mac?](https://github.com/code-kasha/sk8r/issues/1) |
 | AIs that can't read or write your files | ❌ Not supported |
 
 **Help wanted:** if you use sk8r with a tool or system marked 🟡, [open a platform report](https://github.com/code-kasha/sk8r/issues/new?template=platform_report.yml) with what worked and what didn't. Each report moves it toward ✅ and shapes where sk8r goes next.
@@ -147,14 +171,14 @@ Before you open a fresh chat, ask your AI to save what happened.
 Never used a terminal, or stuck somewhere? [Start here](https://github.com/code-kasha/sk8r/blob/main/docs/start.md)
 explains every step.
 
-This guide covers sk8r 1.5.0, a beta release. You can find sk8r on [PyPI](https://pypi.org/project/sk8r/).
+This guide covers sk8r 1.6.0, a beta release. You can find sk8r on [PyPI](https://pypi.org/project/sk8r/).
 
 ## What you get
 
 | File in your folder | What it does |
 |---|---|
 | **The briefing** (`docs/context-pack.md`) | Tells the next chat what the project is, where things stand and what comes next |
-| **The plan** (`TODO.md`) | Tasks that are ticked off as you go |
+| **The plan** (`TODO.md`, optionally with more files) | Tasks that are ticked off as you go, with the Pulse at the top |
 | **The log** (`log.md`, for projects that aren't code) | What was done and decided, with dates |
 | **The instructions** (`AGENTS.md`) | Make every chat read those first and keep them current |
 
@@ -207,11 +231,10 @@ record your chats. What nobody writes down, the next chat doesn't know. That is 
 
 ## Documentation
 
-- [Ask your AI whether sk8r fits your work](https://github.com/code-kasha/sk8r/blob/main/docs/evaluate.md)
+- [Ask your AI whether sk8r fits your work](https://github.com/code-kasha/sk8r/blob/main/docs/start.md#is-sk8r-for-me)
 - [Start here](https://github.com/code-kasha/sk8r/blob/main/docs/start.md): install, first project, daily habits, problems
-- [All guides](https://github.com/code-kasha/sk8r/blob/main/docs/README.md), sorted by what you want to do
-- [All commands](https://github.com/code-kasha/sk8r/blob/main/docs/commands.md) in one line each, and the
-  [reference](https://github.com/code-kasha/sk8r/blob/main/docs/reference.md) with every setting
+- [All guides](https://github.com/code-kasha/sk8r/blob/main/docs/README.md), sorted by what you want to do, with
+  [every command](https://github.com/code-kasha/sk8r/blob/main/docs/README.md#all-commands) in one line each
 - [Word list](https://github.com/code-kasha/sk8r/blob/main/docs/words.md) for terms like commit, pack and master
 - [Changelog](https://github.com/code-kasha/sk8r/blob/main/CHANGELOG.md)
 

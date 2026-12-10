@@ -1,3 +1,4 @@
+import argparse
 import contextlib
 import io
 import os
@@ -9,7 +10,7 @@ from unittest import mock
 from support import SAMPLE_CONFIG, TempDirTestCase, init_repo, write_config
 
 from sk8r import __version__
-from sk8r.cli import main
+from sk8r.cli import COMMAND_GROUPS, build_parser, main
 
 
 def run_cli(*argv: str) -> tuple[int, str, str]:
@@ -20,6 +21,26 @@ def run_cli(*argv: str) -> tuple[int, str, str]:
         except SystemExit as exc:  # argparse exits for --version, --help and usage errors
             code = exc.code if isinstance(exc.code, int) else 1
     return code, out.getvalue(), err.getvalue()
+
+
+class GroupedHelpTests(unittest.TestCase):
+    def test_every_command_is_in_exactly_one_group(self):
+        parser = build_parser()
+        commands = next(action for action in parser._actions if isinstance(action, argparse._SubParsersAction))
+        grouped = [name for names in COMMAND_GROUPS.values() for name in names]
+        self.assertEqual(sorted(grouped), sorted(commands.choices))
+        self.assertEqual(len(grouped), len(set(grouped)))
+
+    def test_help_lists_the_commands_under_their_headings(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            main(["--help"])
+        text = out.getvalue()
+        self.assertIn("<command> ...", text)
+        self.assertNotIn("positional arguments", text)
+        for heading, names in COMMAND_GROUPS.items():
+            section = text.split(f"\n{heading}:\n", 1)[1].split("\n\n", 1)[0]
+            self.assertEqual([line.split()[0] for line in section.splitlines() if line[2] != " "], list(names))
 
 
 class CliTests(TempDirTestCase):
@@ -42,12 +63,12 @@ class CliTests(TempDirTestCase):
     def test_top_level_help_opens_with_two_setup_previews(self):
         code, out, err = run_cli("--help")
         self.assertEqual((code, err), (0, ""))
-        opening, catalogue = out.split("positional arguments:", 1)
+        opening, catalogue = out.split("options:", 1)
         self.assertIn("Run your projects and carry context between AI coding sessions.\n\nPreview", opening)
         self.assertIn("Preview a briefing and plan with sk8r pack init --dry-run\n", opening)
         self.assertIn("Preview app setup and launch checks with sk8r run --dry-run\n", opening)
         self.assertLess(opening.index("sk8r pack init"), opening.index("sk8r run"))
-        self.assertIn("<command>", catalogue)
+        self.assertIn("Handoff:\n  pack", catalogue)
 
     def test_action_help_starts_with_the_action_and_shows_its_options(self):
         for command, action, description, option, omitted in (

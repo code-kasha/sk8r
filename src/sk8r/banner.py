@@ -54,8 +54,8 @@ def _render(version: str, color: bool) -> str:
     labels = (
         (f"sk8r {version}", True),
         ("Keep your momentum", False),
-        ("Built and tested on Windows.", True),
-        ("Not tested on Linux, macOS or other terminals.", True),
+        ("Windows: used daily. Linux: used under WSL.", True),
+        ("Linux and macOS: automated tests each release.", True),
     )
     lines = []
     for row, (label, dim) in zip(ROWS, labels, strict=True):

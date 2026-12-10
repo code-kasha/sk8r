@@ -149,6 +149,22 @@ class PlanTests(unittest.TestCase):
         self.assertIn('## Say "hello"', warning.message)
         self.assertIn(r'add "Say \"hello\"" to pack.phase_prefixes', warning.message)
 
+    def test_plain_plan_uses_preamble_and_sections_in_source_order(self):
+        plan = parse_plan(
+            "# Plan\n- [x] First\n## Phase empty\n## Next\n- [ ] Second\n  - [ ] Detail\n## Later\n- [ ] Third\n",
+            config(),
+        )
+        self.assertEqual(
+            [(phase.title, phase.line, phase.progress) for phase in plan.phases],
+            [("Tasks", 2, (1, 1)), ("Next", 4, (0, 1)), ("Later", 7, (0, 1))],
+        )
+        self.assertEqual(plan.current_phase, plan.phases[1])
+        self.assertEqual([task.text for task in next_tasks(plan, config().pack)], ["Second", "Third"])
+        self.assertEqual(
+            [(task.text, task.phase_line) for task in plan.phases[1].tasks], [("Second", 4), ("Detail", 4)]
+        )
+        self.assertFalse(plan.warnings)
+
     def test_inline_code_and_fence_indentation(self):
         for opening in ("```sk8r run``` is the command", "    ```", "\t```"):
             with self.subTest(opening=opening):

@@ -13,7 +13,7 @@ import sys
 import textwrap
 from pathlib import Path
 from shutil import get_terminal_size
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sk8r import __version__
 from sk8r.config import CONTEXT_TOOLS, Config, ConfigError, load_config
@@ -31,26 +31,33 @@ EXIT_USAGE = 2
 EXIT_STALE = 3
 
 
-def _action_help(parser: argparse.ArgumentParser, selector: str, pages: dict[str, tuple[str, set[str]]]) -> None:
+def _action_help(
+    parser: argparse.ArgumentParser,
+    selector: str,
+    arguments: tuple[argparse.Action, ...],
+    pages: dict[str, tuple[str, set[str]]],
+) -> None:
     # These actions share one parser so existing calls can put options before or after the action.
     class Help(argparse.Action):
         def __call__(self, parser, namespace, values, option_string=None):
             mode = getattr(namespace, selector, None)
             if mode in pages:
                 description, options = pages[mode]
-                arguments = [action for action in parser._actions if options.intersection(action.option_strings)]
+                page_arguments = [
+                    action for action in (*arguments, help_action) if options.intersection(action.option_strings)
+                ]
                 formatter = argparse.HelpFormatter(f"{parser.prog} {mode}")
-                formatter.add_usage(None, arguments, [])
+                formatter.add_usage(None, page_arguments, [])
                 formatter.add_text(description)
                 formatter.start_section("options")
-                formatter.add_arguments(arguments)
+                formatter.add_arguments(page_arguments)
                 formatter.end_section()
                 print(formatter.format_help(), end="")
             else:
                 parser.print_help()
             parser.exit()
 
-    parser.add_argument(
+    help_action = parser.add_argument(
         "-h", "--help", action=Help, nargs=0, default=argparse.SUPPRESS, help="show this help message and exit"
     )
 
@@ -68,9 +75,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=f"sk8r {__version__}")
     parser.add_argument("--defaults", type=Path, help="read user preferences from this file")
-    commands = parser.add_subparsers(dest="command", metavar="<command>")
+    # The flat list argparse would print is hidden; the grouped list in the epilog replaces it.
+    commands = parser.add_subparsers(dest="command", metavar="<command>", help=argparse.SUPPRESS)
+    summaries: dict[str, str] = {}
 
-    defaults = commands.add_parser("defaults", help="manage your user defaults")
+    def command(name: str, **kwargs: Any) -> argparse.ArgumentParser:
+        summaries[name] = kwargs["help"]
+        return commands.add_parser(name, **kwargs)
+
+    defaults = command("defaults", help="manage your user defaults")
     defaults.add_argument("--json", action="store_true")
     da = defaults.add_subparsers(dest="defaults_action")
     da.add_parser("path")
@@ -81,13 +94,13 @@ def build_parser() -> argparse.ArgumentParser:
     ds.add_argument("value")
     du = da.add_parser("unset")
     du.add_argument("key")
-    hook = commands.add_parser("hook", help="show manual hook integration")
+    hook = command("hook", help="show manual hook integration")
     hook.add_argument("hook_action", choices=["show"])
     hook.add_argument("--json", action="store_true")
-    remind = commands.add_parser("remind", help="optional agent reminder")
+    remind = command("remind", help="optional agent reminder")
     remind.add_argument("adapter", choices=["claude"])
     remind.add_argument("--show-config", action="store_true")
-    context = commands.add_parser("context", help="optional chat length warning and local compaction observations")
+    context = command("context", help="optional chat length warning and local compaction observations")
     context_actions = context.add_subparsers(dest="context_action", metavar="<action>", required=True)
     for action in ("install", "remove"):
         edit = context_actions.add_parser(action, help=f"{action} a project-local chat length hook")
@@ -98,28 +111,26 @@ def build_parser() -> argparse.ArgumentParser:
     observed = context_actions.add_parser("observed", help="summarize recent local automatic compactions")
     observed.add_argument("--tool", choices=CONTEXT_TOOLS, help="report only this tool (defaults to both)")
     observed.add_argument("--json", action="store_true", help="print aggregate observations as JSON")
-    guide = commands.add_parser("guide", help="print the agent setup guide")
+    guide = command("guide", help="print the agent setup guide")
     guide.add_argument("--json", action="store_true", help="print the versioned guide as JSON")
 
-    verify = commands.add_parser("verify", help="start one tab, check HTTP, then stop its process tree")
+    verify = command("verify", help="start one tab, check HTTP, then stop its process tree")
     verify.add_argument("profile")
     verify.add_argument("variant", nargs="?")
     verify.add_argument("--tab", required=True)
     verify.add_argument("--project", type=Path)
     verify.add_argument("--json", action="store_true")
-    setup = commands.add_parser(
-        "setup", help="run declared setup after confirmation", usage="%(prog)s PROFILE [options]"
-    )
+    setup = command("setup", help="run declared setup after confirmation", usage="%(prog)s PROFILE [options]")
     setup.add_argument("profile", nargs="?", metavar="PROFILE", help="required profile (see sk8r start --list)")
     setup.add_argument("--dry-run", action="store_true")
     setup.add_argument("--yes", action="store_true")
     setup.add_argument("--project", type=Path, metavar="PATH")
-    doctor = commands.add_parser("doctor", help="check readiness without changing anything")
+    doctor = command("doctor", help="check readiness without changing anything")
     doctor.add_argument("profile", nargs="?")
     doctor.add_argument("variant", nargs="?")
     doctor.add_argument("--json", action="store_true")
     doctor.add_argument("--project", type=Path, metavar="PATH")
-    status = commands.add_parser(
+    status = command(
         "status",
         help="read checkout and plan status",
         description="Read checkout and plan status without changing the repository.",
@@ -128,7 +139,21 @@ def build_parser() -> argparse.ArgumentParser:
     status.add_argument(
         "--project", type=Path, metavar="PATH", help="a folder inside the repository (default: the current folder)"
     )
-    team = commands.add_parser(
+    pulse = command("pulse", help="read or update the project's Pulse")
+    pulse.add_argument("--json", action="store_true", help="print the Pulse as JSON")
+    pulse.add_argument("--project", type=Path, metavar="PATH", help="a folder inside the repository")
+    pulse_actions = pulse.add_subparsers(dest="pulse_action", metavar="<action>")
+    next_pulse = pulse_actions.add_parser("next", help="set the Next line")
+    next_pulse.add_argument("text")
+    add_one_off = pulse_actions.add_parser("add", help="add a one-off")
+    add_one_off.add_argument("text")
+    add_one_off.add_argument("--to", metavar="TEAMMATE", help="assign it to a teammate identifier")
+    done_one_off = pulse_actions.add_parser("done", help="complete and archive a one-off")
+    done_one_off.add_argument("id")
+    adopt_pulse = pulse_actions.add_parser("adopt", help="accept a reviewed hand edit")
+    for action in (next_pulse, add_one_off, done_one_off, adopt_pulse):
+        action.add_argument("--project", type=Path, metavar="PATH", default=argparse.SUPPRESS)
+    team = command(
         "team",
         add_help=False,
         help="show the teammate registry and each teammate's open work",
@@ -143,17 +168,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="init: add [agents], the agreement block and entry files after one approval; "
         "refresh: regenerate the agreement block on the records branch",
     )
-    team.add_argument("--json", action="store_true", help="print the team (or init's plan) as JSON")
-    team.add_argument("--lead", metavar="IDENTIFIER", help="init: set [agents] lead to this teammate")
-    team.add_argument("--dry-run", action="store_true", help="init: show the plan; write nothing")
-    team.add_argument("--yes", action="store_true", help="init: carry out the plan without asking")
-    team.add_argument("--check", action="store_true", help="refresh: write nothing; exit 3 when stale")
-    team.add_argument(
-        "--project", type=Path, metavar="PATH", help="a folder inside the repository (default: the current folder)"
+    team_options = (
+        team.add_argument("--json", action="store_true", help="print the team (or init's plan) as JSON"),
+        team.add_argument("--lead", metavar="IDENTIFIER", help="init: set [agents] lead to this teammate"),
+        team.add_argument("--dry-run", action="store_true", help="init: show the plan; write nothing"),
+        team.add_argument("--yes", action="store_true", help="init: carry out the plan without asking"),
+        team.add_argument("--check", action="store_true", help="refresh: write nothing; exit 3 when stale"),
+        team.add_argument(
+            "--project", type=Path, metavar="PATH", help="a folder inside the repository (default: the current folder)"
+        ),
     )
     _action_help(
         team,
         "team_action",
+        team_options,
         {
             "init": (
                 "Add the team agreement to AGENTS.md and the entry files after one approval.",
@@ -168,7 +196,7 @@ def build_parser() -> argparse.ArgumentParser:
             ),
         },
     )
-    step = commands.add_parser("step", help="start a claimed step on its own branch")
+    step = command("step", help="start a claimed step on its own branch")
     step_actions = step.add_subparsers(dest="step_action", metavar="<action>", required=True)
     step_new = step_actions.add_parser(
         "new",
@@ -203,60 +231,62 @@ def build_parser() -> argparse.ArgumentParser:
     step_check.add_argument(
         "--project", type=Path, metavar="PATH", help="a folder inside the repository (default: the current folder)"
     )
-    brief = commands.add_parser(
+    brief = command(
         "brief",
         help="print a task's brief, filled from the records",
-        description="Print the fixed task brief for TASK (<plan>:<line>, a line number or a claimed branch), "
+        description="Print the fixed task brief for TASK (<plan>:<line>, its code, a line number or a claimed branch), "
         "every fact taken from the records branch's committed plan and sk8r.toml. A missing fact is shown as "
         "<to fill: ...> and warned about on standard error, never invented. For a local model's open task, "
         "record when it was given out in Git's private folder.",
     )
-    brief.add_argument("task", help="<plan>:<line>, a line number, or a branch a task claims")
+    brief.add_argument("task", help="<plan>:<line>, the task's code (14, P4), a line number, or a branch a task claims")
     brief.add_argument("--from", dest="base", metavar="BASE", help="the branch the step starts from")
     brief.add_argument("--json", action="store_true", help="print the facts and the text as JSON")
     brief.add_argument(
         "--project", type=Path, metavar="PATH", help="a folder inside the repository (default: the current folder)"
     )
-    check = commands.add_parser(
+    check = command(
         "check",
         help="test a local model's result against the checks in its task",
-        description="Test the files in the working folder against the check: lines of TASK (<plan>:<line>, a line "
+        description="Test the files in the working folder against the check: lines of TASK (<plan>:<line>, its code, a line "
         "number or a claimed branch) in the records branch's committed plan. Checks are for tasks assigned to a "
         "teammate marked local = true. Files are only read and nothing is run. Checks test the form of a result, "
         "not whether its facts are right. Exit codes: 0 every check passed; 1 a check failed or the task cannot be "
         "checked; 2 usage.",
     )
-    check.add_argument("task", help="<plan>:<line>, a line number, or a branch a task claims")
+    check.add_argument("task", help="<plan>:<line>, the task's code (14, P4), a line number, or a branch a task claims")
     check.add_argument("--json", action="store_true", help="print the results as JSON")
     check.add_argument(
         "--project", type=Path, metavar="PATH", help="a folder inside the repository (default: the current folder)"
     )
-    finish = commands.add_parser(
+    finish = command(
         "finish",
         help="a local model's last command: check its result and report the task as done",
-        description="Test the result of TASK (<plan>:<line>, a line number or a claimed branch) and add an entry to the "
+        description="Test the result of TASK (<plan>:<line>, its code, a line number or a claimed branch) and add an entry to the "
         "model's own log in .team/logs/. For open tasks assigned to a teammate marked local = true. Refuses when a "
         "check fails, no result is saved, a question is open or a file of the lead was changed. The plan is not "
         "changed and nothing is committed. Exit codes: 0 reported as done; 1 not finished; 2 usage.",
     )
-    finish.add_argument("task", help="<plan>:<line>, a line number, or a branch a task claims")
+    finish.add_argument(
+        "task", help="<plan>:<line>, the task's code (14, P4), a line number, or a branch a task claims"
+    )
     finish.add_argument("text", nargs="+", help="what you did, in one or two sentences")
     finish.add_argument(
         "--project", type=Path, metavar="PATH", help="a folder inside the repository (default: the current folder)"
     )
-    ask = commands.add_parser(
+    ask = command(
         "ask",
         help="save a local model's question about its task, then stop",
-        description="Save one question about TASK (<plan>:<line>, a line number or a claimed branch) in "
+        description="Save one question about TASK (<plan>:<line>, its code, a line number or a claimed branch) in "
         ".team/questions/. For open tasks assigned to a teammate marked local = true, with one open question per "
         "task. The plan is not changed and nothing is committed. Exit codes: 0 saved; 1 not saved; 2 usage.",
     )
-    ask.add_argument("task", help="<plan>:<line>, a line number, or a branch a task claims")
+    ask.add_argument("task", help="<plan>:<line>, the task's code (14, P4), a line number, or a branch a task claims")
     ask.add_argument("question", nargs="+", help="everything you need to know, in one question")
     ask.add_argument(
         "--project", type=Path, metavar="PATH", help="a folder inside the repository (default: the current folder)"
     )
-    answer = commands.add_parser(
+    answer = command(
         "answer",
         help="answer a local model's question, from a project file or from the owner",
         description="Add the answer to question NUMBER in .team/questions/ and say where it comes from. sk8r checks "
@@ -273,7 +303,7 @@ def build_parser() -> argparse.ArgumentParser:
     answer.add_argument(
         "--project", type=Path, metavar="PATH", help="a folder inside the repository (default: the current folder)"
     )
-    pack = commands.add_parser(
+    pack = command(
         "pack",
         add_help=False,
         help="refresh the generated block of the context pack",
@@ -285,47 +315,58 @@ def build_parser() -> argparse.ArgumentParser:
         "Exit codes: 0 done, current or skipped; 1 error; 2 usage; 3 stale (--check).",
     )
     pack.add_argument("pack_action", nargs="?", choices=["init"])
-    pack.add_argument("--plan", help="with init: the plan's path when the project has none configured")
-    pack.add_argument("--pack", dest="pack_path", help="with init: the briefing's path when none is configured")
-    pack.add_argument("--remind", choices=["claude"], help="with init: add the optional Claude Code reminder")
-    pack.add_argument(
-        "--general",
-        action="store_true",
-        help="with init: the light setup for a project that is not code (briefing, plan and log; no run kit)",
-    )
-    pack.add_argument("--log", metavar="PATH", help="with init --general: the log's path (default: found, or log.md)")
-    pack.add_argument(
-        "--master",
-        metavar="NAME",
-        action="append",
-        help="with init: the project's one master model, a common identifier or another name (default: asked in a terminal)",
-    )
-    pack.add_argument(
-        "--model",
-        metavar="NAME",
-        action="append",
-        help="with init: another model that works on the project; repeatable",
-    )
-    pack.add_argument("--yes", action="store_true")
-    pack.add_argument("--json", action="store_true")
     pack_mode = pack.add_mutually_exclusive_group()
-    pack.add_argument(
-        "--hook",
-        action="store_true",
-        help="with init: install the optional Git hook; otherwise: advisory staged refresh",
-    )
-    pack_mode.add_argument(
-        "--check", action="store_true", help="write nothing; exit 0 when the block is current, 3 when it is stale"
-    )
-    pack_mode.add_argument(
-        "--dry-run", action="store_true", help="with init: show the adoption plan; otherwise: show the refreshed block"
-    )
-    pack.add_argument(
-        "--project", type=Path, metavar="PATH", help="a folder inside the repository (default: the current folder)"
+    pack_options = (
+        pack.add_argument("--plan", help="with init: the plan's path when the project has none configured"),
+        pack.add_argument("--pack", dest="pack_path", help="with init: the briefing's path when none is configured"),
+        pack.add_argument("--no-pulse", action="store_true", help="with init: skip setting up a Pulse"),
+        pack.add_argument("--remind", choices=["claude"], help="with init: add the optional Claude Code reminder"),
+        pack.add_argument(
+            "--general",
+            action="store_true",
+            help="with init: the light setup for a project that is not code (briefing, plan and log; no run kit)",
+        ),
+        pack.add_argument(
+            "--log", metavar="PATH", help="with init --general: the log's path (default: found, or log.md)"
+        ),
+        pack.add_argument(
+            "--master",
+            metavar="NAME",
+            action="append",
+            help=(
+                "with init: the project's one master model, a common identifier or another name"
+                " (default: asked in a terminal)"
+            ),
+        ),
+        pack.add_argument(
+            "--model",
+            metavar="NAME",
+            action="append",
+            help="with init: another model that works on the project; repeatable",
+        ),
+        pack.add_argument("--yes", action="store_true"),
+        pack.add_argument("--json", action="store_true"),
+        pack.add_argument(
+            "--hook",
+            action="store_true",
+            help="with init: install the optional Git hook; otherwise: refresh staged records and check the Pulse",
+        ),
+        pack_mode.add_argument(
+            "--check", action="store_true", help="write nothing; exit 0 when the block is current, 3 when it is stale"
+        ),
+        pack_mode.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="with init: show the adoption plan; otherwise: show the refreshed block",
+        ),
+        pack.add_argument(
+            "--project", type=Path, metavar="PATH", help="a folder inside the repository (default: the current folder)"
+        ),
     )
     _action_help(
         pack,
         "pack_action",
+        pack_options,
         {
             "init": (
                 (
@@ -336,6 +377,7 @@ def build_parser() -> argparse.ArgumentParser:
                     "--help",
                     "--plan",
                     "--pack",
+                    "--no-pulse",
                     "--remind",
                     "--general",
                     "--log",
@@ -350,7 +392,7 @@ def build_parser() -> argparse.ArgumentParser:
             ),
         },
     )
-    checkpoint = commands.add_parser(
+    checkpoint = command(
         "checkpoint",
         help="verified checkpoints of the project's declared folders, and the backup gate",
         description=(
@@ -391,13 +433,13 @@ def build_parser() -> argparse.ArgumentParser:
             sub.add_argument("--folder", action="append", metavar="NAME", help="only this folder (repeatable)")
         sub.add_argument("--json", action="store_true")
         sub.add_argument("--project", type=Path, metavar="PATH", help="a folder inside the repository")
-    share = commands.add_parser("share", help="prepare a scrubbed local copy of declared project files")
+    share = command("share", help="prepare a scrubbed local copy of declared project files")
     share.add_argument("--to", type=Path, metavar="DIR", help="a new directory outside the project")
     share.add_argument("--dry-run", action="store_true", help="check files and show the plan without writing")
     share.add_argument("--yes", action="store_true", help="approve the local copy")
     share.add_argument("--json", action="store_true", help="print a JSON result; apply requires --yes")
     share.add_argument("--project", type=Path, metavar="PATH", help="a folder inside the repository")
-    config = commands.add_parser("config", help="inspect this repository's sk8r.toml")
+    config = command("config", help="inspect this repository's sk8r.toml")
     config.set_defaults(config_help=config.format_help)
     actions = config.add_subparsers(dest="config_action", metavar="<action>")
     check = actions.add_parser(
@@ -411,7 +453,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="PATH",
         help="a folder inside the repository (default: the current folder)",
     )
-    run = commands.add_parser(
+    run = command(
         "run",
         help="set up a code project, add T3 buttons and check that the app starts",
         description="Identify the project and show a plan for setup, T3 buttons and start checks. "
@@ -432,7 +474,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--json", action="store_true")
     run.add_argument("--dry-run", action="store_true")
     run.add_argument("--project", type=Path)
-    start = commands.add_parser(
+    start = command(
         "start",
         help="list profiles or launch a plan",
         description="List repository profiles, inspect a dry run, or launch commands.",
@@ -459,7 +501,7 @@ def build_parser() -> argparse.ArgumentParser:
     set_help = "set a preset parameter, e.g. --set port=8001 (repeatable)"
     rename_help = "add a preset profile under another name, e.g. --rename dev=web (repeatable)"
 
-    presets = commands.add_parser(
+    presets = command(
         "presets", help="browse the profile presets shipped with sk8r and the project's own (.sk8r/presets)"
     )
     presets.set_defaults(presets_help=presets.format_help)
@@ -488,7 +530,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     detect.add_argument("--project", type=Path, metavar="PATH", help=project_help)
 
-    init = commands.add_parser(
+    init = command(
         "init",
         help="add a preset's profiles to sk8r.toml",
         description="Add a preset's run profiles to this repository's sk8r.toml, creating the file when there is none. Existing text is never rewritten.",
@@ -509,7 +551,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--t3-defaults-override", action="store_true")
     run.add_argument("--t3-project")
     run.add_argument("--t3-settings", type=Path)
-    trust_parser = commands.add_parser(
+    trust_parser = command(
         "trust",
         help="show or approve the commands a project may run",
         description="Show the commands sk8r.toml can make sk8r run, and approve or revoke them on this machine.",
@@ -519,7 +561,7 @@ def build_parser() -> argparse.ArgumentParser:
     trust_choice.add_argument("--yes", action="store_true", help="approve the current commands")
     trust_choice.add_argument("--revoke", action="store_true", help="remove this project's approval")
     trust_parser.add_argument("--json", action="store_true")
-    t3_parser = commands.add_parser("t3", help="sk8r's buttons in T3's settings")
+    t3_parser = command("t3", help="sk8r's buttons in T3's settings")
     t3_actions = t3_parser.add_subparsers(dest="t3_action", required=True)
     clean = t3_actions.add_parser(
         "clean",
@@ -534,19 +576,60 @@ def build_parser() -> argparse.ArgumentParser:
     clean.add_argument("--dry-run", action="store_true")
     clean.add_argument("--yes", action="store_true")
     clean.add_argument("--json", action="store_true")
-    undo_parser = commands.add_parser("undo", help="reverse journaled project changes")
+    undo_parser = command("undo", help="reverse journaled project changes")
     undo_parser.add_argument("--project", type=Path)
     undo_parser.add_argument("--t3-settings", type=Path)
     undo_parser.add_argument("--dry-run", action="store_true")
     undo_parser.add_argument("--yes", action="store_true")
 
-    shortcut = commands.add_parser(
+    shortcut = command(
         "shortcut",
         help="print an opt-in start shell function",
         description="Print a start function to add to your shell profile.",
     )
     shortcut.add_argument("shell", choices=("powershell", "bash", "zsh"), help="shell whose start function to print")
+    parser.usage = "sk8r [-h] [--version] [--defaults DEFAULTS] <command> ..."
+    parser.epilog = _grouped_commands(summaries)
     return parser
+
+
+COMMAND_GROUPS: dict[str, tuple[str, ...]] = {
+    "Handoff": ("pack", "status", "pulse", "checkpoint", "share", "remind", "context", "hook"),
+    "Team": ("team", "step", "brief", "check", "finish", "ask", "answer"),
+    "App setup and run": (
+        "run",
+        "init",
+        "presets",
+        "start",
+        "setup",
+        "verify",
+        "doctor",
+        "trust",
+        "t3",
+        "shortcut",
+    ),
+    "Utilities": ("guide", "defaults", "config", "undo"),
+}
+
+
+def _grouped_commands(summaries: dict[str, str]) -> str:
+    """The commands under their headings, each with its one-line help; ``sk8r <command> -h`` gives the rest."""
+    width = max(len(name) for name in summaries) + 4
+    lines: list[str] = []
+    for heading, names in COMMAND_GROUPS.items():
+        lines.append(f"{heading}:")
+        for name in names:
+            lines.extend(
+                textwrap.wrap(
+                    summaries[name],
+                    width=79,
+                    initial_indent=f"  {name}".ljust(width),
+                    subsequent_indent=" " * width,
+                )
+            )
+        lines.append("")
+    lines.append("Run sk8r <command> -h for a command's options.")
+    return "\n".join(lines)
 
 
 def _pair(text: str) -> tuple[str, str]:
@@ -675,11 +758,18 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             protection = status_protection(args.project or Path.cwd())
             if protection is not None:
                 data["protection"] = protection
-            print(json.dumps(data, ensure_ascii=False) if args.json else render_status(data))
+            from sk8r.pulse import wants_emoji
+
+            emoji = sys.stdout.isatty() and wants_emoji()
+            print(json.dumps(data, ensure_ascii=False) if args.json else render_status(data, emoji=emoji))
             return EXIT_OK
         except (GitError, ConfigError, PathError, OSError, ValueError) as exc:
             print(f"sk8r: {exc}", file=sys.stderr)
             return EXIT_ERROR
+    if args.command == "pulse":
+        if args.pulse_action and args.json:
+            parser.error("--json applies to reading the Pulse")
+        return pulse_command(args)
     if args.command == "step":
         if args.step_action == "check":
             from sk8r.stepcheck import command as check_command
@@ -748,13 +838,14 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         else:
             remind_claude()
         return 0
+    if args.command == "pack" and args.pack_action != "init" and args.no_pulse:
+        parser.error("--no-pulse applies only to sk8r pack init")
     if args.command == "pack" and args.pack_action != "init" and args.hook and (args.check or args.dry_run):
         parser.error("--hook cannot be combined with --check or --dry-run for refresh")
     if args.command == "pack" and args.hook and args.pack_action != "init":
         from sk8r.hooks import refresh_hook
 
-        refresh_hook(args.project or Path.cwd())
-        return 0
+        return refresh_hook(args.project or Path.cwd())
     if args.command == "pack":
         from sk8r.pack import PackError
         from sk8r.paths import PathError
@@ -1172,6 +1263,34 @@ def init_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> i
     return EXIT_OK
 
 
+def pulse_command(args: argparse.Namespace) -> int:
+    """Read the Pulse or apply one of its explicit edits."""
+    import json
+
+    from sk8r.pulse import display, judge, write
+    from sk8r.status import gather_snapshot
+
+    project = args.project or Path.cwd()
+    try:
+        if args.pulse_action:
+            value = getattr(args, "text", getattr(args, "id", ""))
+            print(write(project, args.pulse_action, value, getattr(args, "to", None)))
+        else:
+            snapshot = gather_snapshot(project)
+            found = judge(
+                snapshot.root, snapshot.config, snapshot.joined(), snapshot.plan_text, snapshot.data["source"]["branch"]
+            )
+            if found is None:
+                print("null" if args.json else "This project has no Pulse.")
+            else:
+                text, facts = display(found)
+                print(json.dumps(facts, ensure_ascii=False) if args.json else text)
+        return EXIT_OK
+    except (GitError, ConfigError, SafeWriteError, OSError, ValueError) as exc:
+        print(f"sk8r: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+
+
 def pack_command(args: argparse.Namespace) -> int:
     """Handle ``sk8r pack``: plan the refresh, then check, preview or write it.
 
@@ -1180,6 +1299,11 @@ def pack_command(args: argparse.Namespace) -> int:
     """
     from sk8r.pack import PackSkip, plan_pack, write_pack
 
+    if not args.check and not args.dry_run:
+        from sk8r.pulse import revive
+
+        if message := revive(args.project or Path.cwd()):
+            print(message)
     plan = plan_pack(args.project or Path.cwd())
     if isinstance(plan, PackSkip):
         checked = " Nothing was checked: exit 0 here does not mean the pack is current." if args.check else ""

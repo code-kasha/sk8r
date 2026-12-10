@@ -11,17 +11,18 @@ from pathlib import Path
 from typing import Any
 
 from sk8r.config import Config
-from sk8r.plan import parse_plan
-from sk8r.status import gather_snapshot
+from sk8r.plan import Plan, parse_plan
+from sk8r.status import gather_snapshot, line_ref
 
 TEAM_VERSION = 1
 # Plan warnings that concern who works on what; the rest belong to `sk8r status`.
 _TEAM_WARNINGS = ("unknown-teammate", "assignee-inactive", "lock-without-assignee", "duplicate-branch")
 
 
-def team_facts(config: Config, plan_text: str) -> dict[str, Any]:
-    """Project the registry and the plan onto the facts `sk8r team` shows. Pure."""
-    plan = parse_plan(plan_text, config)
+def team_facts(config: Config, plan: Plan | str) -> dict[str, Any]:
+    """Project the registry and the plan (parsed, or one file's text) onto the facts `sk8r team` shows. Pure."""
+    plan = parse_plan(plan, config) if isinstance(plan, str) else plan
+    several = len(config.project.plans) > 1
     open_tasks = [t for t in plan.tasks if not t.completed and t.top_level and t.phase_line is not None]
     agents = config.agents
     lead = agents.lead if agents else None
@@ -47,7 +48,11 @@ def team_facts(config: Config, plan_text: str) -> dict[str, Any]:
                 if identifier == lead
                 else list(mate.may_create),
                 "trailer": "Co-Authored-By: " + mate.trailer_text(key),
-                "open_tasks": [{"line": t.line, "task": t.display_title, "branch": t.field("branch")} for t in mine],
+                "open_tasks": [
+                    {"line": t.line, "task": t.display_title, "branch": t.field("branch")}
+                    | ({"file": t.file} if several else {})
+                    for t in mine
+                ],
             }
         )
     known = {m["identifier"] for m in mates}
@@ -70,7 +75,9 @@ def team_facts(config: Config, plan_text: str) -> dict[str, Any]:
         "unknown_assignees": others,
         "unassigned_open_tasks": sum(1 for t in open_tasks if not t.assignee),
         "warnings": [
-            {"code": w.code, "line": w.line, "message": w.message} for w in plan.warnings if w.code in _TEAM_WARNINGS
+            {"code": w.code, "line": w.line, "message": w.message} | ({"file": w.file} if several else {})
+            for w in plan.warnings
+            if w.code in _TEAM_WARNINGS
         ],
     }
 
@@ -81,7 +88,7 @@ def gather_team(project: Path) -> dict[str, Any]:
     Raises the same errors as :func:`sk8r.status.gather_snapshot`.
     """
     snapshot = gather_snapshot(project)
-    data = team_facts(snapshot.config, snapshot.plan_text)
+    data = team_facts(snapshot.config, snapshot.plan or snapshot.plan_text)
     data["source"] = snapshot.data["source"]["label"]
     return data
 
@@ -93,7 +100,7 @@ def render_team(data: dict[str, Any]) -> str:
         lines += [
             "No team configured.",
             "Add a [teammates.<key>] table per teammate (display_name, maker, model) and an [agents] table",
-            "with lead = <identifier> to sk8r.toml; docs/reference.md lists every key.",
+            "with lead = <identifier> to sk8r.toml; docs/README.md links to the team settings.",
         ]
         return "\n".join(lines)
     agents = data["agents"]
@@ -135,7 +142,7 @@ def render_team(data: dict[str, Any]) -> str:
         task_limit = 5
         lines.append(f"    open tasks: {len(tasks)}")
         lines += [
-            f"      L{t['line']}: {t['task']}" + (f" (branch {t['branch']})" if t["branch"] else "")
+            f"      {line_ref(t)}: {t['task']}" + (f" (branch {t['branch']})" if t["branch"] else "")
             for t in tasks[:task_limit]
         ]
         if len(tasks) > task_limit:
@@ -146,5 +153,5 @@ def render_team(data: dict[str, Any]) -> str:
         lines.append(f"Unassigned open tasks: {data['unassigned_open_tasks']}")
     if data["warnings"]:
         lines.append("Warnings:")
-        lines += [f"  {w['code']} L{w['line']}: {w['message']}" for w in data["warnings"]]
+        lines += [f"  {w['code']} {line_ref(w)}: {w['message']}" for w in data["warnings"]]
     return "\n".join(lines)

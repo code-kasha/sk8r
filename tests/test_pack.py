@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -11,7 +13,7 @@ from unittest import mock
 
 from support import TempDirTestCase, init_repo, run_cli, symlink_or_skip, write_config
 
-from sk8r.config import PackSettings
+from sk8r.config import ConfigError, PackSettings, load_config
 from sk8r.pack import (
     PackError,
     PackFacts,
@@ -691,9 +693,11 @@ class ContentTests(PackCase):
             self.assertIn(line + "\n", block)
 
     def test_a_finished_or_empty_plan_still_renders(self):
-        (self.root / "TODO.md").write_bytes(b"## Phase 1\n\n- [x] done\n")
+        (self.root / "TODO.md").write_bytes(b"## Phase 1\n\n- [x] done\n\n## Phase empty\n\nParked ideas.\n")
         block = self.plan().block
         self.assertIn("**Progress:** 1/1 tasks done. **Current phase:** none (no unfinished phase)", block)
+        self.assertIn("| Phase 1 | 1 | 1 |", block)
+        self.assertNotIn("Phase empty", block)
         self.assertIn("**Next tasks**\n\nNone.\n\n**Open branch locks**\n\nNone.\n", block)
         (self.root / "TODO.md").write_bytes(b"nothing here\n")
         block = self.plan().block
@@ -707,7 +711,8 @@ class ContentTests(PackCase):
         self.assertEqual(warnings.count("`unknown-teammate`"), 5)
         self.assertIn("unknown teammate 'stranger-5'\n- and 2 more; see `sk8r status`", warnings)
         self.assertNotIn("stranger-6", warnings)
-        self.assertEqual(len(gather_status(self.root)["warnings"]), 7)
+        teammates = [w for w in gather_status(self.root)["warnings"] if w["code"] == "unknown-teammate"]
+        self.assertEqual(len(teammates), 7)
 
     def test_plan_path_with_spaces_and_unicode(self):
         self.git("mv", "TODO.md", "the plän.md")
@@ -751,6 +756,25 @@ class ContentTests(PackCase):
 
 
 class SharedFactsTests(PackCase):
+    def test_plain_plan_tasks_appear_in_status_pack_and_team(self):
+        for heading, phase, line in (("## Next\n", "Next", 3), ("", "Tasks", 2)):
+            with self.subTest(phase=phase):
+                (self.root / "TODO.md").write_text(
+                    f"{heading}- [x] Pick a date\n- [ ] Call the guesthouse · `assigned_to: builder-2`\n",
+                    encoding="utf-8",
+                )
+                for command, flags, expected in (
+                    ("status", (), ("Progress: 1/2", f"Current phase: {phase}", f"L{line}: Call the guesthouse")),
+                    ("pack", ("--dry-run",), ("**Progress:** 1/2", f"`TODO.md:{line}` Call the guesthouse")),
+                    ("team", (), (f"L{line}: Call the guesthouse",)),
+                ):
+                    code, out, err = run_cli(command, *flags, "--project", str(self.root))
+                    self.assertEqual((code, err), (0, ""))
+                    for part in expected:
+                        self.assertIn(part, out)
+                    self.assertNotIn("uncounted-tasks", out)
+                    self.assertNotIn("no-counted-tasks", out)
+
     def test_plain_task_title_in_status_team_and_briefing(self):
         plan = "## Phase 1\n- [ ] **10.4 Git sync (M)** · `assigned_to: builder-2` (drafts) · `branch: sync`\n"
         (self.root / "TODO.md").write_text(plan, encoding="utf-8")
@@ -764,13 +788,19 @@ class SharedFactsTests(PackCase):
         self.assertIn("`TODO.md:2` 10.4 Git sync (M)\n", block)
         self.assertNotIn("(drafts)", block)
 
+    def refresh(self) -> None:
+        self.assertEqual(self.cli()[0], 0)
+        self.commit("refresh the pack")
+
     def test_pack_and_status_read_the_same_facts(self):
+        self.refresh()  # a stale pack adds status's briefing-stale warning, which the pack itself never lists
         snapshot = gather_snapshot(self.root)
         self.assertEqual(snapshot.data, gather_status(self.root))
         self.assertEqual(gather_facts(snapshot).status, snapshot.data)
         self.assertEqual(snapshot.root, self.root)
 
     def test_status_output_is_unchanged(self):
+        self.refresh()
         head = self.git("rev-parse", "HEAD")
         code, out, err = run_cli("status", "--project", str(self.root))
         self.assertEqual((code, err), (0, ""))
@@ -812,6 +842,144 @@ Warnings:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StatusBriefingTests(PackCase):
+    """Item 23: status says when the briefing is out of date, and how many open tasks progress leaves out."""
+
+    def codes(self) -> dict[str, str]:
+        return {w["code"]: w["message"] for w in gather_status(self.root)["warnings"]}
+
+    def test_a_stale_block_is_reported_until_pack_refreshes_it(self):
+        self.assertIn("docs/context-pack.md is out of date", self.codes()["briefing-stale"])
+        before = self.pack.read_bytes()
+        self.assertEqual(self.cli()[0], 0)
+        self.assertNotEqual(self.pack.read_bytes(), before)
+        self.assertNotIn("briefing-stale", self.codes())
+
+    def test_nothing_is_said_off_the_records_branch(self):
+        self.git("checkout", "-q", "-b", "elsewhere")
+        codes = self.codes()
+        self.assertNotIn("briefing-stale", codes)
+        self.assertNotIn("briefing-unavailable", codes)
+
+    def test_a_block_without_its_end_marker_is_unavailable(self):
+        self.set_pack(pack_text().replace(END + "\n", ""))
+        codes = self.codes()
+        self.assertIn("briefing-unavailable", codes)
+        self.assertNotIn("briefing-stale", codes)
+
+    def test_uncounted_tasks_give_the_number_left_out(self):
+        with (self.root / "TODO.md").open("a", encoding="utf-8", newline="") as plan:
+            plan.write("\n## Ideas\n\n- [ ] one\n- [ ] two\n- [x] done\n")
+        self.assertIn("missing from progress (2 open)", self.codes()["uncounted-tasks"])
+
+
+class PlanFilesTests(PackCase):
+    """P1: `[project] plan` may list several files, each parsed alone and joined in order."""
+
+    LATER = "# Later\n\n## Phase 2: ship\n\n- [x] Tag it\n- [ ] Ship it · `assigned_to: lead` · `branch: phase-1-two`\n"
+
+    def use(self, *plans: str) -> None:
+        listed = ", ".join(f'"{plan}"' for plan in plans)
+        write_config(self.root, CONFIG.replace('name = "sample"\n', f'name = "sample"\nplan = [{listed}]\n'))
+
+    def later(self) -> None:
+        (self.root / "todos").mkdir()
+        (self.root / "todos/later.md").write_text(self.LATER, encoding="utf-8")
+
+    def test_files_are_joined_in_list_order(self):
+        self.later()
+        self.use("TODO.md", "todos/later.md")
+        data = gather_status(self.root)
+        self.assertEqual(data["progress"], {"completed": 3, "total": 7})
+        self.assertEqual(
+            [phase["title"] for phase in data["phases"]],
+            ["Before Phase 1: design", "Phase 1: build | test", "Phase 2: ship"],
+        )
+        self.assertEqual(data["current_phase"], "Phase 1: build | test")
+        self.assertEqual([lock["task"] for lock in data["locks"]][-1], "Ship it")
+        duplicates = [w for w in data["warnings"] if w["code"] == "duplicate-branch"]
+        self.assertEqual(len(duplicates), 2)
+        self.assertIn("also in todos/later.md", duplicates[0]["message"])
+        self.assertIn("todos/later.md", load_config(self.root).records())
+        self.assertEqual(self.cli()[0], 0)
+        self.assertIn("**Progress:** 3/7 tasks done.", self.block())
+
+    def test_references_name_the_file_with_several_plans(self):
+        self.later()
+        self.use("TODO.md", "todos/later.md")
+        code, out, err = run_cli("status", "--project", str(self.root))
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("  TODO.md:10: Step two with code and a | pipe | builder-2 | phase-1-two\n", out)
+        self.assertIn("  todos/later.md:6: Ship it | lead | phase-1-two\n", out)
+        self.assertIn("  duplicate-branch todos/later.md:6: multiple open tasks", out)
+        self.assertNotIn(" L10", out)
+        _, out, _ = run_cli("status", "--json", "--project", str(self.root))
+        data = json.loads(out)
+        self.assertEqual(data["source"]["plan"], "TODO.md")
+        self.assertEqual(data["source"]["plan_files"], ["TODO.md", "todos/later.md"])
+        self.assertEqual([lock["file"] for lock in data["locks"]], ["TODO.md", "todos/later.md"])
+        _, out, _ = run_cli("team", "--project", str(self.root))
+        self.assertIn("todos/later.md:6: Ship it (branch phase-1-two)", out)
+        self.assertEqual(self.cli()[0], 0)
+        self.assertIn("`todos/later.md:6` Ship it", self.block())
+
+    def test_one_plan_file_keeps_line_references(self):
+        _, out, _ = run_cli("status", "--json", "--project", str(self.root))
+        data = json.loads(out)
+        self.assertEqual(data["source"]["plan_files"], ["TODO.md"])
+        self.assertNotIn("file", data["locks"][0])
+
+    def test_commands_find_tasks_by_file_and_line(self):
+        from sk8r.brief import BriefError, find_task
+
+        self.later()
+        self.use("TODO.md", "todos/later.md")
+        snapshot = gather_snapshot(self.root)
+        plan, files = snapshot.joined(), snapshot.plan_files
+        self.assertEqual(find_task(plan, "TODO.md", "todos/later.md:6", files).display_title, "Ship it")
+        self.assertEqual(find_task(plan, "TODO.md", "./TODO.md:11", files).display_title, "Step three")
+        with self.assertRaisesRegex(BriefError, "other.md is not a plan file; the plan files are TODO.md, todos/later"):
+            find_task(plan, "TODO.md", "other.md:6", files)
+        with self.assertRaisesRegex(
+            BriefError, "no task has the code 6; to name a line, add its file, as in TODO.md:6"
+        ):
+            find_task(plan, "TODO.md", "6", files)
+        with self.assertRaisesRegex(BriefError, "no task at todos/later.md:2"):
+            find_task(plan, "TODO.md", "todos/later.md:2", files)
+        self.commit("two plan files")
+        code, out, err = run_cli("brief", "todos/later.md:6", "--project", str(self.root))
+        self.assertEqual(code, 0, err)
+        self.assertIn("todos/later.md:6", out)
+        self.assertIn("Ship it", out)
+
+    def test_the_order_of_the_list_is_the_order_read(self):
+        self.later()
+        self.use("todos/later.md", "TODO.md")
+        data = gather_status(self.root)
+        self.assertEqual(data["phases"][0]["title"], "Phase 2: ship")
+        self.assertEqual(data["current_phase"], "Phase 2: ship")
+
+    def test_a_missing_listed_file_stops_status_and_doctor_names_it(self):
+        self.use("TODO.md", "todos/gone.md")
+        with self.assertRaisesRegex(ValueError, "todos/gone.md is missing.*remove it from \\[project\\] plan"):
+            gather_status(self.root)
+        _, out, _ = run_cli("doctor", "--json", "--project", str(self.root))
+        finding = next(f for f in json.loads(out)["findings"] if f["code"] == "plan-file-missing")
+        self.assertEqual(finding["message"], "todos/gone.md")
+
+    def test_bad_lists_are_refused(self):
+        for value, message in (
+            ("[]", "at least one plan file"),
+            ('["TODO.md", "TODO.md"]', "TODO.md more than once"),
+            ('["TODO.md", "/abs.md"]', "project.plan[2]"),
+            ('["TODO.md", "../out.md"]', "project.plan[2]"),
+        ):
+            with self.subTest(value=value):
+                write_config(self.root, CONFIG.replace('name = "sample"\n', f'name = "sample"\nplan = {value}\n'))
+                with self.assertRaisesRegex(ConfigError, re.escape(message)):
+                    load_config(self.root)
 
 
 class TaskTitleLimitTests(PackCase):

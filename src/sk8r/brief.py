@@ -12,6 +12,7 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Sequence
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -44,30 +45,70 @@ def template(local: bool = False) -> str:
     return files("sk8r").joinpath("templates", "brief-local.md" if local else "brief.md").read_text(encoding="utf-8")
 
 
-def find_task(plan: Plan, plan_path: str, ref: str) -> Task:
-    """Find a task by ``<plan>:<line>``, a line number or a claimed branch."""
-    text = ref.strip()
+def _by_code(plan: Plan, plan_path: str, code: str) -> Task | None:
+    """The task whose leading code (14, P4, M1) is ``code``, preferring open tasks; ``None`` when none has it."""
+    from sk8r.pulse import task_id
+
+    wanted = code.casefold()
+    matches = [
+        task
+        for task in plan.tasks
+        if (ident := task_id(task, plan_path)[0]) != f"{task.file or plan_path}:{task.line}"
+        and ident.casefold() == wanted
+    ]
+    open_matches = [task for task in matches if not task.completed]
+    candidates = open_matches or matches
+    if len(candidates) > 1:
+        places = ", ".join(f"{task.file or plan_path}:{task.line}" for task in candidates)
+        raise BriefError(f"several tasks have the code {code}: {places}; name one as <file>:<line>")
+    return candidates[0] if candidates else None
+
+
+def find_task(plan: Plan, plan_path: str, ref: str, files: Sequence[str] = ()) -> Task:
+    """Find a task by ``<plan file>:<line>``, its code (``14``, ``P4``), a line number or a claimed branch.
+
+    ``files`` lists every plan file (P1). With several, a bare number is a task code; with one, a line that holds
+    a task keeps its meaning and any other number is read as a code. A file outside the list is refused with the
+    list shown.
+    """
+    files = tuple(files) or (plan_path,)
+    several = len(files) > 1
+    text, file = ref.strip(), plan_path
     if ":" in text and text.rsplit(":", 1)[1].isdigit():
         path, number = text.rsplit(":", 1)
-        if path.replace("\\", "/").removeprefix("./") != plan_path:
+        path = path.replace("\\", "/").removeprefix("./")
+        if path not in files:
+            if several:
+                raise BriefError(f"{path} is not a plan file; the plan files are {', '.join(files)}")
             raise BriefError(f"{path} is not the plan; the plan is {plan_path}")
-        text = number
-    if text.isdigit():
-        line = int(text)
-        found = next((t for t in plan.tasks if t.line == line), None)
+        line = int(number)
+        found = next((t for t in plan.tasks if t.line == line and (t.file or plan_path) == path), None)
         if found is None:
-            raise BriefError(f"no task at {plan_path}:{line}")
+            raise BriefError(f"no task at {path}:{line}")
         return found
-    claims = [t for t in plan.tasks if t.field("branch") == text]
+    if text.isdigit() and not several:
+        line = int(text)
+        found = next((t for t in plan.tasks if t.line == line and (t.file or plan_path) == file), None)
+        if found is not None:
+            return found
+    claims = [t for t in plan.tasks if t.field("branch") == text] if not text.isdigit() else []
     open_claims = [t for t in claims if not t.completed]
-    if not (open_claims or claims):
-        raise BriefError(f"no task in {plan_path} claims branch {text!r}, and it is not a line number")
-    return (open_claims or claims)[0]
+    if open_claims or claims:
+        return (open_claims or claims)[0]
+    coded = _by_code(plan, plan_path, text)
+    if coded is not None:
+        return coded
+    if text.isdigit() and not several:
+        raise BriefError(f"no task at {file}:{text} and no task has the code {text}")
+    if text.isdigit():
+        raise BriefError(f"no task has the code {text}; to name a line, add its file, as in {files[0]}:{text}")
+    where = ", ".join(files)
+    raise BriefError(f"no task in {where} has the code {text!r} or claims branch {text!r}")
 
 
 def brief_facts(
     config: Config,
-    plan_text: str,
+    plan_text: str | Plan,
     plan_path: str,
     records: str,
     ref: str,
@@ -75,8 +116,9 @@ def brief_facts(
     asked: tuple[Question, ...] = (),
 ) -> dict[str, Any]:
     """Fill the brief's facts for the task ``ref``; pure apart from reading the packaged template."""
-    plan = parse_plan(plan_text, config)
-    task = find_task(plan, plan_path, ref)
+    plan = parse_plan(plan_text, config) if isinstance(plan_text, str) else plan_text
+    task = find_task(plan, plan_path, ref, [str(path) for path in config.project.plans])
+    plan_path = task.file or plan_path  # with several plan files, the task's own file
     warnings: list[dict[str, str]] = []
 
     def missing(code: str, what: str, message: str) -> str:
@@ -187,8 +229,8 @@ def command(args: argparse.Namespace) -> int:
     try:
         snapshot = gather_snapshot(args.project or Path.cwd(), committed_only=True)
         source = snapshot.data["source"]
-        plan = parse_plan(snapshot.plan_text, snapshot.config)
-        task = find_task(plan, source["plan"], args.task)
+        plan = snapshot.joined()
+        task = find_task(plan, source["plan"], args.task, snapshot.plan_files)
         local = uses_checks(snapshot.config, task.assignee)
         if local and not task.completed:
             need_own_title(plan, source["plan"], task)
@@ -201,7 +243,7 @@ def command(args: argparse.Namespace) -> int:
             problems = Records.read(snapshot.root, snapshot.config).problems
         data = brief_facts(
             snapshot.config,
-            snapshot.plan_text,
+            plan,
             source["plan"],
             source["branch"],
             args.task,

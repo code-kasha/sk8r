@@ -22,12 +22,16 @@ this is not a Markdown parser and never guesses which of two markers is meant.
 from __future__ import annotations
 
 import re
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
+from sk8r import pulse
 from sk8r.config import PackSettings
-from sk8r.git import run_git_bytes
+from sk8r.git import GitError, run_git_bytes
 from sk8r.instructions import check_single_name
+from sk8r.journal import record_pack_refresh
 from sk8r.paths import PathError, resolve_inside
 from sk8r.records import RecordsBranchError
 from sk8r.safewrite import SafeWriteError, read_regular, replace_file
@@ -63,6 +67,7 @@ class PackSkip:
 class PackPlan:
     """The refresh worked out in memory: the pack's bytes as read and as they would be written."""
 
+    root: Path
     target: Path
     label: str  # the repository-relative path, for messages
     old_bytes: bytes
@@ -88,6 +93,10 @@ def gather_facts(snapshot: Snapshot) -> PackFacts:
     """
     root, config, data = snapshot.root, snapshot.config, snapshot.data
     records = data["source"]["branch"]
+    if config.pulse and not data.get("pulse"):
+        found = pulse.judge(root, config, snapshot.joined(), snapshot.plan_text, records)
+        if found is not None:
+            data = {**data, "pulse": found.facts()}
     count = config.pack.recent_commits
     commits: tuple[tuple[str, str], ...] = ()
     if count:
@@ -145,8 +154,8 @@ def render_lines(facts: PackFacts) -> list[str]:
     data, settings = facts.status, facts.settings
     plan = data["source"]["plan"]
 
-    def ref(line: int) -> str:
-        return _code(f"{plan}:{line}")
+    def ref(item: dict[str, Any]) -> str:
+        return _code(f"{item.get('file') or plan}:{item['line']}")
 
     def name(assignee: str | None) -> str:
         return _text(facts.names.get(assignee, assignee)) if assignee else "Unassigned"
@@ -168,29 +177,30 @@ def render_lines(facts: PackFacts) -> list[str]:
         ),
         "",
     ]
-    if data["phases"]:
+    if current_pulse := data.get("pulse"):
+        lines[:0] = [pulse.status_line(current_pulse), ""]
+    phases = [phase for phase in data["phases"] if phase["total"]]
+    if phases:
         lines += ["| Phase | Done | Total |", "| --- | ---: | ---: |"]
-        lines += [f"| {_cell(phase['title'])} | {phase['completed']} | {phase['total']} |" for phase in data["phases"]]
+        lines += [f"| {_cell(phase['title'])} | {phase['completed']} | {phase['total']} |" for phase in phases]
     else:
         lines.append(f"No phases found in {_code(plan)}.")
     lines += ["", "**Next tasks**", ""]
     for group in data["next_tasks"]:
         lines.append(f"- {name(group['assignee'])}")
-        lines += [f"  - {ref(task['line'])} {title(task['task'])}" for task in group["tasks"]]
+        lines += [f"  - {ref(task)} {title(task['task'])}" for task in group["tasks"]]
     if not data["next_tasks"]:
         lines.append("None.")
     lines += ["", "**Open branch locks**", ""]
     lines += [
-        f"- {_code(task['branch'])} · {name(task['assignee'])} · {ref(task['line'])} {title(task['task'])}"
+        f"- {_code(task['branch'])} · {name(task['assignee'])} · {ref(task)} {title(task['task'])}"
         for task in data["locks"]
     ] or ["None."]
     lines += ["", "**Warnings**", ""]
     warnings = data["warnings"]
     warning_limit = 5
     lines += [
-        f"- {_code(warning['code'])} "
-        + (f"{ref(warning['line'])} " if warning["line"] else "")
-        + _text(warning["message"])
+        f"- {_code(warning['code'])} " + (f"{ref(warning)} " if warning["line"] else "") + _text(warning["message"])
         for warning in warnings[:warning_limit]
     ] or ["None."]
     if len(warnings) > warning_limit:
@@ -317,6 +327,11 @@ def plan_pack(project: Path) -> PackPlan | PackSkip:
         snapshot = gather_snapshot(project)
     except RecordsBranchError as exc:
         return PackSkip(str(exc))
+    return plan_from_snapshot(snapshot)
+
+
+def plan_from_snapshot(snapshot: Snapshot) -> PackPlan | PackSkip:
+    """:func:`plan_pack` for a snapshot already read, so ``sk8r status`` can compare without reading twice."""
     data, config = snapshot.data, snapshot.config
     if not data.get("task_list", {}).get("available", True):
         return PackSkip("No task list; run sk8r pack init to adopt the context pack.")
@@ -344,7 +359,14 @@ def plan_pack(project: Path) -> PackPlan | PackSkip:
         )
     new, block, size = build(old, gather_facts(snapshot), label)
     return PackPlan(
-        target=target, label=label, old_bytes=old, new_bytes=new, block=block, size=size, limit=config.pack.max_bytes
+        root=snapshot.root,
+        target=target,
+        label=label,
+        old_bytes=old,
+        new_bytes=new,
+        block=block,
+        size=size,
+        limit=config.pack.max_bytes,
     )
 
 
@@ -352,6 +374,12 @@ def write_pack(plan: PackPlan) -> None:
     """Replace the pack atomically if it still holds the bytes that were read. Never stages."""
     try:
         check_single_name(plan.target)
+        if plan.changed:
+            # Undo evidence is optional. A damaged or unwritable journal must not block the refresh.
+            with suppress(
+                AttributeError, GitError, KeyError, OSError, RecursionError, SafeWriteError, TypeError, ValueError
+            ):
+                record_pack_refresh(plan.root, plan.target, plan.old_bytes, plan.new_bytes)
         replace_file(plan.target, plan.old_bytes, plan.new_bytes)
     except (SafeWriteError, ValueError) as exc:
         raise PackError(str(exc).replace(str(plan.target), plan.label) + " sk8r did not modify the pack.") from exc

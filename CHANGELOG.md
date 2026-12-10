@@ -4,6 +4,65 @@ All notable changes to sk8r are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and sk8r uses
 [semantic versioning](https://semver.org/) from 1.0 onwards.
 
+## [1.6.0] — 2026-12-10
+
+1.6.0: the Pulse, a plan that can span several files, and docs with one page per topic.
+
+**sk8r 1.6.0: your project has a Pulse.**
+
+Fresh chat? Switched models? No sweat. With sk8r, every beat stays in sync.
+
+The [Pulse](docs/pulse.md) keeps current work, Next and one-offs at the top of the plan.
+Read it with `sk8r pulse` or at the start of the generated briefing. If the Pulse points to
+finished work or lacks a Next line, sk8r can stop a new step or a records commit until you fix it.
+
+### Added
+
+- The Pulse: a generated section at the top of the plan with In progress (from the claims, with each branch's
+  state from Git), Next and one-offs. `sk8r pulse` shows it (`--json` too); `next`, `add`, `done` and `adopt`
+  change it, journaled for `sk8r undo`. `sk8r status` and the briefing open with it.
+- `sk8r step new` refuses to start a step while the Pulse is flatlined, and `sk8r step check` reports it.
+- The pre-commit hook brings a stale In progress list up to date and refuses a records commit whose Pulse is
+  flatlined. Every other hook failure stays a warning.
+- Claude Code and Codex context hooks add a `SessionStart` hook that gives a fresh chat the Pulse line, and a
+  warning when it is flatlined.
+- The plan can span several files: `[project] plan = ["TODO.md", "todos/site.md"]`. Status, the briefing, claims,
+  `brief` and `step` read them as one plan and point at tasks with `file:line`; `doctor` reports a missing file.
+- `sk8r brief`, `check`, `ask` and `finish` find a task by its code, such as `sk8r brief P4` or `sk8r brief 14`.
+  With several plan files a bare number is a code; with one file, a number that is a task's line keeps that
+  meaning. A code shared by several tasks lists them, so you can name one as `file:line`.
+- `sk8r status` warns when the briefing's generated block is out of date (`briefing-stale`).
+- `sk8r --help` groups the commands: Handoff, Team, App setup and run, Utilities.
+- [docs/workflow.md](docs/workflow.md): running a team of AI models with sk8r, from a fresh chat to the merge.
+
+### Changed
+
+- The docs moved to one page per topic: 27 pages became 15, about 15% shorter, with the guide first and the
+  reference below it. Old addresses keep a one-line note pointing to the new page until 2.0.
+- Status and the briefing leave out sections that have no tasks.
+- Agent guide version 20 covers the Pulse; the generated team agreement adds a Pulse rule when it is enabled.
+
+### Fixed
+
+- A plan whose tasks sit under `## Next` or under no heading is counted, instead of showing 0/0 and an empty briefing.
+- `sk8r undo` after adopting and refreshing the briefing reverses the whole setup instead of stopping halfway.
+- T3 Code settings are validated as a whole before `setup`, `t3 clean` or `undo` change them; an unknown layout
+  stops the change safely.
+- `doctor`'s "Django database changed" fix names the right folder.
+- On Windows checkouts with `core.autocrlf=true`, the pre-commit hook refreshes the briefing instead of warning
+  that it has unstaged changes on every commit.
+- The test suite passes on Linux systems without a `python` command and on Python 3.14.
+
+### Upgrade notes
+
+- Git hooks installed before 1.6.0 keep sk8r's advisory behavior until you reinstall them. Preview with
+  `sk8r pack init --hook --dry-run` and apply with `sk8r pack init --hook --yes` to update the managed
+  stanza. For a manual installation, see [how to update the stanza](docs/briefing.md#add-it-by-hand).
+- `sk8r pack init` now adds a Pulse by default. Add `--no-pulse` to skip setup, including during a hook
+  reinstall.
+- The Claude Code and Codex context hook setup now includes `SessionStart` to give fresh chats the Pulse.
+  Rerun [context hook setup](docs/briefing.md#turn-it-on-or-off) to add it to an existing installation.
+
 ## [1.5.0] — 2026-12-09
 
 1.5.0: numbered presets and the sk8r mark in the terminal, with clearer first-run output and errors from a first-run review.

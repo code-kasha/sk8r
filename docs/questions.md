@@ -1,8 +1,6 @@
 # When a local model has a question
 
-A model on your own computer often misses a fact: how many guests signed up, which of two prices is right. A
-good one asks. With `sk8r ask`, the question is kept in your project, `sk8r status` shows it, and the next
-session starts with the answer, whichever model works on it.
+`sk8r ask` saves a local model's missing fact for a new session. `sk8r status` shows who is waiting.
 
 ```text
 the model     sk8r ask TODO.md:5 "How many guests signed up for the soup evening?"
@@ -12,8 +10,7 @@ your chat     finds the number in your notes, or asks you
 a new session starts with the answer
 ```
 
-**This is for local models**, the ones you run yourself, for example with Ollama. In an app such as Claude Code or
-Codex, a larger model just asks you in the chat.
+For tools such as Claude Code or Codex, have the model ask in the chat.
 
 ## Contents
 
@@ -30,10 +27,8 @@ The other way to end a session is a result: see [When a local model is done](fin
 
 ## Set it up once
 
-Choose a **master** to look after the plan. sk8r saves this choice under `[agents]` in `sk8r.toml`.
-If this is a new everyday project, run `sk8r pack init --general --master claude-opus-5-5` or ask the chat to set it up.
-For code, run `sk8r pack init --master claude-opus-5-5`. Use the name of the model you want as master.
-The task message from `sk8r brief` needs this choice to fill in the model's instructions.
+Follow [the local model setup](checks.md#set-it-up-once). Use `sk8r pack init --general --master claude-opus-5-5`
+for everyday projects or `sk8r pack init --master claude-opus-5-5` for code.
 
 Tell your lead AI which model is local and which paths it may write to. Review its changes to `sk8r.toml`:
 
@@ -115,7 +110,7 @@ Questions about this task that are answered:
   Answer: 42 guests (from notes/signup.md:3)
 ```
 
-A new session is better than going on in the old one: it starts with everything it needs and nothing else.
+
 
 ## Who may answer
 
@@ -136,22 +131,14 @@ One of the two is required. **The master never answers from memory or by guessin
 
 If you leave a cell empty on purpose, remove a `filled` [check](checks.md) that forbids it.
 
-If you want to drop a question, answer it with `sk8r answer 1 "Withdrawn. Start a fresh session." --from-owner`,
-using its question number and saying what the model should do next. Keep and commit the file. Never delete a
-question file. If you delete it by hand before committing it, sk8r cannot detect the deletion and may show an
-older report as current again.
+To withdraw question 1, run `sk8r answer 1 "Withdrawn. Start a fresh session." --from-owner`.
+Keep and commit the file. Deleting an uncommitted question can expose an older report.
 
 ## What a good question looks like
 
-**A question is not a failure.** A wrong guess costs you more than a short wait.
-
-- **Everything in one question.** Only one can be open for each task, and each answer means a new session.
-- **It says what is missing and where the model looked:** "data/meters.csv has no new reading for the first floor.
-  What is it, or should the row stay empty?"
-- **It asks for facts and decisions,** not for help with the work.
-
-If a model keeps asking, the task is probably missing something. Tell your lead what you know before it hands out the task.
-Ask it to keep the facts in files that the task names.
+Ask once, name the source you checked, and request facts or a decision. For example: “data/meters.csv has no new
+reading for the first floor. What is it, or should the row stay empty?” If the model keeps asking, have the lead
+add the missing facts to a file named in the task.
 
 ## Where questions are kept
 
@@ -180,20 +167,13 @@ How many guests signed up for the soup evening?
 - Answer sequence: 3
 ```
 
-- **Commit it with the project.** Save the question and its answer when each is ready.
-- **Open the branch with the question.** sk8r reads the question files in the folder as it is now. A question
-  committed on another branch shows up when you open that branch. To see it on this branch too, the file has to be here.
-- `sk8r answer` adds the answer once. To correct it before work starts, tell the lead AI what to change in the answer file
-  and review the edit. Keep the file's form.
-- **Job and the sequence numbers** say which [job](finish.md#which-job-a-report-belongs-to) the question belongs to.
-  When the master adds the answer to the task, the next brief is a new job. It no longer lists the question, because the fact is in the task now.
-- Ask your lead to give every task its own title. With two open tasks of the same title, `sk8r ask` refuses, because the answer could reach the wrong one.
-- The plan is never changed by these commands. Only the master changes the plan.
-- When a merge conflicts because two branches asked different questions under the same file name, ask the lead to keep both.
-  It gives the incoming question an unused file name and updates its first line to match, for example
-  `0002.md` and `# Question 2`. Keep the `Sequence` lines as written. Questions from the same job and model
-  may share a `Sequence` once their file numbers differ. Answer each open question by its file number.
-  Ties involving an answer, report or brief still warn and block the job.
+- Commit the question and answer when each is ready. sk8r reads the current branch's working files.
+- `sk8r answer` adds one answer. To correct it before work starts, have the lead edit the file and preserve its form.
+- Job and sequence identify [the job](finish.md#which-job-a-report-belongs-to). Once the lead adds the fact to the task
+  and commits, the next brief starts a new job and no longer lists that question.
+- If two branches use one question number, give the incoming file an unused name (e.g. `0002.md`) and matching heading
+  (`# Question 2`). Preserve `Sequence` and answer by file number. Questions from the same job and model may share a
+  sequence with distinct file numbers. A tie with an answer, report or brief blocks the job.
 
 ## When something goes wrong
 
@@ -218,3 +198,31 @@ How many guests signed up for the soup evening?
   source is shown with every answer.
 - **It cannot prove who typed the command.** `--from-owner` means that the words are yours, and the master is trusted to use it only then.
 - **It cannot make a model ask.** Some models guess instead. Read the result, and see [checks](checks.md) for mistakes in its form.
+
+## Reference
+
+### A local model's questions: `sk8r ask` and `sk8r answer`
+
+```text
+sk8r ask TODO.md:12 "How many guests signed up?"     # the model; then its session is over
+sk8r answer 3 "42 guests" --source notes/signup.md:7 # from a committed file of the project
+sk8r answer 3 "42 guests" --from-owner               # the owner's words
+```
+
+- **`ask`** requires an open, committed task assigned to a `local = true` teammate. It writes
+  `.team/questions/<number>.md`. One question may be open per task, with text flattened to one line of up to 2,000 characters.
+- **`answer`** requires one of `--source FILE[:LINE]` and `--from-owner`. The source and line must exist in the
+  last commit. See [who may answer](#who-may-answer) and [how to withdraw a question](#when-nobody-knows-the-answer).
+- Both commands leave the plan and commit history alone and refuse to write through links.
+
+- **Jobs:** see [job identity and sequencing](finish.md#which-job-a-report-belongs-to). The job code is 12 characters.
+  Duplicate open titles cause `ask`, `finish` and `sk8r brief` to refuse a local model's task, and status warns with `title-twice`.
+  See [question merge rules](#where-questions-are-kept) for ties. `job-sequence-tie` suppresses the outcome.
+
+- **`sk8r brief`** starts with a notice while a question about the task is open, and lists the answered ones. For a local model it also says how to ask.
+  Warnings on standard error: `question-open`, `question-invalid`.
+- **`sk8r status`** lists open questions under "Waiting for an answer"; with `--json`, `questions` has `open` and the number `answered`, and is left out when there are none.
+  Warnings: `question-lost` (the open question's job is no task's job any more), `question-invalid` (the file does not have the form), `job-sequence-tie`, and `jobs-unread` (the committed `sk8r.toml` or plan cannot be read, so the tasks of local models are left out). An open question of the job comes before every later record.
+  While a log or question file cannot be read, no local model's task is listed as done, given out or waiting.
+- **`sk8r step check`** accepts new question files from a local model, whatever its `may_create` says.
+- **Exit codes:** 0 saved (also when the same question is already open); 1 not saved; 2 usage.

@@ -3,6 +3,13 @@
 Thanks for helping. sk8r is small on purpose: a standard-library Python tool whose behaviour is
 predictable, previewable and undoable. Contributions that keep it that way are very welcome.
 
+<!-- 2.0 notice (Akash, logs 510 and 520): remove when 2.0 is released -->
+> **sk8r 2.0 is on its way.** It will be sk8r's stable release. Before it lands, the repository's layout and the
+> docs are being reorganised, so some pages are moving. Old links keep working until 2.0, and 2.0 comes with an
+> upgrade guide. Thanks for bearing with it, it won't be long. Feedback and issues are welcome.
+> [See what's open](https://github.com/code-kasha/sk8r/issues).
+<!-- end 2.0 notice -->
+
 ## Good first contributions
 
 - **A preset for your stack.** Presets are data files: how a kind of project is detected, which

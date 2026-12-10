@@ -10,8 +10,8 @@ from sk8r.finish import status_facts as job_facts
 from sk8r.finish import status_lines as finish_lines
 from sk8r.git import GitError, PrivateLinkError, find_root, run_git, run_git_bytes
 from sk8r.jobs import read_notes
-from sk8r.paths import resolve_inside
-from sk8r.plan import Task, next_tasks, parse_plan
+from sk8r.paths import PathError, resolve_inside
+from sk8r.plan import Plan, Task, join_plans, next_tasks, parse_plan
 from sk8r.questions import status_lines
 from sk8r.records import (
     FIRST_COMMIT_FIX,
@@ -20,6 +20,7 @@ from sk8r.records import (
     missing_records_config_fix,
     resolve_records_branch,
 )
+from sk8r.safewrite import SafeWriteError
 
 # The status model is plain JSON-ready data: `sk8r status --json` prints it as it is.
 StatusData = dict[str, Any]
@@ -54,10 +55,16 @@ def plan_facts(text: str, config: Config) -> StatusData:
     Pure: the same text and settings always give the same facts, whichever
     source (working tree, committed revision, later the index) the text came from.
     """
-    plan = parse_plan(text, config)
+    return facts_of(parse_plan(text, config), config)
+
+
+def facts_of(plan: Plan, config: Config) -> StatusData:
+    """:func:`plan_facts` for a plan already parsed, or joined from several files (P1)."""
+    several = len(config.project.plans) > 1
 
     def task(t: Task) -> dict[str, Any]:
-        return {"task": t.display_title, "assignee": t.assignee, "branch": t.field("branch"), "line": t.line}
+        item = {"task": t.display_title, "assignee": t.assignee, "branch": t.field("branch"), "line": t.line}
+        return {**item, "file": t.file} if several else item
 
     groups: dict[str | None, list[dict[str, Any]]] = {}
     names = {m.model or key: m.display_name for key, m in config.teammates.items()}
@@ -74,7 +81,10 @@ def plan_facts(text: str, config: Config) -> StatusData:
             for a, tasks in groups.items()
         ],
         "locks": [task(t) for t in plan.tasks if not t.completed and t.field("branch")],
-        "warnings": [asdict(w) for w in plan.warnings],
+        "warnings": [
+            {"code": w.code, "line": w.line, "message": w.message, **({"file": w.file} if several else {})}
+            for w in plan.warnings
+        ],
     }
 
 
@@ -85,13 +95,49 @@ class Snapshot:
     root: Path
     config: Config
     data: StatusData
-    plan_text: str = ""
+    plan_text: str = ""  # the first plan file; brief, step, finish and questions read tasks by line in it
+    plan: Plan | None = None  # every plan file, joined in list order (P1)
+
+    def joined(self) -> Plan:
+        """Every plan file's tasks, joined in list order (P1); commands find tasks in it by `file:line`."""
+        return self.plan if self.plan is not None else parse_plan(self.plan_text, self.config)
+
+    @property
+    def plan_files(self) -> tuple[str, ...]:
+        """Every plan file, as listed in ``[project] plan``."""
+        return tuple(str(path) for path in self.config.project.plans)
+
+
+def briefing_warning(snapshot: Snapshot) -> dict[str, Any] | None:
+    """A warning when the briefing's generated block is out of date or cannot be refreshed; None otherwise.
+
+    The block is rebuilt in memory with ``sk8r pack``'s own renderer and compared. Nothing is written, and
+    nothing is said off the records branch or before the context pack is adopted, where ``sk8r pack`` skips too.
+    """
+    from sk8r.pack import PackError, PackSkip, plan_from_snapshot  # pack imports this module
+
+    try:
+        plan = plan_from_snapshot(snapshot)
+    except (PackError, PathError, OSError, SafeWriteError, ValueError) as exc:
+        return {"code": "briefing-unavailable", "line": None, "message": f"{exc} Run sk8r pack for details."}
+    if isinstance(plan, PackSkip) or not plan.changed:
+        return None
+    message = f"the generated block of {plan.label} is out of date; run sk8r pack to refresh it"
+    return {"code": "briefing-stale", "line": None, "message": message}
 
 
 def gather_status(project: Path) -> StatusData:
     """Return the status model for the repository containing ``project``; see :func:`gather_snapshot`."""
     snapshot = gather_snapshot(project)
     data, root = snapshot.data, snapshot.root
+    if (warning := briefing_warning(snapshot)) is not None:
+        data["warnings"].append(warning)
+    from sk8r.pulse import judge
+
+    pulse = judge(root, snapshot.config, snapshot.joined(), snapshot.plan_text, data["source"]["branch"])
+    if pulse is not None:
+        data["pulse"] = pulse.facts()
+        data["warnings"].extend({"code": r.code, "line": r.line, "message": r.message} for r in pulse.reasons)
     jobs = snapshot
     if data["source"]["kind"] == "working-tree":
         # Ordinary status previews working edits. The local-model lists describe committed jobs only.
@@ -193,8 +239,8 @@ def gather_snapshot(project: Path, *, committed_only: bool = False) -> Snapshot:
         keys: list[str] = []
         if local is not None:
             keys += [
-                f"project.{k}"
-                for k in ("records_branch", "plan", "pack", "pack_rules", "kind", "log")
+                f"project.{k.removesuffix('s') if k == 'plans' else k}"
+                for k in ("records_branch", "plans", "pack", "pack_rules", "kind", "log")
                 if getattr(local.project, k) != getattr(config.project, k)
             ]
             keys += [f"pack.{k}" for k in asdict(config.pack) if getattr(local.pack, k) != getattr(config.pack, k)]
@@ -210,24 +256,31 @@ def gather_snapshot(project: Path, *, committed_only: bool = False) -> Snapshot:
                     "message": "local and recorded configuration disagree: " + ", ".join(keys),
                 }
             )
-    plan_path = config.project.plan
-    available = (
-        resolve_inside(root, plan_path).exists()
-        if working
-        else str(plan_path).encode("utf-8")
-        in run_git_bytes(["ls-tree", "-r", "-z", "--name-only", revision], root).split(b"\0")
-    )
-    try:
-        text = (
-            ""
-            if not available and not config.project.plan_explicit
-            else (resolve_inside(root, plan_path).read_bytes().decode("utf-8") if working else committed(plan_path))
-        )
-    except FileNotFoundError as exc:
-        raise ValueError(f"plan file missing on {label}: {plan_path}") from exc
-    except UnicodeDecodeError as exc:
-        raise ValueError(f"plan {plan_path} is not valid UTF-8") from exc
-    facts = plan_facts(text, config)
+    tree = None if working else run_git_bytes(["ls-tree", "-r", "-z", "--name-only", revision], root).split(b"\0")
+    several = len(config.project.plans) > 1
+    texts: list[str] = []
+    availability: list[bool] = []
+    for plan_path in config.project.plans:
+        available = resolve_inside(root, plan_path).exists() if tree is None else str(plan_path).encode() in tree
+        availability.append(available)
+        if several and not available:
+            raise ValueError(
+                f"plan file {plan_path} is missing on {label}. Create it, or remove it from [project] plan in sk8r.toml."
+            )
+        try:
+            texts.append(
+                ""
+                if not available and not config.project.plan_explicit
+                else (resolve_inside(root, plan_path).read_bytes().decode("utf-8") if working else committed(plan_path))
+            )
+        except FileNotFoundError as exc:
+            raise ValueError(f"plan file missing on {label}: {plan_path}") from exc
+        except UnicodeDecodeError as exc:
+            raise ValueError(f"plan {plan_path} is not valid UTF-8") from exc
+    available, plan_path = availability[0], config.project.plan
+    text = texts[0]  # brief, step, finish and questions find tasks by line in the first file until P2
+    plan = join_plans([(str(path), parse_plan(t, config)) for path, t in zip(config.project.plans, texts, strict=True)])
+    facts = facts_of(plan, config)
     facts["warnings"] = warnings + facts["warnings"]
     data: StatusData = {
         "status_version": 1,
@@ -242,13 +295,19 @@ def gather_snapshot(project: Path, *, committed_only: bool = False) -> Snapshot:
             "revision": None if working else revision,
             "kind": "working-tree" if working else "committed",
             "plan": str(plan_path),
+            "plan_files": [str(path) for path in config.project.plans],
         },
         **facts,
     }
-    return Snapshot(root, config, data, text)
+    return Snapshot(root, config, data, text, plan)
 
 
-def render_status(data: StatusData) -> str:
+def line_ref(item: dict[str, Any]) -> str:
+    """A task or warning as output names it: ``todos/fixes.md:12`` with several plan files, ``L12`` with one."""
+    return f"{item['file']}:{item['line']}" if item.get("file") else f"L{item['line']}"
+
+
+def render_status(data: StatusData, *, emoji: bool = False) -> str:
     """Render the status model as the text `sk8r status` prints, without a final newline."""
     checkout = data["checkout"]
     identity = (
@@ -264,22 +323,26 @@ def render_status(data: StatusData) -> str:
     ]
     if not data.get("task_list", {}).get("available", True):
         lines.append("No task list. Run sk8r pack init to adopt one.")
-    lines += [f"  {p['title']}: {p['completed']}/{p['total']}" for p in data["phases"]]
+    lines += [f"  {p['title']}: {p['completed']}/{p['total']}" for p in data["phases"] if p["total"]]
     lines += ["Current phase: " + (data["current_phase"] or "none"), "Next tasks:"]
     for group in data["next_tasks"]:
         lines.append("  " + group["display_name"] + ":")
-        lines += [f"    L{t['line']}: {t['task']}" for t in group["tasks"]]
+        lines += [f"    {line_ref(t)}: {t['task']}" for t in group["tasks"]]
     lines.append("Locks:")
     lines += [
-        f"  L{t['line']}: {t['task']} | {t['assignee'] or 'unassigned'} | {t['branch']}" for t in data["locks"]
+        f"  {line_ref(t)}: {t['task']} | {t['assignee'] or 'unassigned'} | {t['branch']}" for t in data["locks"]
     ] or ["  none"]
     if "questions" in data:  # local models' questions (Step 11.5)
         lines += status_lines(data["questions"])
     lines += finish_lines(data)
     lines.append("Warnings:")
     lines += [
-        f"  {w['code']}" + (f" L{w['line']}" if w["line"] else "") + ": " + w["message"] for w in data["warnings"]
+        f"  {w['code']}" + (f" {line_ref(w)}" if w["line"] else "") + ": " + w["message"] for w in data["warnings"]
     ] or ["  none"]
     if "protection" in data:  # general projects with declared folders (Phase 8): the backup gate
         lines.append("Protection: " + data["protection"]["line"])
+    if data.get("pulse"):
+        from sk8r.pulse import status_line
+
+        lines.insert(0, status_line(data["pulse"], emoji=emoji))
     return "\n".join(lines)

@@ -100,30 +100,51 @@ class StatusTests(TempDirTestCase):
         self.assertEqual(len(data["next_tasks"]), 2)
         self.assertIn("pack.next_tasks", data["warnings"][0]["message"])
 
-    def test_warns_when_checklist_tasks_have_no_counted_heading(self):
-        self.plan.write_text("# Plan\n\n## Bookings\n- [ ] Call the guesthouse\n", encoding="utf-8")
+    def test_plain_plan_omits_empty_sections_in_text_and_json(self):
+        self.plan.write_text("## Notes\nSome background.\n\n## Next\n- [ ] Pick a date\n", encoding="utf-8")
         args = ("--project", str(self.root))
+        code, out, err = run_cli("status", *args)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("  Next: 0/1\n", out)
+        self.assertNotIn("Notes", out)
+        code, out, err = run_cli("status", *args, "--json")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(json.loads(out)["phases"], [{"title": "Next", "line": 4, "completed": 0, "total": 1}])
+
+    def test_custom_phase_prefix_still_omits_tasks_in_other_sections(self):
+        self.plan.write_text(
+            "# Plan\n\n## Phase 1\n- [ ] Pick a date\n## Bookings\n- [ ] Call the guesthouse\n## Phase empty\n",
+            encoding="utf-8",
+        )
+        args = ("--project", str(self.root))
+        code, out, err = run_cli("status", *args)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("  Phase 1: 0/1\n", out)
+        self.assertNotIn("Phase empty", out)
         code, out, err = run_cli("status", *args, "--json")
         self.assertEqual((code, err), (0, ""))
         data = json.loads(out)
-        self.assertEqual(data["progress"], {"completed": 0, "total": 0})
-        self.assertFalse(data["next_tasks"])
+        self.assertEqual(data["status_version"], 1)
+        self.assertEqual(data["progress"], {"completed": 0, "total": 1})
+        self.assertEqual([phase["title"] for phase in data["phases"]], ["Phase 1", "Phase empty"])
+        self.assertEqual(data["phases"][1]["total"], 0)
+        self.assertIn("Pick a date", out)
+        self.assertNotIn("Call the guesthouse", out)
         (warning,) = data["warnings"]
-        self.assertEqual((warning["code"], warning["line"]), ("no-counted-tasks", 3))
+        self.assertEqual((warning["code"], warning["line"]), ("uncounted-tasks", 5))
         self.assertIn("## Bookings", warning["message"])
         self.assertIn("## heading", warning["message"])
         self.assertIn("'Phase '", warning["message"])
         self.assertIn("pack.phase_prefixes", warning["message"])
-        self.assertIn("no-counted-tasks", run_cli("status", *args)[1])
 
         with (self.root / "sk8r.toml").open("a", encoding="utf-8") as out:
             out.write('\n[pack]\nphase_prefixes = ["Bookings"]\n')
         data = gather_status(self.root)
         self.assertEqual(data["progress"]["total"], 1)
-        self.assertFalse(data["warnings"])
-
-        self.plan.write_text("## Phase 1\n- [ ] Call the guesthouse\n", encoding="utf-8")
-        (warning,) = gather_status(self.root)["warnings"]
+        self.assertEqual(data["current_phase"], "Bookings")
+        self.assertIn("Call the guesthouse", str(data["next_tasks"]))
+        (warning,) = data["warnings"]
+        self.assertEqual((warning["code"], warning["line"]), ("uncounted-tasks", 3))
         self.assertIn("'Bookings'", warning["message"])
 
     def test_errors(self):

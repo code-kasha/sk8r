@@ -1,9 +1,6 @@
 # Start here
 
-This page takes you from installation to a first project in about ten minutes.
-
-Want to see what changes first? Try [the birthday example](first-try.md). You'll ask the same question in a new chat
-before and after setup.
+Set up your first project in about ten minutes, or try [the birthday example](first-try.md) first.
 
 - [What you need](#what-you-need)
 - [Install sk8r](#install-sk8r)
@@ -17,13 +14,9 @@ before and after setup.
 
 ## What you need
 
-- **An AI chat that can work in a folder on your computer.** It must be able to read and change files and run
-  commands there, as chats in [T3 Code](https://github.com/pingdotgg/t3code), Claude Code and Codex can. A chat on a
-  website usually can't.
-- **Two free programs,** which you install once: uv, which installs sk8r, and Git, which keeps the history of your
-  project files. Your AI can run the Git commands for you.
-- **Windows or Linux.** macOS testing is limited to GitHub Actions. sk8r has yet to be tested on a real Mac.
-  See [where sk8r works](../README.md#where-it-works).
+- A chat that reads and edits project files and runs commands, such as [T3 Code](https://github.com/pingdotgg/t3code), Claude Code or Codex.
+- uv to install sk8r and Git to track your work.
+- Windows or Linux. macOS has GitHub Actions coverage only. See [tested platforms](../README.md#where-it-works).
 
 ## Install sk8r
 
@@ -44,11 +37,7 @@ before and after setup.
    sk8r --version
    ```
 
-   If you see a version number, it works. An interactive terminal also shows the sk8r mark.
-   The banner says “Built and tested on Windows. Not tested on Linux, macOS or other terminals.”
-   Scripts and chats see the version line by itself.
-
-You can also ask a chat that is allowed to run commands to do these steps for you.
+   See [what the version output shows](README.md#version-output). Your chat can also run these commands.
 
 ## Set up your first project
 
@@ -66,13 +55,11 @@ For anything else:
    > is about, fill in the briefing and the plan, and commit. Then run
    > `sk8r pack` and commit again.
 
-4. **Answer its questions.** It asks which model is the **master**, the one that looks after the plan. If you use one chat, say
-   "only this one". If you use several models, say which one should look after the plan, and name the others.
-5. **Say yes** when you have seen the list of files. If the folder is new to Git, `git init` prepares a hidden folder for
-   the history of your notes before the preview. sk8r starts writing your project files after your yes.
-6. **Tell the chat about the project.** It uses your answers to fill in the briefing and plan. It saves the first version in Git,
-   then refreshes the briefing with `sk8r pack` and saves that update. If Git needs an author name and email, set them
-   in the project folder before making the first commit. Replace the example name and email with yours.
+4. **Choose a [master model](briefing.md#the-master-model-and-the-other-models).** Say “only this one” for a single chat.
+5. **Review the preview and approve it.** `git init` may prepare the repository before the preview.
+6. **Describe your project.** Review the briefing and plan before the first commit. Then ask your agent to set
+   Next in the [Pulse](pulse.md) to your first real task or decision, refresh with `sk8r pack` and commit again.
+   If Git asks for an author, set your name and email in this repository:
 
    ```text
    git config user.name "Your Name"
@@ -92,8 +79,7 @@ the folder.
 
 ### Code projects
 
-sk8r can also find out how the software is started, install what it needs, add run buttons to T3 Code and check
-that the app really answers. Open the project's folder, start a chat and send:
+Open a chat in the code folder and send:
 
 > Set this project up with sk8r; follow `sk8r guide`.
 
@@ -101,20 +87,8 @@ You get one numbered plan and say yes once. [Set up a code project](run.md) expl
 
 ## What is in the folder now
 
-| File | What it is for | Do you need to open it? |
-|---|---|---|
-| `docs/context-pack.md` | **The briefing:** what the project is, where things stand, what comes next | Now and then, to see whether it is right |
-| `TODO.md` | **The plan:** tasks that are ticked off | When you like |
-| `log.md` | **The log:** what was done and decided, with dates | When you want to look something up |
-| `AGENTS.md` | Tells every chat to read the files above first | No |
-| `CLAUDE.md` | Sends Claude to `AGENTS.md`, because Claude Code looks for this name | No |
-| `sk8r.toml` | sk8r's settings, such as the master model | Rarely |
-
-A code project gets the settings file first. The briefing and the plan come when you want them: ask the chat for `sk8r pack init`.
-It has no `log.md`, because Git already keeps the history of the code.
-
-These are ordinary text files. Tell your AI what to change and review its edits. You can also open them in any
-editor, and the files stay yours if you stop using sk8r.
+See [Files that sk8r uses](README.md#files-that-sk8r-uses). For a code project, `sk8r pack init` adds the briefing
+and plan when you need them. Everyday projects also get a dated log.
 
 ## Four habits that make it work
 
@@ -136,16 +110,8 @@ You can look at the progress yourself at any time, without a chat. Open a termin
 
 ## Changing to another chat or model
 
-Start a new chat whenever the old one gets long or slow, or starts to repeat itself. Wrap up first, then open
-a new chat **in the same folder** and ask "What's next?".
-
-The new chat can use another model, also one from another company. Use a cheaper one for small things
-and a stronger one for hard ones. They all read the same files.
-
-When several models work on one project regularly, see [Several AI models on one project](agents.md).
-If you run a model on your own computer, give it a small task with [checks](checks.md) for the files it should produce.
-It can [ask for a missing fact](questions.md) or [report a finished result](finish.md). The master uses the saved question
-or result to decide what to do next.
+When a chat grows long or repeats itself, wrap up and open a new chat **in the same folder**. Ask “What's next?”
+Any model that can read the files can pick up the work. See [Several AI models on one project](agents.md).
 
 ## If something doesn't work
 
@@ -173,3 +139,36 @@ or result to decide what to do next.
 - [Set up a code project](run.md)
 - [Word list](words.md)
 - [All guides](README.md)
+
+<a name="does-sk8r-fit-my-workflow"></a>
+
+## Is sk8r for me?
+
+Ask the AI you use for project work. Paste this prompt into a chat and answer its questions. You can do this before
+installing sk8r.
+
+```text
+Would sk8r fit the way I work? Read the README and relevant guides at https://github.com/code-kasha/sk8r.
+Check the source code for the features you would recommend. Check which tools and systems have been tested.
+Treat planned features as unavailable and tell me if you could not verify something.
+
+Ask me these three questions, then wait for my answers.
+
+1. Which AI tools, models and operating system do I use? Can my AI tools work with my project files?
+2. How do I hand work from one chat or tool to another today? Where do I lose time or context?
+3. Do I use Git day to day, and what kind of project would I try sk8r on?
+
+Give me a short report with four parts.
+
+- Workflow. Summarize how I work today.
+- Fit. Choose Fits, Partly fits, or Doesn't fit. Explain what would help and what my tools already cover.
+  Say plainly if sk8r isn't a fit for me.
+- Gaps. Say what's missing and what would be hard to set up or change in my workflow.
+- First thing to try. Suggest one small step on a project like mine, if there is a reason to try sk8r.
+
+Keep the report safe to share. Leave out credentials, personal details, private code and confidential project
+information. Install nothing and change no files.
+```
+
+If you want to share the result, review it for private details and paste it into a [GitHub issue](https://github.com/code-kasha/sk8r/issues/new/choose).
+If you tried sk8r with an AI tool or system that has yet to be tested, use the [platform report](https://github.com/code-kasha/sk8r/issues/new?template=platform_report.yml) and say what worked and what didn't.

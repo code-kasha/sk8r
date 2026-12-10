@@ -485,14 +485,13 @@ def command(args: argparse.Namespace) -> int:
     """``sk8r finish``: exit 0 only when the task is reported as done."""
     from sk8r.brief import BriefError, find_task
     from sk8r.config import ConfigError
-    from sk8r.plan import parse_plan
     from sk8r.status import gather_snapshot
 
     try:
         snapshot = gather_snapshot(args.project or Path.cwd(), committed_only=True)
-        plan_path = snapshot.data["source"]["plan"]
-        plan = parse_plan(snapshot.plan_text, snapshot.config)
-        task = find_task(plan, plan_path, args.task)
+        plan = snapshot.joined()
+        task = find_task(plan, snapshot.data["source"]["plan"], args.task, snapshot.plan_files)
+        plan_path = task.file or snapshot.data["source"]["plan"]
         print(finish(snapshot.root, snapshot.config, plan, plan_path, task, " ".join(args.text)))
     except (BriefError, FinishError, JobError, QuestionError) as exc:
         print(f"Not finished: {exc}", file=sys.stderr)
