@@ -50,12 +50,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         python: ["3.11", "3.15"]
     defaults:
       run:
         shell: bash
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: dist
@@ -68,36 +69,37 @@ jobs:
           uv tool install --python "${{ matrix.python }}" dist/*.whl
           uv tool dir --bin >> "$GITHUB_PATH"
       - name: Run the installed sk8r
-        run: |
-          set -euo pipefail
-          test "$(sk8r --version)" = "sk8r ${{ needs.build.outputs.version }}"
-          sk8r guide --json > /dev/null
-          sk8r presets list > /dev/null
-          project="$(mktemp -d)"
-          git -C "$project" init -q -b main
-          printf '%s\n' '## Phase 1' '- [ ] Smoke task' > "$project/TODO.md"
-          git -C "$project" add TODO.md
-          git -C "$project" -c user.name=ci -c user.email=ci@example.invalid commit -q -m first
-          touch "$project/manage.py"
-          sk8r doctor --project "$project"
-          sk8r run --dry-run --json --t3 off --project "$project" > /dev/null
-          sk8r status --project "$project" || true  # no sk8r.toml yet: reports, never crashes
-          test ! -e "$project/sk8r.toml"  # a dry run writes nothing
+        run: bash .github/scripts/release-smoke.sh "${{ needs.build.outputs.version }}"
 
-          before="$(git -C "$project" status --porcelain --untracked-files=all)"
-          sk8r pack init --yes --project "$project"
-          # Change progress so the refresh writes a new generated block, then put back the plan as
-          # pack init left it (with the Pulse it adds), so undo can reverse every recorded change.
-          cp "$project/TODO.md" "$project/TODO.before"
-          sed 's/- \[ \] Smoke task/- [x] Smoke task/' "$project/TODO.before" > "$project/TODO.md"
-          sk8r pack --project "$project"
-          grep -Fq '**Progress:** 1/1 tasks done.' "$project/docs/context-pack.md"
-          mv "$project/TODO.before" "$project/TODO.md"
-          sk8r undo --yes --project "$project"
-          test ! -e "$project/sk8r.toml"
-          test ! -e "$project/docs/context-pack.md"
-          after="$(git -C "$project" status --porcelain --untracked-files=all)"
-          test "$after" = "$before"
+  install-macos:
+    # Reports only: macOS runners can be scarce, and sk8r promises no macOS support until it is
+    # tested on a real Mac. Publishing waits for `install` (Ubuntu and Windows), never for this job.
+    name: Installed on macos-latest · Python ${{ matrix.python }} (reports only)
+    needs: build
+    runs-on: macos-latest
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.15"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install the built wheel as a tool (as users will)
+        run: |
+          uv tool install --python "${{ matrix.python }}" dist/*.whl
+          uv tool dir --bin >> "$GITHUB_PATH"
+      - name: Run the installed sk8r
+        run: bash .github/scripts/release-smoke.sh "${{ needs.build.outputs.version }}"
 
   testpypi:
     name: Publish to TestPyPI (manual rehearsal)
