@@ -86,11 +86,13 @@ jobs:
 
           before="$(git -C "$project" status --porcelain --untracked-files=all)"
           sk8r pack init --yes --project "$project"
-          # Change progress so the refresh writes a new generated block.
-          printf '%s\n' '## Phase 1' '- [x] Smoke task' > "$project/TODO.md"
+          # Change progress so the refresh writes a new generated block, then put back the plan as
+          # pack init left it (with the Pulse it adds), so undo can reverse every recorded change.
+          cp "$project/TODO.md" "$project/TODO.before"
+          sed 's/- \[ \] Smoke task/- [x] Smoke task/' "$project/TODO.before" > "$project/TODO.md"
           sk8r pack --project "$project"
           grep -Fq '**Progress:** 1/1 tasks done.' "$project/docs/context-pack.md"
-          git -C "$project" restore -- TODO.md
+          mv "$project/TODO.before" "$project/TODO.md"
           sk8r undo --yes --project "$project"
           test ! -e "$project/sk8r.toml"
           test ! -e "$project/docs/context-pack.md"
