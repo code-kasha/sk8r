@@ -4,6 +4,48 @@ All notable changes to sk8r are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and sk8r uses
 [semantic versioning](https://semver.org/) from 1.0 onwards.
 
+## [1.7.1] — 2026-12-14
+
+1.7.1: sk8r-guard is now a life jacket, not a lock.
+
+After a day of real use, the guard stops three accidents and lets everything else through. [Why](docs/guard.md#why).
+
+**Updating from 1.7.0:**
+
+- If you use the guard in Claude Code, run `sk8r guard install claude` once more. The old hook blocks every write when the guard can't run.
+- If you use the chat length warning, [install its hook again](docs/briefing.md#turn-it-on-or-off) in each project. Codex then asks you to trust it again.
+
+### Changed
+
+- **[sk8r-guard](docs/guard.md)** stops an AI changing the team's rules, an AI writing in a project other than the one its chat was opened in,
+  and an AI deleting or moving a whole project or its `.git`. Reading, unknown models, claims, records and `may_create` no longer stop anything.
+- When you asked for the change, the AI says so in the open with `sk8r guard allow rules` or `sk8r guard allow <folder>`, for that chat only.
+- For another project, the AI first plans the change and hands it over. A chat opened in no project, such as in the folder above your projects,
+  may write that plan into a project's `HANDOFF.md`.
+- There is nothing to approve. sk8r keeps the last ten versions of the rules, says when a command changed them, and `sk8r guard restore` puts one
+  back. `guard = "off"` counts at once.
+- If the guard can't complete its check, the write goes ahead with a warning.
+- The [chat length warning](docs/briefing.md#chat-length-warning) comes at 200,000 tokens or 75% of the estimated
+  compaction point, whichever comes first. You can set your own threshold. After compaction, the hook asks the
+  chat to re-read the plan and log, and it can warn again.
+- `sk8r context observed` scans beyond the transcript tail and reports partial results if it runs out of time.
+
+### Added
+
+- `sk8r status` and the chat-start hook show what's left in the project's working `HANDOFF.md`.
+  For a plain handoff, they ask you to read the file. [How planning chats hand work over](docs/guard.md#a-chat-above-your-projects).
+- `sk8r doctor` shows whether the optional chat length hook is missing, current or due for an update.
+
+### Deprecated
+
+- `sk8r guard approve`, `forget` and `check` do nothing any more and say so. 2.0 removes them.
+
+### Removed
+
+- The pre-commit hook no longer checks the agreement.
+
+Tried on Windows: the guard and the chat length warning in T3 Code 0.1.16 with Claude Code and Codex. On Linux, only sk8r's own tests ran.
+
 ## [1.7.0] — 2026-12-14
 
 1.7.0: sk8r-guard. AI writers keep to the agreement you approved.

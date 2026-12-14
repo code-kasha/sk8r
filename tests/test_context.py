@@ -6,14 +6,14 @@ import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import UTC, datetime, timedelta
 from io import StringIO
 from pathlib import Path
 from threading import Event
 from time import monotonic
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 from support import source_env
 
@@ -23,7 +23,13 @@ from sk8r.config import ConfigError, load_config
 OPUS = "claude-opus-5-5"
 SOL = "gpt-6.2-sol"
 ASTRA = "gpt-6.2-astra"
-NOTICE = {"systemMessage": "This chat is getting long. Wrap up and start a new chat."}
+NOTICE = {
+    "systemMessage": 'This chat is getting long. Say "wrap up", then start a new chat.',
+    "hookSpecificOutput": {
+        "hookEventName": "UserPromptSubmit",
+        "additionalContext": context_hook.WRAP_UP,
+    },
+}
 PRIVATE = "private prompt/session é 41902"
 
 
@@ -159,7 +165,8 @@ class ContextTest(unittest.TestCase):
         self.assertIsNone(context.resolve_point("other", "unknown", None, None, None))
 
     def test_project_setting_validation(self) -> None:
-        self.config('[context.compaction_tokens.codex]\n"gpt-6.2-sol" = 321000\n')
+        self.config('[context]\nwarn_at_tokens = 200000\n[context.compaction_tokens.codex]\n"gpt-6.2-sol" = 321000\n')
+        self.assertEqual(load_config(self.project).warn_at_tokens, 200000)
         self.assertEqual(load_config(self.project).compaction_tokens, {"codex": {SOL: 321000}})
         for invalid, location in (
             ("[contex]\n", "contex"),
@@ -169,6 +176,10 @@ class ContextTest(unittest.TestCase):
             ("[context.compaction_tokens]\ncodex = 4\n", "context.compaction_tokens.codex"),
             *[
                 (f"[context.compaction_tokens.claude]\nmodel = {value}\n", "context.compaction_tokens.claude.model")
+                for value in ("true", "0", "-1", "1.0", '"4"')
+            ],
+            *[
+                (f"[context]\nwarn_at_tokens = {value}\n", "context.warn_at_tokens")
                 for value in ("true", "0", "-1", "1.0", '"4"')
             ],
         ):
@@ -201,7 +212,7 @@ class ContextTest(unittest.TestCase):
         logs = self.claude_home / "projects" / "project"
         logs.mkdir(parents=True)
         chat = logs / self.claude.name
-        self.write(chat, assistant(250000, version="2.1.400"))
+        self.write(chat, assistant(197000, version="2.1.400"))
         first = logs / "older chat.jsonl"
         second = logs / "second chat.jsonl"
         fork = logs / "fork.jsonl"
@@ -234,9 +245,9 @@ class ContextTest(unittest.TestCase):
         self.assertIsNone(context_cache.learned_point("claude", current, self.claude, now.timestamp()))
         self.assertIsNone(context_cache.learned_point("claude", current, chat, (now + 31 * day).timestamp()))
         self.assertEqual(json.loads(self.run_hook("claude", self.payload(chat))), NOTICE)
-        self.write(chat, assistant(250000, entrypoint="cli"))
+        self.write(chat, assistant(197000, entrypoint="cli"))
         self.assertEqual(self.run_hook("claude", self.payload(chat, session_id="another runtime")), b"")
-        self.write(chat, assistant(250000))
+        self.write(chat, assistant(197000))
         self.config(f"[context.compaction_tokens.claude]\n{OPUS} = 400000\n")
         self.assertEqual(self.run_hook("claude", self.payload(chat, session_id="explicit override")), b"")
 
@@ -318,6 +329,45 @@ class ContextTest(unittest.TestCase):
                 self.assertIn("270000.5", result)
         self.assertEqual(context_cache.cache_file("claude").read_bytes(), b"{}\n")
         self.assertFalse(context_cache.cache_file("codex").exists())
+
+    def test_observed_scans_beyond_the_tail(self) -> None:
+        logs = self.claude_home / "projects" / self.project.name
+        logs.mkdir(parents=True)
+        chat = logs / "large.jsonl"
+        self.write(chat, assistant(1), boundary(260000, datetime.now(UTC)))
+        with chat.open("ab") as stream:
+            for _ in range(12):
+                stream.write(b"x" * context.CURRENT_BYTES + b"\n")
+        self.assertEqual(self.read("claude", chat).samples, [])
+        self.assertEqual(context_history.refresh("claude")[0]["automatic_events"], 1)
+
+    def test_observed_reports_results_when_the_shared_deadline_expires(self) -> None:
+        logs = self.claude_home / "projects" / self.project.name
+        logs.mkdir(parents=True)
+        chat = logs / "sample.jsonl"
+        now = datetime.now(UTC)
+        self.write(chat, assistant(1), boundary(260000, now), assistant(1), boundary(270000, now))
+        ticks = iter((0, 0, 6))
+        elapsed = 0
+
+        def reader_clock() -> int:
+            nonlocal elapsed
+            elapsed = next(ticks)
+            return elapsed
+
+        out, err = StringIO(), StringIO()
+        with (
+            redirect_stdout(out),
+            redirect_stderr(err),
+            patch("sk8r.context_history.monotonic", side_effect=lambda: elapsed),
+            patch("sk8r.context.monotonic", side_effect=reader_clock),
+            patch("sk8r.context_history._candidates", return_value=[chat, chat]) as candidates,
+        ):
+            context_history.print_report(("claude", "codex"), as_json=True)
+        candidates.assert_called_once_with("claude", ANY, 5)
+        self.assertEqual(json.loads(out.getvalue())[0]["automatic_events"], 1)
+        self.assertIn("scan was partial", err.getvalue())
+        self.assertFalse(context_cache.cache_file("claude").exists())
 
     def test_hook_startup_and_large_history_guard(self) -> None:
         logs = self.claude_home / "projects" / "project"
@@ -420,10 +470,10 @@ class ContextTest(unittest.TestCase):
 
     def test_codex_tool_settings_and_recorded_meter_precede_project_fallback(self) -> None:
         self.config('[context.compaction_tokens.codex]\n"gpt-6.2-sol" = 80000\n')
-        self.write(self.codex, codex_model(SOL), codex_count(330000))
+        self.write(self.codex, codex_model(SOL), codex_count(180000))
         self.assertEqual(self.run_hook("codex", self.payload(self.codex, model=SOL)), b"")
         self.codex_home.mkdir()
-        (self.codex_home / "config.toml").write_text("model_auto_compact_token_limit = 420000\n", encoding="utf-8")
+        (self.codex_home / "config.toml").write_text("model_auto_compact_token_limit = 240000\n", encoding="utf-8")
         self.assertEqual(json.loads(self.run_hook("codex", self.payload(self.codex, model=SOL))), NOTICE)
         self.assertEqual(self.run_hook("codex", self.payload(self.codex, model=ASTRA, session_id="new")), b"")
         usage = context.Usage(SOL, 1, "0.174.0", (), 475000)
@@ -467,6 +517,32 @@ class ContextTest(unittest.TestCase):
         for marker in markers:
             self.assertRegex(marker.name, r"^[a-f0-9]{64}$")
             self.assertEqual(marker.read_bytes(), b"")
+
+    def test_warning_cap_and_override_for_both_tools(self) -> None:
+        for tool, path, make_records in (
+            ("claude", self.claude, lambda tokens: (assistant(tokens),)),
+            ("codex", self.codex, lambda tokens: (codex_model(SOL), codex_count(tokens))),
+        ):
+            for value, threshold in (("true", 200000), ("125000", 125000), ("500000", 500000)):
+                with self.subTest(tool=tool, value=value):
+                    self.config(f"[context]\nwarn_at_tokens = {value}\n")
+                    payload = self.payload(path, session_id=value)
+                    self.write(path, *make_records(threshold - 1))
+                    self.assertEqual(self.run_hook(tool, payload), b"")
+                    self.write(path, *make_records(threshold))
+                    self.assertEqual(json.loads(self.run_hook(tool, payload)), NOTICE)
+
+    def test_compaction_rearms_the_warning_for_the_same_chat(self) -> None:
+        self.write(self.claude, assistant(200000))
+        payload = self.payload(self.claude)
+        self.assertEqual(json.loads(self.run_hook("claude", payload)), NOTICE)
+        self.assertEqual(self.run_hook("claude", payload), b"")
+        compact = self.payload(self.claude, hook_event_name="SessionStart", source="compact")
+        self.assertIn("just compacted", self.run_hook("claude", compact).decode())
+        self.write(self.claude, assistant(50000))
+        self.assertEqual(self.run_hook("claude", payload), b"")
+        self.write(self.claude, assistant(200000))
+        self.assertEqual(json.loads(self.run_hook("claude", payload)), NOTICE)
 
     def test_missing_and_invalid_input_and_io_failure_are_silent(self) -> None:
         self.write(

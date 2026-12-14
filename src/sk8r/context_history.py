@@ -21,7 +21,6 @@ from sk8r.safewrite import SafeWriteError, read_regular, replace_file
 _SCAN_SECONDS = 5
 _SCAN_ENTRIES = 4096
 _SCAN_FILES = 64
-_SCAN_TAIL_BYTES = 1024 * 1024
 _MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@+\[\]-]{0,95}(?:[:/][A-Za-z0-9][A-Za-z0-9_.@+\[\]-]{0,95})?")
 _VERSION = re.compile(r"[0-9]{1,5}(?:\.[0-9]{1,5}){2}(?:[-+][A-Za-z0-9.-]{1,24})?")
 
@@ -91,13 +90,12 @@ def _candidates(tool: str, now: float, deadline: float) -> list[Path]:
     return [path for _, path in sorted(recent, reverse=True)[:_SCAN_FILES]]
 
 
-def _scan(tool: str, now: float) -> Iterator[tuple[Path, context.Sample]]:
-    deadline = monotonic() + _SCAN_SECONDS
+def _scan(tool: str, now: float, deadline: float) -> Iterator[tuple[Path, context.Sample]]:
     for path in _candidates(tool, now, deadline):
         if monotonic() >= deadline:
             break
         try:
-            records = context.read_transcript(tool, path, deadline, limit=_SCAN_TAIL_BYTES)
+            records = context.read_transcript(tool, path, deadline, limit=None)
         except OSError:
             continue
         for sample in records.samples:
@@ -128,13 +126,17 @@ def _save(tool: str, profiles: dict[str, set[tuple[float, int]]]) -> None:
 
 
 def refresh(tool: str) -> list[Observed]:
-    """Refresh one local cache and return a shareable report even if caching fails."""
+    """Refresh one local cache and return shareable aggregates."""
+    return _refresh(tool, monotonic() + _SCAN_SECONDS)
+
+
+def _refresh(tool: str, deadline: float) -> list[Observed]:
     now = time()
     checked = datetime.fromtimestamp(now, UTC).date().isoformat()
     profiles: dict[str, set[tuple[float, int]]] = defaultdict(set)
     counts: dict[str, dict[tuple[object, ...], int]] = defaultdict(dict)
     versions: dict[str, set[str]] = defaultdict(set)
-    for path, sample in _scan(tool, now):
+    for path, sample in _scan(tool, now, deadline):
         usage = sample.usage
         key = context_cache.profile_key(tool, usage, path)
         if key is not None:
@@ -143,10 +145,11 @@ def refresh(tool: str) -> list[Observed]:
         counts[usage.model][sample.at, usage.tokens, usage.runtime, usage.window] = usage.tokens
         if usage.version and _VERSION.fullmatch(usage.version):
             versions[usage.model].add(usage.version)
-    try:
-        _save(tool, profiles)
-    except (OSError, ValueError, SafeWriteError):
-        print(f"sk8r: could not refresh the {tool} compaction cache.", file=sys.stderr)
+    if monotonic() < deadline:
+        try:
+            _save(tool, profiles)
+        except (OSError, ValueError, SafeWriteError):
+            print(f"sk8r: could not refresh the {tool} compaction cache.", file=sys.stderr)
     return [
         Observed(
             tool=tool,
@@ -164,7 +167,11 @@ def refresh(tool: str) -> list[Observed]:
 
 def print_report(tools: Sequence[str], *, as_json: bool) -> None:
     """Print the requested aggregate table and refresh its local estimates."""
-    rows = [row for tool in tools for row in refresh(tool)]
+    deadline = monotonic() + _SCAN_SECONDS
+    rows = [row for tool in tools if monotonic() < deadline for row in _refresh(tool, deadline)]
+    partial = monotonic() >= deadline
+    if partial:
+        print("sk8r: Compaction scan was partial because it reached the time limit.", file=sys.stderr)
     if as_json:
         print(json.dumps(rows))
     elif rows:
@@ -188,5 +195,5 @@ def print_report(tools: Sequence[str], *, as_json: bool) -> None:
         widths = [max(map(len, column)) for column in zip(*cells, strict=True)]
         for line in cells:
             print("  ".join(value.ljust(width) for value, width in zip(line, widths, strict=True)).rstrip())
-    else:
+    elif not partial:
         print("No recent automatic compactions found.")

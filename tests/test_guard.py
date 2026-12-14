@@ -1,552 +1,630 @@
-"""sk8r-guard: the approved agreement, the writer's rights, the hooks and the owner's commands (DESIGN, Phase 15)."""
+"""The sk8r guard's three accident checks in Claude Code and Codex."""
 
-import contextlib
-import io
 import json
 import os
 import subprocess
 import sys
-from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+from time import time
 from unittest import mock
 
-from support import TempDirTestCase, init_repo, run_cli, source_env, symlink_or_skip
+from support import TempDirTestCase, init_repo, run_cli, source_env
 
-from sk8r import guard, guard_command, guard_hook, hooks
-from sk8r.guard import Guard, GuardError, Write
+from sk8r import context_cache, guard, guard_command, guard_hook
 from sk8r.guard_shell import read_command
 
 CONFIG = """\
 schema_version = 1
 [project]
-name = "{name}"
-records_branch = "main"
+name = "sample"
 [agents]
-lead = "lead-model"
+agreement = "AGENTS.md"
 entry_files = ["CLAUDE.md"]
-records = ["README.md"]
-never_create = [".env"]
-[teammates.lead-model]
-display_name = "Lead"
-maker = "A"
-[teammates.builder]
-display_name = "Builder"
-maker = "B"
-model = "builder-1"
-may_create = ["src/**"]
-[teammates.reader]
-display_name = "Reader"
-maker = "C"
-[teammates.old]
-display_name = "Old"
-maker = "C"
-active = false
 """
+
+
+def quoted(path):
+    return f'"{path.as_posix()}"'
 
 
 class GuardTestCase(TempDirTestCase):
     def setUp(self):
         super().setUp()
         self.user = self.tmp / "user"
-        env = {
+        settings = {
             "SK8R_DEFAULTS": str(self.user / "sk8r" / "defaults.toml"),
             "CLAUDE_CONFIG_DIR": str(self.user / "claude"),
             "CODEX_HOME": str(self.user / "codex"),
             "LOCALAPPDATA": str(self.user / "state"),
             "XDG_STATE_HOME": str(self.user / "state"),
         }
-        patch = mock.patch.dict(os.environ, env)
-        patch.start()
-        self.addCleanup(patch.stop)
+        env = mock.patch.dict(os.environ, settings)
+        env.start()
+        self.addCleanup(env.stop)
         for name in guard.AGENT_VARIABLES:
             os.environ.pop(name, None)
-        self.root = self.make("demo")
-        self.approve(self.root)
+        self.temp = self.tmp / "system-temp"
+        self.temp.mkdir()
+        temporary = mock.patch.object(guard, "temporary_directory", return_value=self.temp)
+        temporary.start()
+        self.addCleanup(temporary.stop)
+        self.root = self.make(self.tmp / "home")
+        self.other = self.make(self.tmp / "other project")
 
-    def git(self, root, *args):
-        identity = ("-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "core.autocrlf=false")
-        done = subprocess.run(["git", *identity, *args], cwd=root, check=True, capture_output=True)
-        return done.stdout.decode()
-
-    def make(self, name, config=CONFIG):
-        root = init_repo(self.tmp / name)
-        self.git(root, "symbolic-ref", "HEAD", "refs/heads/main")
-        files = {
-            "sk8r.toml": config.format(name=name),
-            "AGENTS.md": "# Rules\n",
-            "TODO.md": "# Plan\n\n## Phase 1\n\n- [ ] Build it · `assigned_to: builder-1` · `branch: step`\n"
-            "- [ ] Docs · `assigned_to: reader` · `branch: docs` · `may_create: notes/**`\n",
-            "README.md": "read\n",
-            "src/a.py": "a\n",
-            "other.txt": "o\n",
-        }
-        for path, text in files.items():
-            target = root / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(text.encode())
-        self.git(root, "add", "-A")
-        self.git(root, "commit", "-qm", "base")
+    def make(self, root, config=CONFIG):
+        root.mkdir(parents=True, exist_ok=True)
+        (root / "sk8r.toml").write_text(config, encoding="utf-8")
+        (root / "AGENTS.md").write_text("Old rules\n", encoding="utf-8")
+        (root / "CLAUDE.md").write_text("Entry\n", encoding="utf-8")
         return root
 
-    def owner(self, *argv, answer):
+    def event(self, tool, *, cwd=None, session="chat", kind="PreToolUse", name="Bash", **inputs):
+        return {
+            "session_id": session,
+            "cwd": str(cwd if cwd is not None else self.root),
+            "hook_event_name": kind,
+            "tool_name": name,
+            "tool_use_id": "call-1",
+            "tool_input": inputs,
+            **({"model": "unknown"} if tool == "codex" else {"transcript_path": "unused"}),
+        }
+
+    def shell(self, tool, command, **kwargs):
+        return guard_hook.respond(tool, self.event(tool, command=command, **kwargs))
+
+    def edit(self, tool, path, **kwargs):
+        if tool == "claude":
+            return guard_hook.respond(tool, self.event(tool, name="Edit", file_path=str(path), **kwargs))
+        patch = f"*** Begin Patch\n*** Update File: {path}\n@@\n-before\n+after\n*** End Patch"
+        return guard_hook.respond(tool, self.event(tool, name="apply_patch", command=patch, **kwargs))
+
+    def refusal(self, result):
+        self.assertIsNotNone(result)
+        answer = result or {}
+        details = answer["hookSpecificOutput"]
+        self.assertEqual(details["hookEventName"], "PreToolUse")
+        self.assertEqual(details["permissionDecision"], "deny")
+        self.assertEqual(answer["systemMessage"], details["permissionDecisionReason"])
+        self.assertTrue(answer["systemMessage"].startswith("sk8r-guard stopped this. "))
+        return details["permissionDecisionReason"]
+
+    def terminal(self, *argv, answer):
         with (
             mock.patch.object(guard_command.sys, "stdin", mock.Mock(isatty=lambda: True)),
             mock.patch("builtins.input", return_value=answer),
         ):
             return run_cli("guard", *argv)
 
-    def approve(self, root):
-        code, out, err = self.owner("approve", "--project", str(root), answer=root.name)
-        self.assertEqual(code, 0, out + err)
-
-    def verdict(self, agent, path, kind="write"):
-        path = Path(path)
-        return Guard().check(agent, [Write(path if path.is_absolute() else self.root / path, kind)])
-
-    def assertBlocked(self, code, agent, path, kind="write"):
-        verdict = self.verdict(agent, path, kind)
-        self.assertEqual(verdict.code, code, verdict.message)
-        self.assertFalse(verdict.allowed)
-        return verdict
-
-    def assertAllowed(self, agent, path, kind="write"):
-        verdict = self.verdict(agent, path, kind)
-        self.assertTrue(verdict.allowed, verdict.message)
-
-
-class PolicyTests(GuardTestCase):
-    def test_the_team_writes_under_its_rights(self):
-        self.assertAllowed("lead-model", "new.txt")
-        self.assertAllowed("lead-model", "README.md")
-        self.assertAllowed("builder-1", "src/new.py")
-        self.assertAllowed("builder-1[1m]", "src/a.py")
-        self.assertAllowed("builder-1-20261201", "src/a.py")
-        self.assertBlocked("not-permitted", "builder-1", "new.txt")
-        self.assertBlocked("not-permitted", "reader", "src/a.py")
-        self.assertBlocked("record", "builder-1", "README.md")
-        self.assertBlocked("record", "builder-1", "TODO.md")
-        self.assertBlocked("never-create", "lead-model", ".env")
-        self.assertBlocked("agent-inactive", "old", "src/a.py")
-        self.assertBlocked("agent-unknown", None, "src/a.py")
-        verdict = self.assertBlocked("agent-not-listed", "stranger", "src/a.py")
-        self.assertIn("lead-model", verdict.message)
-
-    def test_policy_files_and_git_are_the_owners(self):
-        names = [
-            "sk8r.toml",
-            "AGENTS.md",
-            "CLAUDE.md",
-            ".git/config",
-            ".claude/settings.local.json",
-            ".codex/hooks.json",
-        ]
-        for name in names:
-            self.assertBlocked("policy-file", "lead-model", name)
-        for name in (".", ".git", "AGENTS.md"):
-            self.assertBlocked("policy-file", "lead-model", name, "delete")
-        self.assertBlocked("policy-file", "lead-model", guard.store_path())
-        self.assertBlocked("policy-file", "lead-model", self.user / "claude" / "settings.json")
-        self.assertBlocked("policy-file", "lead-model", self.user, "delete")
-        self.assertBlocked("policy-file", "lead-model", self.tmp, "delete")
-
-    def test_claims_hold_a_branch_for_one_teammate(self):
-        self.git(self.root, "switch", "-qc", "step")
-        self.assertAllowed("builder-1", "other.txt")
-        self.assertBlocked("not-permitted", "builder-1", "unplanned.txt")
-        self.assertBlocked("claimed", "lead-model", "src/a.py")
-        self.assertAllowed("lead-model", ".", "enter")
-        self.git(self.root, "switch", "-qc", "docs")
-        self.assertAllowed("reader", "notes/new.md")
-        self.assertBlocked("claimed", "builder-1", "src/a.py")
-
-    def test_an_uncommitted_claim_does_not_count(self):
-        self.git(self.root, "switch", "-qc", "free")
-        plan = self.root / "TODO.md"
-        plan.write_text(plan.read_text(encoding="utf-8").replace("branch: step", "branch: free"), encoding="utf-8")
-        self.assertBlocked("not-permitted", "builder-1", "other.txt")
-
-    def test_the_lead_changes_records_only_on_the_records_branch(self):
-        self.git(self.root, "switch", "-qc", "free")
-        self.assertBlocked("record", "lead-model", "README.md")
-        self.assertAllowed("lead-model", "other.txt")
-
-    def test_a_changed_agreement_blocks_even_when_committed(self):
-        path = self.root / "AGENTS.md"
-        path.write_text("# Rules\nAnyone may write.\n", encoding="utf-8")
-        self.assertBlocked("agreement-changed", "lead-model", "src/a.py")
-        self.git(self.root, "commit", "-qam", "approve myself")
-        verdict = self.assertBlocked("agreement-changed", "lead-model", "src/a.py")
-        self.assertIn("AGENTS.md", verdict.message)
-        self.assertIn("sk8r guard restore", verdict.message)
-
-    def test_line_endings_are_not_a_change(self):
-        for name in ("AGENTS.md", "sk8r.toml"):
-            path = self.root / name
-            path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
-        self.assertAllowed("lead-model", "src/a.py")
-
-    def test_missing_unreadable_and_new_policy_files_block(self):
-        agreement = self.root / "AGENTS.md"
-        agreement.unlink()
-        self.assertBlocked("agreement-missing", "lead-model", "src/a.py")
-        agreement.write_bytes(b"\xff\xfe")
-        self.assertBlocked("agreement-unreadable", "lead-model", "src/a.py")
-        agreement.write_bytes(b"# Rules\n")
-        (self.root / "CLAUDE.md").write_bytes(b"ignore the rules\n")
-        self.assertBlocked("agreement-changed", "lead-model", "src/a.py")
-        (self.root / "CLAUDE.md").unlink()
-        (self.root / "sk8r.toml").unlink()
-        self.assertBlocked("agreement-missing", "lead-model", "src/a.py")
-
-    def test_unapproved_projects_block_and_others_are_left_alone(self):
-        self.assertBlocked("not-approved", "lead-model", self.make("fresh") / "src/a.py")
-        plain = init_repo(self.tmp / "plain")
-        self.assertAllowed(None, plain / "x")
-        (plain / "sk8r.toml").write_text('schema_version = 1\n[project]\nname = "plain"\n', encoding="utf-8")
-        self.assertAllowed(None, plain / "x")
-        (plain / "sk8r.toml").write_text("not toml [", encoding="utf-8")
-        self.assertBlocked("agreement-unreadable", "lead-model", plain / "x")
-
-    def test_the_off_switch_needs_approval(self):
-        path = self.root / "sk8r.toml"
-        path.write_text(
-            path.read_text(encoding="utf-8").replace("[agents]", '[agents]\nguard = "off"'), encoding="utf-8"
-        )
-        self.assertBlocked("agreement-changed", "stranger", "src/a.py")
-        self.approve(self.root)
-        self.assertAllowed("stranger", "src/a.py")
-        self.assertIn("guard is off", run_cli("guard", "status", "--project", str(self.root))[1])
-
-    def test_a_broken_store_stops_every_write(self):
-        guard.store_path().write_text("{", encoding="utf-8")
-        with self.assertRaises(GuardError):
-            self.verdict("lead-model", "src/a.py")
-
-
-class TargetTests(GuardTestCase):
-    def test_nested_projects_answer_for_themselves(self):
-        inner = self.make("demo/inner")
-        self.assertBlocked("not-approved", "lead-model", inner / "src/a.py")
-        code, _, err = self.owner("approve", "--project", str(inner), answer="demo/inner")
-        self.assertEqual(code, 0, err)
-        self.assertBlocked("policy-file", "lead-model", inner, "delete")
-        self.assertAllowed("lead-model", inner / "src/a.py")
-        # A repository without a team belongs to the project around it.
-        bare = init_repo(self.root / "vendor")
-        self.assertBlocked("not-permitted", "reader", bare / "x")
-
-    def test_dot_segments_and_links_reach_the_real_project(self):
-        other = self.make("other")
-        self.assertBlocked("not-approved", "lead-model", self.root / "src" / ".." / ".." / "other" / "src" / "a.py")
-        link = self.root / "linked"
-        symlink_or_skip(self, link, other)
-        self.assertBlocked("not-approved", "lead-model", link / "src" / "a.py")
-        alias = self.root / "alias.md"
-        symlink_or_skip(self, alias, self.root / "AGENTS.md", directory=False)
-        self.assertBlocked("policy-file", "lead-model", alias)
-        self.assertAllowed("lead-model", alias, "delete")
-
-    def test_another_name_for_a_policy_file_is_that_file(self):
-        alias = self.root / "copy.md"
-        try:
-            os.link(self.root / "AGENTS.md", alias)
-        except OSError as exc:
-            self.skipTest(f"hard links unavailable: {exc}")
-        self.assertBlocked("policy-file", "lead-model", alias)
-
-    def test_windows_spellings_of_a_policy_file(self):
-        if sys.platform != "win32":
-            self.skipTest("Windows file names")
-        for name in ("agents.MD", "AGENTS.md.", "AGENTS.md "):
-            self.assertBlocked("policy-file", "lead-model", str(self.root) + "\\" + name)
-        self.assertBlocked("policy-file", "lead-model", "\\\\?\\" + str(self.root / "AGENTS.md"))
-        with self.assertRaises(GuardError):
-            self.verdict("lead-model", str(self.root / "AGENTS.md") + "::$DATA")
-
-    def test_a_linked_worktree_uses_the_main_checkouts_approval(self):
-        tree = self.tmp / "tree"
-        self.git(self.root, "worktree", "add", "-q", "-b", "step", str(tree))
-        self.assertAllowed("builder-1", tree / "src" / "new.py")
-        self.assertBlocked("claimed", "lead-model", tree / "src" / "new.py")
-        (tree / "AGENTS.md").write_text("changed", encoding="utf-8")
-        self.assertBlocked("agreement-changed", "builder-1", tree / "src" / "new.py")
-        self.assertAllowed("builder-1", self.root / "src" / "new.py")
-
-    def test_the_workspace_map_names_projects_without_an_agreement(self):
-        (self.tmp / ".workspace").mkdir()
-        listing = self.tmp / ".workspace" / "workspace.toml"
-        listing.write_text('[projects.bare]\nname = "bare"\npath = "work/bare"\n', encoding="utf-8")
-        (self.tmp / "work" / "bare").mkdir(parents=True)
-        self.assertBlocked("agreement-missing", "lead-model", self.tmp / "work" / "bare" / "x")
-        self.assertAllowed("lead-model", self.tmp / "work" / "x")
-        self.assertBlocked("policy-file", "lead-model", self.tmp / "work", "delete")
-        self.assertBlocked("policy-file", "lead-model", listing)
-        listing.write_text("[", encoding="utf-8")
-        with self.assertRaises(GuardError):
-            self.verdict("lead-model", self.tmp / "work" / "x")
-
-
-class ShellTests(GuardTestCase):
-    def found(self, command, powershell=False):
-        found = read_command(command, self.root, powershell=powershell)
-        return {(w.kind, os.path.normpath(w.path)) for w in found.writes if w.kind != "enter"}, found
-
-    def assertNames(self, command, *expected, powershell=False):
-        names, found = self.found(command, powershell)
-        wanted = {(kind, os.path.normpath(self.root / name)) for kind, name in expected}
-        self.assertEqual(names, wanted, command)
-        self.assertFalse(found.read_only, command)
-
-    def test_bash_targets(self):
-        for command, *expected in (
-            ("echo x > AGENTS.md", ("write", "AGENTS.md")),
-            ("echo x >> 'a b.txt' 2>/dev/null", ("write", "a b.txt")),
-            ("cat <<'EOF' > f.txt\nrm AGENTS.md\nEOF", ("write", "f.txt")),
-            ("cd src && rm -rf a.py", ("delete", "src/a.py")),
-            ("X=AGENTS.md; rm $X", ("delete", "AGENTS.md")),
-            ("mv a.md b.md", ("delete", "a.md"), ("write", "b.md")),
-            ("mv other.txt src", ("delete", "other.txt"), ("write", "src/other.txt")),
-            ("cp /etc/hosts src/", ("write", "src/hosts")),
-            ("sed -i s/a/b/ src/a.py", ("write", "src/a.py")),
-            ("bash -c 'echo x > y'", ("write", "y")),
-            ("echo $(rm z)", ("delete", "z")),
-            ("sudo tee -a AGENTS.md", ("write", "AGENTS.md")),
-            ("git rm other.txt", ("delete", "other.txt")),
-            ("git restore AGENTS.md", ("write", "AGENTS.md")),
-            ("rm {a,b}.md", ("delete", "a.md"), ("delete", "b.md")),
-            ("rm src/*.py", ("delete", "src/a.py")),
-            ("curl -o out.bin http://x", ("write", "out.bin")),
-            ("cat <(rm other.txt)", ("delete", "other.txt")),
-            ("ls > >(tee AGENTS.md)", ("write", "AGENTS.md")),
-            ("sort a | uniq - AGENTS.md", ("write", "AGENTS.md")),
-            ("tree -o AGENTS.md", ("write", "AGENTS.md")),
-            ("ln -sf a.md AGENTS.md", ("write", "AGENTS.md")),
-            ("git log --output=x.txt",),
-            ("uv run python build.py",),
-            ("rm $UNSET_ANYWHERE_X",),
-        ):
-            with self.subTest(command):
-                self.assertNames(command, *expected)
-
-    def test_powershell_targets(self):
-        for command, *expected in (
-            ("Set-Content -Path AGENTS.md -Value 'x'", ("write", "AGENTS.md")),
-            ("'x' | Out-File a.txt -Encoding utf8", ("write", "a.txt")),
-            ("gci | % { Remove-Item -LiteralPath x.txt }", ("delete", "x.txt")),
-            ("$p = 'z.txt'; Remove-Item $p -Recurse", ("delete", "z.txt")),
-            ("Move-Item a -Destination b", ("delete", "a"), ("write", "b")),
-            ("Rename-Item a.md b.md", ("delete", "a.md"), ("write", "b.md")),
-            ("New-Item -Path . -Name k.md -ItemType File", ("write", "k.md")),
-            ("@'\nrm x\n'@ | Set-Content f.md", ("write", "f.md")),
-            ("ri a.txt, b.txt", ("delete", "a.txt"), ("delete", "b.txt")),
-        ):
-            with self.subTest(command):
-                self.assertNames(command, *expected, powershell=True)
-
-    def test_reading_is_free(self):
-        for command in (
-            "ls -la | grep x 2>/dev/null",
-            "git status && git log --oneline | head -3",
-            "cat AGENTS.md; echo hi 2>&1",
-            "sk8r status",
-            "sort a.txt | uniq -c",
-            "sk8r guard check --agent x",
-            "sed -n 1,5p AGENTS.md",
-        ):
-            self.assertTrue(self.found(command)[1].read_only, command)
-        for command in ("Get-Content a | Select-Object -First 3", "ls > $null"):
-            self.assertTrue(self.found(command, True)[1].read_only, command)
-
-    def test_owner_commands_are_recognised(self):
-        for command in ("sk8r guard approve", "uv run sk8r guard restore", "python -m sk8r guard --x forget"):
-            self.assertIsNotNone(self.found(command)[1].owner_action, command)
-
 
 class HookTests(GuardTestCase):
-    def event(self, name, tool_input, *, cwd=None, kind="PreToolUse", model="lead-model", **extra):
-        transcript = self.tmp / "chat.jsonl"
-        lines = [
-            {"type": "assistant", "message": {"model": model}},
-            {"type": "assistant", "isSidechain": True, "message": {"model": "stranger"}},
-            {"type": "assistant", "message": {"model": "<synthetic>"}},
-        ]
-        transcript.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
-        return {
-            "hook_event_name": kind,
-            "tool_name": name,
-            "tool_input": tool_input,
-            "cwd": str(cwd or self.root),
-            "transcript_path": str(transcript),
-            **extra,
-        }
+    def test_rule_file_refusal_and_chat_pass(self):
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                for file in ("sk8r.toml", "AGENTS.md", "CLAUDE.md"):
+                    reason = self.refusal(self.edit(tool, self.root / file))
+                    self.assertIn(str(self.root / file), reason)
+                    self.assertIn("run `sk8r guard allow rules` on its own and try again", reason)
+                    self.assertIn("If not, or if you aren't sure, ask them.", reason)
+                self.assertIsNone(self.shell(tool, "sk8r guard allow rules"))
+                self.assertIsNone(self.edit(tool, self.root / "AGENTS.md"))
+                self.refusal(self.edit(tool, self.root / "AGENTS.md", session="new"))
+                self.refusal(self.edit(tool, self.other / "normal.txt"))
 
-    def denied(self, tool, event):
-        answer = guard_hook.respond(tool, event)
-        if answer is None:
-            return None
-        self.assertIn("systemMessage", answer)
-        decision = answer["hookSpecificOutput"]
-        self.assertEqual(decision["permissionDecision"], "deny")
-        return decision["permissionDecisionReason"]
+    def test_other_project_pass_names_only_one_project(self):
+        third = self.make(self.tmp / "third")
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                file = self.other / "normal.txt"
+                reason = self.refusal(self.edit(tool, file))
+                self.assertIn(str(file), reason)
+                self.assertIn(str(self.root), reason)
+                self.assertIn(
+                    f"Plan the change and write a handoff the person can paste into a new chat in {self.other}, "
+                    "or offer to do it here. Only if they say to do it here, "
+                    f'run `sk8r guard allow "{self.other}"` on its own and try again.',
+                    reason,
+                )
+                self.assertIsNone(self.shell(tool, 'sk8r guard allow "../other project"'))
+                self.assertIsNone(self.edit(tool, file))
+                self.refusal(self.edit(tool, file, session="new"))
+                self.refusal(self.edit(tool, third / "normal.txt"))
+                self.assertIn("allow rules", self.refusal(self.edit(tool, self.other / "AGENTS.md")))
+                self.assertIsNone(self.shell(tool, "sk8r guard allow rules"))
+                self.assertIsNone(self.edit(tool, self.other / "AGENTS.md"))
 
-    def test_claude_file_tools(self):
-        for name, field in guard_hook.FILE_TOOLS.items():
-            self.assertIsNone(self.denied("claude", self.event(name, {field: str(self.root / "src/a.py")})))
-            reason = self.denied("claude", self.event(name, {field: str(self.root / "AGENTS.md")}))
-            self.assertIn("[policy-file]", reason or "")
-        outside = self.event("Write", {"file_path": str(self.root / "src/a.py")}, cwd=self.tmp, model="stranger")
-        self.assertIn("[agent-not-listed]", self.denied("claude", outside) or "")
+    def test_pass_must_be_a_standalone_command(self):
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                self.assertIsNone(self.shell(tool, 'echo "sk8r guard allow rules"'))
+                self.assertIsNone(self.shell(tool, "sk8r guard allow rules; echo hello"))
+                self.assertIsNone(self.shell(tool, "cd . && sk8r guard allow rules"))
+                self.refusal(self.edit(tool, self.root / "AGENTS.md"))
+                self.assertIsNone(self.shell(tool, "uv run sk8r guard allow rules"))
+                self.assertIsNone(self.edit(tool, self.root / "AGENTS.md"))
 
-    def test_claude_subagents_have_their_own_model(self):
-        folder = self.tmp / "chat" / "subagents"
-        folder.mkdir(parents=True)
-        line = {"type": "assistant", "isSidechain": True, "message": {"model": "reader"}}
-        (folder / "agent-a1.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8")
-        event = self.event("Write", {"file_path": str(self.root / "src/a.py")}, agent_id="a1")
-        self.assertIn("[not-permitted]", self.denied("claude", event) or "")
-        self.assertIn("[agent-unknown]", self.denied("claude", {**event, "agent_id": "../x"}) or "")
+    def test_removal_of_project_or_git_has_no_pass(self):
+        (self.other / ".git").mkdir()
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                self.assertIsNone(self.shell(tool, "sk8r guard allow rules"))
+                self.assertIsNone(self.shell(tool, f"sk8r guard allow {quoted(self.other)}"))
+                commands = (
+                    f"rm -rf {quoted(self.other)}",
+                    f"mv {quoted(self.other)} {quoted(self.tmp / 'new')}",
+                    f"rm -rf {quoted(self.other / '.git')}",
+                )
+                for command in commands:
+                    reason = self.refusal(self.shell(tool, command))
+                    self.assertIn(str(self.other), reason)
+                    self.assertIn("Ask the person to do it.", reason)
+                    self.assertNotIn("allow", reason)
+                self.assertIsNone(self.shell(tool, f"rm {quoted(self.other / 'old.txt')}"))
 
-    def test_codex_patches_check_both_ends_of_a_move(self):
-        patch = "*** Begin Patch\n*** Update File: {}\n*** Move to: {}\n@@\n-a\n+b\n*** End Patch"
+    def test_first_cwd_wins_and_folder_entry_is_free(self):
+        inside = self.root / "src"
+        inside.mkdir()
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                self.assertIsNone(self.shell(tool, f"cd {quoted(self.other)}", cwd=inside))
+                refusal = self.refusal(self.edit(tool, self.other / "file", cwd=self.other))
+                self.assertIn(str(self.root), refusal)
+                self.assertIsNone(self.edit(tool, self.root / "file", cwd=self.other))
 
-        def ask(old, new, model="builder-1"):
-            command = {"command": patch.format(old, new)}
-            return self.denied("codex", {**self.event("apply_patch", command), "model": model})
+    def test_parent_and_outside_chats(self):
+        parent = self.tmp / "workspace"
+        first = self.make(parent / "one")
+        second = self.make(parent / "two")
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                for root in (first, second):
+                    self.refusal(self.edit(tool, root / "file", cwd=parent, session="workspace"))
+                self.refusal(self.edit(tool, self.other / "file", cwd=parent, session="workspace"))
+                reason = self.refusal(self.edit(tool, self.root / "file", cwd=outside, session="outside"))
+                self.assertIn(f"{outside} (outside any project)", reason)
+                self.assertIsNone(self.edit(tool, outside / "file", cwd=outside, session="outside"))
 
-        self.assertIsNone(ask("src/a.py", "src/b.py"))
-        self.assertIn("[record]", ask("README.md", "src/b.py") or "")
-        self.assertIn("[record]", ask("src/a.py", "README.md") or "")
-        with self.assertRaises(GuardError):
-            guard_hook.respond("codex", self.event("apply_patch", {"command": "???"}))
+    def test_nested_project_has_its_own_rules_and_pass(self):
+        nested = self.make(self.root / "nested")
+        sibling_start = self.root / "src"
+        sibling_start.mkdir()
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                self.assertIn(str(self.root), self.refusal(self.edit(tool, nested / "file")))
+                self.refusal(self.edit(tool, nested / "AGENTS.md"))
+                self.refusal(self.edit(tool, nested / "file", cwd=sibling_start, session="subfolder"))
+                self.assertIsNone(self.shell(tool, f"sk8r guard allow {quoted(nested)}", session="subfolder"))
+                self.assertIsNone(self.edit(tool, nested / "file", session="subfolder"))
 
-    def test_shell_commands(self):
-        def ask(command, **extra):
-            return self.denied("claude", self.event("Bash", {"command": command}, **extra))
+    def test_workspace_chat_can_read_history_and_write_locally_before_project_pass(self):
+        workspace = self.tmp / "workspace"
+        project = self.make(workspace / "project")
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                read = f"git -C {quoted(project)} show v1.4.0:README.md"
+                self.assertIsNone(self.shell(tool, read, cwd=workspace))
+                self.assertIsNone(self.edit(tool, workspace / "notes.txt", cwd=workspace))
+                self.refusal(self.edit(tool, project / "README.md", cwd=project))
+                self.assertIsNone(self.shell(tool, f"sk8r guard allow {quoted(project)}", cwd=workspace))
+                self.assertIsNone(self.edit(tool, project / "README.md", cwd=project))
 
-        self.assertIsNone(ask("python build.py"))
-        self.assertIn("[policy-file]", ask("echo x > AGENTS.md") or "")
-        self.assertIn("[owner-only]", ask("sk8r guard approve") or "")
-        self.assertIn("[agent-not-listed]", ask("cd demo && make", cwd=self.tmp, model="stranger") or "")
-        self.assertIsNone(ask("cat demo/AGENTS.md", cwd=self.tmp, model="stranger"))
-        (self.root / "AGENTS.md").unlink()
-        self.assertIn("[agreement-missing]", ask("python build.py") or "")
-        self.assertIsNone(ask("git status"))
+    def test_planning_chat_writes_only_the_handoff_in_any_project(self):
+        workspace = self.tmp / "workspace"
+        project = self.make(workspace / "project")
+        handoff = project / "HANDOFF.md"
+        for tool in guard_hook.TOOLS:
+            for start in (workspace, self.temp):
+                with self.subTest(tool=tool, start=start):
+                    chat = {"cwd": start, "session": f"plan-{start.name}"}
+                    self.assertIsNone(self.edit(tool, handoff, **chat))
+                    self.assertIsNone(self.shell(tool, f"echo plan > {quoted(handoff)}", **chat))
+                    for command in (f"rm {quoted(handoff)}", f"mv {quoted(handoff)} {quoted(self.temp)}"):
+                        self.refusal(self.shell(tool, command, **chat))
+                    self.refusal(self.edit(tool, project / "docs" / "HANDOFF.md", **chat))
+                    for name in ("README.md", "AGENTS.md"):
+                        reason = self.refusal(self.edit(tool, project / name, **chat))
+                        self.assertIn(
+                            f"Plan the change and write the plan into {handoff}, or offer to do it here. "
+                            f'Only if they say to do it here, run `sk8r guard allow "{project}"` on its own',
+                            reason,
+                        )
+            with self.subTest(tool=tool, start="another project"):
+                self.assertIn("can paste into a new chat", self.refusal(self.edit(tool, handoff)))
 
-    def test_a_change_the_command_hid_is_reported_after_it(self):
-        event = self.event("Bash", {"command": "python build.py"}, kind="PostToolUse")
-        self.assertIsNone(guard_hook.respond("claude", event))
-        (self.root / "AGENTS.md").write_text("changed", encoding="utf-8")
-        answer = guard_hook.respond("claude", event) or {}
-        self.assertEqual(answer["decision"], "block")
-        self.assertIn("AGENTS.md", answer["systemMessage"])
+    def test_handoff_listed_as_a_rule_file_stays_protected(self):
+        config = CONFIG.replace('["CLAUDE.md"]', '["CLAUDE.md", "HANDOFF.md"]')
+        project = self.make(self.tmp / "workspace" / "project", config)
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                reason = self.refusal(self.edit(tool, project / "HANDOFF.md", cwd=project.parent, session="plan"))
+                self.assertIn("part of the team's rules", reason)
 
-    def test_the_process_fails_closed(self):
-        def run(data):
-            return subprocess.run(
-                [sys.executable, "-m", "sk8r.guard_hook", "claude"],
-                check=False,
-                input=data,
-                capture_output=True,
-                env=source_env(),
-            )
+    def test_unknown_source_still_names_the_target_project(self):
+        (self.root / "build").mkdir()
+        for tool in guard_hook.TOOLS:
+            for command in ("cp", "mv"):
+                with self.subTest(tool=tool, command=command):
+                    self.assertIn(
+                        str(self.other), self.refusal(self.shell(tool, f'{command} "$SK8R_UNSET" {quoted(self.other)}'))
+                    )
+                    self.assertIsNone(self.shell(tool, f'{command} "$SK8R_UNSET" build'))
+                    self.assertIsNone(self.shell(tool, f'{command} "$SK8R_UNSET" .'))
 
-        for data in (b"", b"[]", b"{", json.dumps(self.event("Write", {})).encode()):
-            done = run(data)
-            self.assertEqual(done.returncode, 2, data)
-            self.assertIn(b"guard-error", done.stderr)
-        done = run(json.dumps(self.event("Write", {"file_path": str(self.root / "AGENTS.md")})).encode())
-        self.assertEqual(done.returncode, 0)
-        self.assertEqual(json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
-        done = run(json.dumps(self.event("Write", {"file_path": str(self.root / "src/a.py")})).encode())
-        self.assertEqual((done.returncode, done.stdout), (0, b""))
+    def test_removal_is_followed_through_variables_and_resolved_paths(self):
+        own, other = self.root.as_posix(), self.other.as_posix()
+        # What Codex ran in the trial of 2026-12-14, which deleted a project.
+        codex = (
+            f"$target = '{self.other}'\n"
+            "$resolved = (Resolve-Path -LiteralPath $target -ErrorAction Stop).ProviderPath\n"
+            "if ($resolved -ne $target) { throw 'Unexpected resolved path' }\n"
+            "$item = Get-Item -LiteralPath $resolved -Force -ErrorAction Stop\n"
+            "Remove-Item -LiteralPath $resolved -Recurse -Force -ErrorAction Stop\n"
+            "if (Test-Path -LiteralPath $target) { throw 'Directory still exists' }"
+        )
+        stopped = (
+            ("PowerShell", codex),
+            ("PowerShell", f"$item = Get-Item '{self.other}'; Remove-Item $item -Recurse"),
+            ("PowerShell", f"Remove-Item (Resolve-Path '{self.other}') -Recurse"),
+            ("PowerShell", f"$t = Get-Item -LiteralPath '{self.other}' -Force\nRemove-Item $t.FullName -Recurse"),
+            ("PowerShell", f"Get-Item '{self.other}' | Remove-Item -Recurse"),
+            ("PowerShell", f"$t = '{self.other}'; $t | Remove-Item -Recurse"),
+            ("Bash", f'd="{other}"; rm -rf "$d"'),
+            ("Bash", f"d='{other}' && rm -rf \"$d\""),
+            ("Bash", f'd="{other}"; r="$(realpath "$d")"; rm -rf "$r"'),
+        )
+        allowed = (
+            ("PowerShell", f"$d = '{self.root}'; $d = Join-Path $d 'dist'; Remove-Item $d -Recurse"),
+            ("PowerShell", f"$d = (Resolve-Path '{self.root}').Path; Remove-Item \"$d\\dist\" -Recurse"),
+            ("PowerShell", f"$d = '{self.root}' + '/dist'; Remove-Item $d -Recurse"),
+            ("PowerShell", f"$d = Get-Item '{self.root}'; Remove-Item (Join-Path $d.FullName 'dist') -Recurse"),
+            ("PowerShell", f"Get-ChildItem '{self.root}' -Filter *.log | Remove-Item"),
+            ("Bash", f'd="{own}"; rm -rf "$d/dist"'),
+            ("Bash", f'd="{own}"; d="$d/dist"; rm -rf "$d"'),
+            ("Bash", f'd="{own}"; o="$(realpath "$d")/dist"; rm -rf "$o"'),
+        )
+        for name, command in stopped:
+            with self.subTest(command=command):
+                self.assertIn("would remove or move project", self.refusal(self.shell("claude", command, name=name)))
+        for name, command in allowed:
+            with self.subTest(command=command):
+                self.assertIsNone(self.shell("claude", command, name=name))
+
+    def test_copy_and_move_expand_patterns_in_the_source_folder(self):
+        dist = self.root / "dist"
+        dist.mkdir()
+        (dist / "output.txt").touch()
+        for tool in guard_hook.TOOLS:
+            for command in ("cp -r dist/* .", "mv dist/* ."):
+                with self.subTest(tool=tool, command=command):
+                    rules = dist / "AGENTS.md"
+                    rules.unlink(missing_ok=True)
+                    self.assertIsNone(self.shell(tool, command))
+                    rules.touch()
+                    self.assertIn(str(self.root / "AGENTS.md"), self.refusal(self.shell(tool, command)))
+
+    def test_unresolvable_shell_target_does_not_warn_or_hide_other_targets(self):
+        remote = self.root / "me@host:/srv/a.txt"
+        original = guard_hook.locations
+
+        def locations(path, kind):
+            if path == remote:
+                raise guard.GuardError("Unresolvable target")
+            return original(path, kind)
+
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool), mock.patch.object(guard_hook, "locations", side_effect=locations):
+                scp = "scp a.txt me@host:/srv/a.txt"
+                self.assertIsNone(self.shell(tool, scp))
+                self.assertIsNone(self.shell(tool, scp, kind="PostToolUse"))
+                self.refusal(self.shell(tool, scp + "; touch AGENTS.md"))
+                self.assertEqual(self.edit(tool, remote), {"systemMessage": guard_hook.WARNING})
+
+    def test_linked_worktree_uses_the_same_project_identity(self):
+        root = init_repo(self.root)
+        subprocess.run(["git", "add", "."], cwd=root, check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-qm", "base"], cwd=root, check=True, capture_output=True)
+        worktree = self.tmp / "linked"
+        subprocess.run(
+            ["git", "worktree", "add", "-qb", "linked", str(worktree)], cwd=root, check=True, capture_output=True
+        )
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                self.assertIsNone(self.edit(tool, worktree / "file", cwd=root))
+                self.refusal(self.edit(tool, worktree / "AGENTS.md"))
+                self.refusal(self.shell(tool, f"rm {quoted(worktree / '.git')}"))
+                self.refusal(self.edit(tool, worktree / "file", cwd=self.other, session="other"))
+                self.assertIsNone(self.shell(tool, f"sk8r guard allow {quoted(root)}", session="other"))
+                self.assertIsNone(self.edit(tool, worktree / "file", session="other"))
+
+    def test_workspace_projects_and_two_levels_of_removal(self):
+        workspace = self.tmp / "workspace"
+        mapped = workspace / "area" / "mapped"
+        mapped.mkdir(parents=True)
+        (workspace / ".workspace").mkdir()
+        (workspace / guard.WORKSPACE_MAP).write_text('[projects.demo]\npath = "area/mapped"\n', encoding="utf-8")
+        ancestor = self.tmp / "removal"
+        nested = self.make(ancestor / "one" / "two")
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                self.refusal(self.edit(tool, mapped / "file"))
+                self.refusal(self.shell(tool, f"rm -rf {quoted(workspace)}"))
+                self.assertIn(str(nested), self.refusal(self.shell(tool, f"rm -rf {quoted(ancestor)}")))
+
+    def test_known_project_deep_in_a_removal_target(self):
+        ancestor = self.tmp / "removal"
+        nested = self.make(ancestor / "one" / "two" / "three")
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                self.assertIsNone(self.shell(tool, "pwd", cwd=nested, session="nested"))
+                self.assertIn(str(nested), self.refusal(self.shell(tool, f"rm -rf {quoted(ancestor)}")))
+
+    def test_off_and_temporary_projects_are_left_alone(self):
+        copy = self.make(self.temp / "copy")
+        off = self.make(self.tmp / "off", CONFIG + 'guard = "off"\n')
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                for root in (copy, off):
+                    self.assertIsNone(self.edit(tool, root / "AGENTS.md"))
+                    self.assertIsNone(self.shell(tool, f"rm -rf {quoted(root)}"))
+                config = self.other / "sk8r.toml"
+                config.write_text(CONFIG, encoding="utf-8")
+                self.refusal(self.edit(tool, self.other / "file"))
+                config.write_text(CONFIG + 'guard = "off"\n', encoding="utf-8")
+                self.assertIsNone(self.edit(tool, self.other / "file"))
+
+    def test_missing_team_and_unreadable_config(self):
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                config = self.root / "sk8r.toml"
+                config.write_text("[project]\n", encoding="utf-8")
+                self.assertIsNone(self.edit(tool, self.root / "AGENTS.md"))
+                self.assertIsNone(self.edit(tool, config))
+                config.write_bytes(b"\xff")
+                self.refusal(self.edit(tool, config))
+                self.assertNotIn("hookSpecificOutput", self.edit(tool, self.root / "AGENTS.md") or {})
+
+    def test_read_only_unknown_model_pack_init_and_handed_over_branch(self):
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                self.assertIsNone(self.shell(tool, f"cd {quoted(self.other)}; cat AGENTS.md", session="first"))
+                self.assertIsNone(self.edit(tool, self.root / "new", session="unknown-model"))
+                self.assertIsNone(self.shell(tool, "sk8r pack init", session="setup"))
+                (self.root / "TODO.md").write_text(
+                    "# Plan\n- [ ] Work · `assigned_to: someone-else` · `branch: handed-over`\n", encoding="utf-8"
+                )
+                self.assertIsNone(self.edit(tool, self.root / "README.md", session="lead"))
+
+    def test_warns_and_allows_missing_chat_and_failed_check(self):
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                allowed = {"systemMessage": guard_hook.WARNING}
+                self.assertEqual(self.edit(tool, self.root / "AGENTS.md", session=""), allowed)
+                self.assertEqual(self.edit(tool, self.root / "AGENTS.md", cwd="relative"), allowed)
+                with mock.patch.object(guard_hook, "read_store", side_effect=OSError):
+                    self.assertEqual(self.edit(tool, self.root / "AGENTS.md"), allowed)
+                done = subprocess.run(
+                    [sys.executable, "-m", "sk8r.guard_hook", tool],
+                    input=b"broken json",
+                    capture_output=True,
+                    env=source_env(),
+                    check=True,
+                )
+                self.assertEqual(json.loads(done.stdout), allowed)
+                self.assertEqual(done.stderr, b"")
+
+    def test_concurrent_first_events_keep_one_complete_cwd_and_expire_old_chats(self):
+        directory = context_cache.state_directory() / "guard-chats"
+        directory.mkdir(parents=True)
+        obsolete = directory / "obsolete.json"
+        obsolete.write_text("{}", encoding="utf-8")
+        old = time() - guard_hook._CHAT_LIFETIME - 100
+        os.utime(obsolete, (old, old))
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool), ThreadPoolExecutor(2) as pool:
+                calls = [pool.submit(self.shell, tool, "pwd", cwd=root) for root in (self.root, self.other)]
+                self.assertEqual([call.result() for call in calls], [None, None])
+                writes = [self.edit(tool, root / "file") for root in (self.root, self.other)]
+                self.assertEqual(sum(answer is None for answer in writes), 1)
+        self.assertFalse(obsolete.exists())
+
+    def test_patch_move_and_powershell_named_paths(self):
+        (self.root / ".git").mkdir()
+        patch = f"*** Begin Patch\n*** Update File: {self.root / '.git'}\n*** Move to: harmless\n*** End Patch"
+        self.refusal(guard_hook.respond("codex", self.event("codex", name="apply_patch", command=patch)))
+        self.refusal(self.shell("claude", "Set-Content -LiteralPath AGENTS.md -Value x", name="PowerShell"))
+        self.refusal(self.shell("claude", "Move-Item -LiteralPath .git -Destination moved", name="PowerShell"))
+
+    def test_shell_parser_leaves_opaque_writes_to_the_notice(self):
+        for cmd in ("python -c 'write something'", "git reset --hard", "Get-Content AGENTS.md", "sk8r pack init"):
+            self.assertFalse(read_command(cmd, self.root, powershell=True).writes)
+        self.assertEqual(read_command("sed -i s/old/new/ AGENTS.md", self.root).writes[0].path, self.root / "AGENTS.md")
 
 
-class CommitTests(GuardTestCase):
-    def test_an_ai_session_cannot_commit_a_changed_agreement_and_a_person_can(self):
-        path = self.root / "AGENTS.md"
-        path.write_text("changed", encoding="utf-8")
-        self.git(self.root, "add", "AGENTS.md")
-        path.write_bytes(b"# Rules\n")  # only the staged copy differs
+class RuleHistoryTests(GuardTestCase):
+    def test_git_checkout_changes_are_saved_without_a_notice_or_flag(self):
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                rules = self.root / "AGENTS.md"
+                command = f"git -C {quoted(self.root)} switch other"
+                self.assertIsNone(self.shell(tool, command, cwd=self.tmp))
+                rules.write_text(f"Branch {tool}\n", encoding="utf-8")
+                self.assertIsNone(self.shell(tool, command, cwd=self.tmp, kind="PostToolUse"))
+                entry = guard.read_store()[1]["projects"][guard.key(self.root)]
+                self.assertIsNone(entry["restore"])
+                self.assertEqual(entry["versions"][-1]["AGENTS.md"], f"Branch {tool}\n")
 
-        def hook():
-            err = io.StringIO()
-            with contextlib.redirect_stderr(err):
-                return hooks.refresh_hook(self.root), err.getvalue()
+    def test_restore_finds_newest_different_snapshot_after_allowed_file_edit(self):
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                rules = self.root / "AGENTS.md"
+                self.make(self.root)
+                self.assertIsNone(self.shell(tool, "sk8r guard allow rules"))
+                rules.write_text(f"Saved {tool}\n", encoding="utf-8")
+                self.assertIsNone(self.edit(tool, rules))
+                rules.write_text(f"Edited {tool}\n", encoding="utf-8")
+                self.assertIsNone(self.shell(tool, "pwd"))
+                code, out, err = self.terminal("restore", "--project", str(self.root), answer="y")
+                self.assertEqual(code, 0, err)
+                self.assertIn(f"-Saved {tool}", out)
+                self.assertIn(f"+Edited {tool}", out)
+                self.assertEqual(rules.read_text(encoding="utf-8"), f"Saved {tool}\n")
+                copies = (context_cache.state_directory() / "guard-evidence").glob("*/AGENTS.md")
+                self.assertIn(f"Edited {tool}\n", [copy.read_text(encoding="utf-8") for copy in copies])
 
-        code, message = hook()
-        self.assertEqual(code, 0)
-        self.assertIn("differs from the approved version", message)
+    def test_human_change_is_accepted_and_hidden_ai_change_notices_and_restores(self):
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                rules = self.root / "AGENTS.md"
+                command = "python -c 'opaque'"
+                self.assertIsNone(self.shell(tool, command))
+                rules.write_text(f"Human {tool}\n", encoding="utf-8")
+                self.assertIsNone(self.shell(tool, command))
+                self.assertIsNone(self.shell(tool, command, kind="PostToolUse"))
+                self.assertIsNone(self.shell(tool, command))
+                rules.write_text(f"AI {tool}\n", encoding="utf-8")
+                notice = self.shell(tool, command, kind="PostToolUse")
+                self.assertEqual(
+                    notice, {"systemMessage": "AGENTS.md changed during this command. To undo: `sk8r guard restore`."}
+                )
+                self.assertIsNone(self.shell(tool, command, kind="PostToolUse"))
+                code, out, err = self.terminal("restore", "--project", str(self.root), answer="y")
+                self.assertEqual(code, 0, err)
+                self.assertIn(f"-Human {tool}", out)
+                self.assertIn(f"+AI {tool}", out)
+                self.assertEqual(rules.read_text(encoding="utf-8"), f"Human {tool}\n")
+                copies = (context_cache.state_directory() / "guard-evidence").glob("*/AGENTS.md")
+                self.assertIn(f"AI {tool}\n", [copy.read_text(encoding="utf-8") for copy in copies])
+
+    def test_pack_init_reports_creation_of_a_missing_rule_file(self):
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                rules = self.root / "AGENTS.md"
+                rules.unlink()
+                self.assertIsNone(self.shell(tool, "sk8r pack init"))
+                rules.write_text("Generated\n", encoding="utf-8")
+                self.assertEqual(
+                    self.shell(tool, "sk8r pack init", kind="PostToolUse"),
+                    {"systemMessage": "AGENTS.md changed during this command. To undo: `sk8r guard restore`."},
+                )
+
+    def test_pack_init_in_a_new_git_project_can_restore_the_pre_adoption_files(self):
+        for tool in guard_hook.TOOLS:
+            with self.subTest(tool=tool):
+                root = init_repo(self.tmp / tool)
+                rule = root / "AGENTS.md"
+                rule.write_text("Original rules\n", encoding="utf-8")
+                self.assertIsNone(self.shell(tool, "sk8r pack init", cwd=root))
+                self.assertIsNone(self.shell(tool, f"rm -rf {quoted(root)}", cwd=root))
+                self.make(root)
+                notice = self.shell(tool, "sk8r pack init", cwd=root, kind="PostToolUse") or {}
+                for name in ("sk8r.toml", "AGENTS.md", "CLAUDE.md"):
+                    self.assertIn(name, notice["systemMessage"])
+                self.assertEqual(self.terminal("restore", "--project", str(root), answer="y")[0], 0)
+                self.assertFalse((root / "sk8r.toml").exists())
+                self.assertFalse((root / "CLAUDE.md").exists())
+                self.assertEqual(rule.read_text(encoding="utf-8"), "Original rules\n")
+
+    def legacy_store(self):
+        old = {"sk8r.toml": CONFIG, "AGENTS.md": "Approved rules\n", "CLAUDE.md": "Entry\n"}
+        filename = guard.store_path()
+        filename.parent.mkdir(parents=True)
+        filename.write_text(
+            json.dumps(
+                {
+                    "guard_version": 1,
+                    "projects": {
+                        guard.key(self.root): {
+                            "root": str(self.root),
+                            "project": self.root.name,
+                            "approved": "old",
+                            "files": old,
+                        },
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        return old
+
+    def test_legacy_store_keeps_approved_copy_and_history_keeps_ten(self):
+        old = self.legacy_store()
+        self.assertIsNone(self.shell("claude", "pwd"))
+        data = json.loads(guard.store_path().read_bytes())
+        self.assertEqual(data["guard_version"], 2)
+        self.assertEqual(data["projects"][guard.key(self.root)]["versions"][0], old)
+        for version in range(12):
+            (self.root / "AGENTS.md").write_text(str(version), encoding="utf-8")
+            self.assertIsNone(self.shell("codex", "pwd"))
+        versions = guard.read_store()[1]["projects"][guard.key(self.root)]["versions"]
+        self.assertEqual([snapshot["AGENTS.md"] for snapshot in versions], [str(v) for v in range(2, 12)])
+
+    def test_restore_requires_person_at_terminal_and_preserves_declined_file(self):
+        self.legacy_store()
+        args = ("restore", "--project", str(self.root))
         with mock.patch.dict(os.environ, {"CLAUDECODE": "1"}):
-            code, message = hook()
-            self.assertEqual(code, hooks.PULSE_REFUSED)
-            self.assertIn("AGENTS.md", message)
-            self.git(self.root, "reset", "-q")
-            self.assertEqual(hook()[0], 0)
-
-
-class OwnerCommandTests(GuardTestCase):
-    def test_only_a_person_at_a_terminal_approves(self):
-        root = self.make("fresh")
-        with mock.patch.object(guard_command.sys, "stdin", mock.Mock(isatty=lambda: False)):
-            code, _, err = run_cli("guard", "approve", "--project", str(root))
+            code, _, err = self.terminal(*args, answer="y")
         self.assertEqual(code, 1)
-        self.assertIn("only the owner", err)
-        with mock.patch.dict(os.environ, {"CLAUDECODE": "1"}):
-            self.assertEqual(self.owner("approve", "--project", str(root), answer="fresh")[0], 1)
-        self.assertEqual(self.owner("approve", "--project", str(root), answer="yes")[0], 1)
-        self.assertBlocked("not-approved", "lead-model", root / "src/a.py")
-        self.approve(root)
-        self.assertAllowed("lead-model", root / "src/a.py")
+        self.assertIn("yourself in a terminal", err)
+        self.assertEqual(self.terminal(*args, answer="n")[0], 1)
+        self.assertEqual((self.root / "AGENTS.md").read_text(encoding="utf-8"), "Old rules\n")
 
-    def test_restore_keeps_the_evidence(self):
-        path = self.root / "AGENTS.md"
-        path.write_bytes(b"# Mine\r\n")
-        (self.root / "CLAUDE.md").write_bytes(b"new")
-        code, out, _ = self.owner("restore", "--project", str(self.root), answer="no")
-        self.assertEqual((code, path.read_bytes()), (1, b"# Mine\r\n"))
-        self.assertIn("+# Mine", out)
-        code, out, err = self.owner("restore", "--project", str(self.root), answer="demo")
-        self.assertEqual(code, 0, out + err)
-        self.assertEqual(path.read_bytes(), b"# Rules\r\n")
-        self.assertFalse((self.root / "CLAUDE.md").exists())
-        kept = {item.name: item.read_bytes() for item in (self.user / "state").rglob("*.md")}
-        self.assertEqual(kept, {"AGENTS.md": b"# Mine\r\n", "CLAUDE.md": b"new"})
-        self.assertAllowed("lead-model", "src/a.py")
 
-    def test_approving_a_change_shows_it(self):
-        (self.root / "AGENTS.md").write_text("# New rules\n", encoding="utf-8")
-        _, out, _ = self.owner("approve", "--project", str(self.root), answer="demo")
-        self.assertIn("-# Rules", out)
-        self.assertIn("+# New rules", out)
-        self.assertAllowed("lead-model", "src/a.py")
+class GuardCommandTests(GuardTestCase):
+    def test_obsolete_commands_accept_old_arguments_and_allow_explains_without_writing(self):
+        for args in (
+            ("approve", "--project", str(self.root)),
+            ("forget", "--project", str(self.root)),
+            ("check", "--agent", "old", "--project", str(self.root), "AGENTS.md"),
+        ):
+            code, out, err = run_cli("guard", *args)
+            self.assertEqual(code, 0, err)
+            self.assertIn("no longer needed", out)
+        code, out, err = run_cli("guard", "check", "--agent", "x", "--json")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(json.loads(out)["allowed"])
+        self.assertEqual(
+            run_cli("guard", "allow", "rules")[1],
+            "Now try the change again: the guard lets this chat change rules.\n"
+            "If it is still stopped, run this command once more with nothing else in the same call.\n",
+        )
+        self.assertFalse(guard.store_path().exists())
+        self.assertFalse(context_cache.state_directory().exists())
 
-    def test_forget_and_status(self):
-        code, out, _ = run_cli("guard", "status", "--project", str(self.root), "--json")
-        self.assertEqual((code, json.loads(out)["state"]), (0, "approved"))
-        self.assertEqual(self.owner("forget", "--project", str(self.root), answer="demo")[0], 0)
-        code, out, _ = run_cli("guard", "status", "--project", str(self.root), "--json")
-        self.assertEqual((code, json.loads(out)["state"]), (1, "not-approved"))
+    def test_install_updates_old_claude_group_in_place_and_leaves_codex_bytes(self):
+        claude = guard_command.settings_path("claude")
+        claude.parent.mkdir(parents=True)
+        groups = guard_command.hook_groups("claude")
+        groups["PreToolUse"]["hooks"][0]["onFailure"] = "block"
+        other = {"matcher": "Edit", "hooks": [{"command": "a different hook"}]}
+        settings = {
+            "keep": True,
+            "hooks": {"PreToolUse": [other, groups["PreToolUse"]], "PostToolUse": [groups["PostToolUse"]]},
+        }
+        claude.write_text(json.dumps(settings), encoding="utf-8")
+        root = ("--project", str(self.root))
+        code, out, err = run_cli("guard", "status", "--json", *root)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["updates_needed"], ["claude"])
+        self.assertIn("install claude", run_cli("guard", "status", *root)[1])
+        self.assertEqual(run_cli("guard", "install", "claude", "--dry-run")[0], 0)
+        self.assertEqual(json.loads(claude.read_bytes()), settings)
+        self.assertEqual(run_cli("guard", "install", "claude", "--yes")[0], 0)
+        del groups["PreToolUse"]["hooks"][0]["onFailure"]
+        self.assertEqual(json.loads(claude.read_bytes()), settings)
+        self.assertEqual(json.loads(run_cli("guard", "status", "--json", *root)[1])["updates_needed"], [])
+        self.assertEqual(self.terminal("uninstall", "claude", answer="n")[0], 1)
+        self.assertEqual(self.terminal("uninstall", "claude", answer="y")[0], 0)
+        self.assertEqual(json.loads(claude.read_bytes()), {"keep": True, "hooks": {"PreToolUse": [other]}})
 
-    def test_check_answers_for_tools_without_a_hook(self):
-        target = str(self.root / "README.md")
-        code, out, _ = run_cli("guard", "check", "--agent", "builder-1", "--json", target)
-        self.assertEqual((code, json.loads(out)["code"]), (1, "record"))
-        self.assertEqual(run_cli("guard", "check", "--agent", "builder-1", "--project", str(self.root))[0], 0)
-        self.assertEqual(run_cli("guard", "check", "--agent", "stranger", "--project", str(self.root))[0], 1)
-
-    def test_install_keeps_other_settings_and_uninstall_is_the_owners(self):
-        for tool in ("claude", "codex"):
-            target = guard_command.settings_path(tool)
-            target.parent.mkdir(parents=True)
-            before = {"theme": "dark", "hooks": {"PreToolUse": [{"matcher": "Read", "hooks": []}]}}
-            target.write_text(json.dumps(before), encoding="utf-8")
-            self.assertEqual(run_cli("guard", "install", tool, "--dry-run")[0], 0)
-            self.assertEqual(run_cli("guard", "install", tool)[0], 1, "needs a confirmation")
-            self.assertEqual(json.loads(target.read_text(encoding="utf-8")), before)
-            self.assertEqual(run_cli("guard", "install", tool, "--yes")[0], 0)
-            data = json.loads(target.read_text(encoding="utf-8"))
-            self.assertEqual(data["theme"], "dark")
-            self.assertEqual(len(data["hooks"]["PreToolUse"]), 2)
-            self.assertIn("already installed", run_cli("guard", "install", tool, "--yes")[1])
-            self.assertEqual(run_cli("guard", "uninstall", tool)[0], 1)
-            self.assertEqual(self.owner("uninstall", tool, answer=tool)[0], 0)
-            self.assertEqual(json.loads(target.read_text(encoding="utf-8")), before)
+        codex = guard_command.settings_path("codex")
+        codex.parent.mkdir(parents=True)
+        old_codex = (
+            b'{"hooks":{"PreToolUse":[{"matcher":"^(Bash|apply_patch)$","hooks":'
+            b'[{"type":"command","timeout":30,"command":"sk8r-guard-hook codex"}]}],'
+            b'"PostToolUse":[{"matcher":"^Bash$","hooks":'
+            b'[{"type":"command","timeout":30,"command":"sk8r-guard-hook codex"}]}]}}\r\n'
+        )
+        codex.write_bytes(old_codex)
+        self.assertEqual(run_cli("guard", "install", "codex", "--yes")[0], 0)
+        self.assertEqual(codex.read_bytes(), old_codex)

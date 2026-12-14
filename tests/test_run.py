@@ -2,7 +2,7 @@
 
 import unittest
 
-from support import run_cli
+from support import TempDirTestCase, init_repo, run_cli, write_config
 
 
 class RunNoticeTests(unittest.TestCase):
@@ -29,3 +29,18 @@ class RunNoticeTests(unittest.TestCase):
         self.assertEqual(
             err, "sk8r: launching moved to sk8r '--defaults=user defaults.toml' start dev phone '--project=my repo'\n"
         )
+
+
+class RunFindingsTests(TempDirTestCase):
+    def test_optional_hook_note_stays_in_doctor(self):
+        root = init_repo(self.tmp / "project")
+        write_config(
+            root,
+            'schema_version = 1\n[project]\nname = "sample"\n'
+            '[run.dev]\n[[run.dev.tabs]]\ntitle = "app"\ncommands = [["git", "--version"]]\n',
+        )
+        _, out, _ = run_cli("run", "--project", str(root), "--dry-run", "--t3", "off")
+        self.assertIn("block [repository-no-commit]", out)
+        self.assertNotIn("context-hook-missing", out)
+        _, out, _ = run_cli("doctor", "--project", str(root))
+        self.assertIn("context-hook-missing", out)

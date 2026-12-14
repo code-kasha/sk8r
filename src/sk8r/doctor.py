@@ -16,6 +16,7 @@ requires-missing/dir-missing/program-missing/profile-ready, setup-needed, python
 django-database-manual, django-database-changed, t3-file-stale/t3-file-invalid, t3-leftovers, preset-drift/preset-invalid,
 agents-lead-missing, claim-branch-missing, agents-block-stale, entry-file-missing,
 project-general, log-missing, general-run-profiles,
+context-hook-missing (info), context-hook-outdated/context-hook-unverified (warn), context-hook-ready (ok),
 folder-missing (warn), checkpoints-invalid (block), backup-missing (block), backup-stale (warn), backup-ready:
 with [folders], the backup gate (D39), checking checkpoints by size (sk8r checkpoint guard hashes every file).
 A general project ([project] kind = "general", Phase 8) ends after the records checks: project-general (ok),
@@ -45,7 +46,8 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from sk8r import __version__
-from sk8r.config import Config, ConfigError, load_config
+from sk8r.config import CONTEXT_TOOLS, Config, ConfigError, load_config
+from sk8r.context_install import hook_status
 from sk8r.django_db import MIGRATE, local_database
 from sk8r.git import GitError, run_git
 from sk8r.launchers import select_launcher
@@ -60,6 +62,7 @@ from sk8r.records import (
     resolve_records_branch,
 )
 from sk8r.requirements import uwsgi_requirements
+from sk8r.safewrite import SafeWriteError
 from sk8r.start import build_plan
 
 
@@ -103,7 +106,9 @@ class Report:
         if not summary:
             return self._describe_groups(self.findings)
 
-        by_level = {level: tuple(f for f in self.findings if f.level == level) for level in ("block", "warn", "ok")}
+        by_level = {
+            level: tuple(f for f in self.findings if f.level == level) for level in ("block", "warn", "info", "ok")
+        }
         counts = [f"{len(by_level['ok'])} ok"]
         for level, label in (("warn", "warning"), ("block", "block")):
             count = len(by_level[level])
@@ -122,7 +127,7 @@ class Report:
         lines = []
         for subject, group in subjects.items():
             lines.append(subject + ":")
-            for f in sorted(group, key=lambda f: {"block": 0, "warn": 1, "ok": 2}[f.level]):
+            for f in sorted(group, key=lambda f: {"block": 0, "warn": 1, "info": 2, "ok": 3}[f.level]):
                 lines.append(f"  {f.level} [{f.code}] {f.message}")
                 if f.level in ("block", "warn"):
                     lines.append(f"    Fix: {f.fix.text}")
@@ -211,7 +216,6 @@ def profile_findings(
     selected = config.run[profile]
     if selected.env is not None:
         from sk8r.appenv import inspect
-        from sk8r.safewrite import SafeWriteError
 
         try:
             _, _, missing, covered = inspect(root, selected.env)
@@ -691,6 +695,35 @@ def diagnose(
         )
         return Report(tuple(findings))
     add("config-ready", "ok", "repository", str(config.source), "No action needed.")
+    for tool in CONTEXT_TOOLS:
+        name = {"claude": "Claude Code", "codex": "Codex"}[tool]
+        command = ("sk8r", "context", "install", tool, "--dry-run")
+        preview = f"Run `{' '.join(command)}` to preview the change."
+        try:
+            status = hook_status(root, tool)
+        except (OSError, ValueError, RecursionError, SafeWriteError):
+            add("context-hook-unverified", "warn", name, "Could not verify the chat length hook.", preview, command)
+            continue
+        if status == "missing":
+            add(
+                "context-hook-missing",
+                "info",
+                name,
+                f"The optional chat length hook is missing. {preview}",
+                preview,
+                command,
+            )
+        elif status == "outdated":
+            add(
+                "context-hook-outdated",
+                "warn",
+                name,
+                "The chat length hook uses an older definition.",
+                preview,
+                command,
+            )
+        else:
+            add("context-hook-ready", "ok", name, "The chat length hook is current.", "No action needed.")
     try:
         records = resolve_records_branch(root, config.project)
     except RecordsBranchError as exc:
@@ -809,7 +842,6 @@ def diagnose(
         fix,
     )
     from sk8r import trust
-    from sk8r.safewrite import SafeWriteError
     from sk8r.t3 import build_scripts, owned_scripts, read_t3
 
     try:

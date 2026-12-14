@@ -36,6 +36,6 @@ jobs:
       - name: Types
         run: uv run basedpyright
       - name: Tests
-        run: uv run python -m unittest discover -s tests
+        run: uv run pytest -n auto
       - name: Build
         run: uv build

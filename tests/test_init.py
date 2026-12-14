@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tomllib
 import unittest
+from contextlib import chdir
 from importlib import resources
 from pathlib import Path
 from unittest import mock
@@ -59,6 +60,10 @@ class InitTestCase(TempDirTestCase):
 
     def init(self, *args: str) -> tuple[int, str, str]:
         return run_cli("init", "--project", str(self.root), *args)
+
+    def presets(self, *args: str) -> tuple[int, str, str]:
+        with chdir(self.root):
+            return run_cli("presets", *args)
 
 
 class PlanAndWriteTests(InitTestCase):
@@ -360,7 +365,7 @@ class InitCommandTests(InitTestCase):
                 args = ["--set", "python=plain"]
                 if node:
                     args.extend(["--set", f"node={node}"])
-                code, shown, err = run_cli("presets", "show", preset, *args)
+                code, shown, err = self.presets("show", preset, *args)
                 self.assertEqual((code, err), (0, ""))
                 code, preview, err = self.init("--preset", preset, *args, "--dry-run")
                 self.assertEqual((code, err), (0, ""))
@@ -378,7 +383,7 @@ class InitCommandTests(InitTestCase):
                 self.target.unlink()
 
     def test_presets_show_includes_only_selected_setup(self):
-        code, out, err = run_cli("presets", "show", "django-vite", "--set", "python=plain", "--set", "node=npm")
+        code, out, err = self.presets("show", "django-vite", "--set", "python=plain", "--set", "node=npm")
         self.assertEqual((code, err), (0, ""))
         self.assertIn('commands = [["npm", "install"]]', out)
         self.assertNotIn('"sync"', out)
@@ -506,7 +511,7 @@ class InitCommandTests(InitTestCase):
 class PresetsCommandTests(InitTestCase):
     def test_list(self):
         with mock.patch("sk8r.cli.get_terminal_size", return_value=os.terminal_size((80, 24))):
-            code, out, err = run_cli("presets", "list")
+            code, out, err = self.presets("list")
         self.assertEqual((code, err), (0, ""))
         for number, name in enumerate(
             ["django", "django-expo", "django-vite", "fastapi-vite", "node-next", "powershell-gui", "python-server"], 1
@@ -527,11 +532,8 @@ class PresetsCommandTests(InitTestCase):
         folder.mkdir(parents=True)
         source = resources.files("sk8r").joinpath("presets", "node-next.toml").read_text(encoding="utf-8")
         (folder / "ledger.toml").write_text(source.replace('name = "node-next"', 'name = "ledger"'), encoding="utf-8")
-        with (
-            mock.patch("sk8r.cli.find_root", return_value=self.root),
-            mock.patch("sk8r.cli.get_terminal_size", return_value=os.terminal_size((60, 24))) as size,
-        ):
-            code, out, err = run_cli("presets", "list")
+        with mock.patch("sk8r.cli.get_terminal_size", return_value=os.terminal_size((60, 24))) as size:
+            code, out, err = self.presets("list")
         self.assertEqual((code, err), (0, ""))
         size.assert_called_once_with(fallback=(80, 24))
         self.assertTrue(all(len(line) <= 60 for line in out.splitlines()), out)
@@ -554,7 +556,7 @@ class PresetsCommandTests(InitTestCase):
         )
 
     def test_a_number_selects_the_listed_preset_and_records_its_name(self):
-        code, out, err = run_cli("presets", "show", "3")
+        code, out, err = self.presets("show", "3")
         self.assertEqual((code, err), (0, ""))
         self.assertTrue(out.startswith("# Preset: django-vite\n"), out)
         self.assertEqual(
@@ -579,15 +581,14 @@ class PresetsCommandTests(InitTestCase):
     def test_numbers_out_of_range_and_digit_names(self):
         for selection in ("0", "8", "99999999999999999999999"):
             with self.subTest(selection=selection):
-                code, out, err = run_cli("presets", "show", selection)
+                code, out, err = self.presets("show", selection)
                 self.assertEqual((code, out), (1, ""))
                 self.assertIn(f"no preset number {selection}; choose 1-7 or a name (sk8r presets list)", err)
         folder = self.root / ".sk8r" / "presets"
         folder.mkdir(parents=True)
         source = resources.files("sk8r").joinpath("presets", "node-next.toml").read_text(encoding="utf-8")
         (folder / "2.toml").write_text(source.replace('name = "node-next"', 'name = "2"'), encoding="utf-8")
-        with mock.patch("sk8r.cli.find_root", return_value=self.root):
-            code, out, err = run_cli("presets", "show", "2")
+        code, out, err = self.presets("show", "2")
         # An exact name wins over a number, so a project preset named "2" stays reachable.
         self.assertEqual((code, err), (0, ""))
         self.assertNotIn("# Preset:", out)
@@ -595,11 +596,11 @@ class PresetsCommandTests(InitTestCase):
 
     def test_show_prints_exactly_the_rendered_toml(self):
         preset = load_preset("django-vite")
-        code, out, err = run_cli("presets", "show", "django-vite")
+        code, out, err = self.presets("show", "django-vite")
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(out, dump_profiles(preset.render()))
-        code, out, _ = run_cli(
-            "presets", "show", "django-vite", "--set", "python=poetry", "--set", "port=8001", "--rename", "dev=web"
+        code, out, _ = self.presets(
+            "show", "django-vite", "--set", "python=poetry", "--set", "port=8001", "--rename", "dev=web"
         )
         self.assertEqual(code, 0)
         self.assertEqual(
@@ -608,15 +609,15 @@ class PresetsCommandTests(InitTestCase):
         self.assertIn('["poetry", "run", "python", "manage.py", "runserver", "8001"]', out)
 
     def test_show_is_what_init_adds(self):
-        _, shown, _ = run_cli("presets", "show", "fastapi-vite", "--set", "app=api:app")
+        _, shown, _ = self.presets("show", "fastapi-vite", "--set", "app=api:app")
         self.assertEqual(self.init("--preset", "fastapi-vite", "--set", "app=api:app")[0], 0)
         self.assertTrue(self.target.read_bytes().decode("utf-8").endswith("--set app=api:app\n" + shown))
 
     def test_show_problems(self):
-        code, out, err = run_cli("presets", "show", "django-vit")
+        code, out, err = self.presets("show", "django-vit")
         self.assertEqual((code, out), (1, ""))
         self.assertIn("sk8r: presets: no preset named 'django-vit' (did you mean 'django-vite'?)", err)
-        code, out, err = run_cli("presets", "show", "django-vite", "--set", "node=bun", "--set", "port=99999")
+        code, out, err = self.presets("show", "django-vite", "--set", "node=bun", "--set", "port=99999")
         self.assertEqual((code, out), (1, ""))
         self.assertIn("sk8r: preset django-vite has 2 problems:", err)
         self.assertIn("--set node: 'bun' is not a choice; choices: pnpm, npm, yarn", err)

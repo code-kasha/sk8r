@@ -167,6 +167,15 @@ lines saved in the plan, which may be behind. `one_offs` contains active entries
 
 To give a fresh chat the Pulse as it starts, install the
 [Claude Code or Codex context hooks](briefing.md#turn-it-on-or-off). This is called **jack in**.
-The `SessionStart` hook matches `startup` and sends the Pulse line in
+On `startup`, the `SessionStart` hook sends the Pulse line in
 `hookSpecificOutput.additionalContext`. A flatlined Pulse also emits a `systemMessage` asking the
-agent to update it before starting work. The hook skips if it cannot read the Pulse within its time budget.
+agent to update it before starting work.
+
+The hook also checks the project's working `HANDOFF.md`, even in a project without a Pulse or a plan.
+It puts the handoff after the Pulse when both are available. It names up to five issues left, or asks
+the chat to read a plain handoff. An empty, settled or unreadable handoff adds nothing to the chat.
+See [how a planning chat writes the handoff](guard.md#a-chat-above-your-projects).
+
+After compaction, the same hook asks the chat to re-read the Pulse, the plan and the last log entries before
+going on. It includes the Pulse line if one is available. If you installed the hook with sk8r 1.7.0,
+[run the install command again](briefing.md#turn-it-on-or-off) to add the compaction reminder.

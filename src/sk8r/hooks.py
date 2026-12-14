@@ -32,10 +32,6 @@ class PulseRefusal(Exception):
     """The staged records fail Pulse check B or C."""
 
 
-class PolicyRefusal(PulseRefusal):
-    """An AI session is committing while the agreement differs from the approved one."""
-
-
 def template(name: str) -> str:
     """Read a shipped template."""
     return files("sk8r").joinpath("templates", name).read_text(encoding="utf-8-sig")
@@ -219,45 +215,8 @@ def _check_pulse(index: _Index, snapshot: Snapshot, staged_settings: dict[str, A
     return index
 
 
-def _check_policy(root: Path) -> None:
-    """Compare the staged and checked-out policy files with the copy the owner approved, if there is one.
-
-    This catches what the guard's tool hook can't see. A person is only told: committing is theirs to decide.
-    """
-    from sk8r import guard
-
-    checker = guard.Guard()
-    project = checker.project(root)
-    entry = checker.store.get(guard.key(project.main)) if project else None
-    if project is None or entry is None:
-        return
-    problems, config = checker.policy(project)
-    if config is not None and config.agents is not None and config.agents.guard == "off":
-        return
-    changed = [problem.file for problem in problems]
-    for file, approved in entry["files"].items():
-        try:
-            staged = guard.normal_text(run_git_bytes(["show", f":{file}"], root))
-        except (GitError, UnicodeDecodeError):
-            staged = None
-        # A policy file may be left out of Git, so one that isn't staged counts only when HEAD has it.
-        if staged is None and not run_git_bytes(["ls-tree", "--name-only", "HEAD", "--", file], root):
-            continue
-        if staged != approved:
-            changed.append(file)
-    if not changed:
-        return
-    names = ", ".join(dict.fromkeys(changed))
-    folder = project.main
-    advice = f"Owner: `sk8r guard restore --project {folder}`, or `sk8r guard approve --project {folder}`"
-    if guard.in_agent_session():
-        raise PolicyRefusal(f"Commit refused. {names} differs from the version the owner approved. {advice}.")
-    print(f"sk8r: warning: {names} differs from the approved version. {advice}.", file=sys.stderr)
-
-
 def _refresh(project: Path) -> None:
     root = find_root(project)
-    _check_policy(root)
     try:
         branch = run_git(["symbolic-ref", "--quiet", "--short", "HEAD"], root).strip()
     except GitError:

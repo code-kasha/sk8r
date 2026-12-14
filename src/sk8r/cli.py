@@ -113,16 +113,16 @@ def build_parser() -> argparse.ArgumentParser:
     observed.add_argument("--json", action="store_true", help="print aggregate observations as JSON")
     guard = command(
         "guard",
-        help="keep AI writers to the agreement the owner approved",
-        description="Check AI writes against each project's approved agreement. Only the owner approves or restores it.",
+        help="prevent accidental AI writes and project removal",
+        description="Catch accidental changes to team rules, writes in other projects, and project removal.",
     )
     guard_actions = guard.add_subparsers(dest="guard_action", metavar="<action>", required=True)
     for action, text in (
-        ("status", "show whether this project's agreement is the approved one"),
-        ("check", "check one agent's access to files"),
-        ("approve", "owner only: approve this project's agreement as it is now"),
-        ("restore", "owner only: put the approved agreement back"),
-        ("forget", "owner only: remove this project's approval"),
+        ("status", "show guard settings and hook installations"),
+        ("check", "no longer needed"),
+        ("approve", "no longer needed"),
+        ("restore", "restore the saved rules after reviewing the changes"),
+        ("forget", "no longer needed"),
     ):
         part = guard_actions.add_parser(action, help=text)
         part.add_argument("--project", type=Path, metavar="PATH", help="project directory (defaults to this one)")
@@ -140,6 +140,8 @@ def build_parser() -> argparse.ArgumentParser:
         if action == "install":
             part.add_argument("--dry-run", action="store_true", help="show the change without writing")
             part.add_argument("--yes", action="store_true", help="apply the change without a confirmation prompt")
+    allow = guard_actions.add_parser("allow", help="grant a pass for rules or a project in this chat")
+    allow.add_argument("target", metavar="rules|FOLDER")
     guide = command("guide", help="print the agent setup guide")
     guide.add_argument("--json", action="store_true", help="print the versioned guide as JSON")
 

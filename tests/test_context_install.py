@@ -65,7 +65,7 @@ class ContextInstallTest(unittest.TestCase):
                 code, output, error = self.run_command("install", tool, "--yes")
                 self.assertEqual((code, error), (0, ""))
                 if tool == "codex":
-                    for step in ("approve the project trust", "/hooks", "trust that hook", "T3 Code 0.1.14"):
+                    for step in ("approve the project trust", "/hooks", "trust that hook", "version 0.1.16"):
                         self.assertIn(step, output)
                 raw = target.read_bytes()
                 self.assertIn(b"\r\n", raw)
@@ -73,7 +73,7 @@ class ContextInstallTest(unittest.TestCase):
                 self.assertEqual(installed["hooks"]["Stop"], [])
                 self.assertEqual(installed["hooks"]["UserPromptSubmit"][0], other_group)
                 self.assertEqual(installed["hooks"]["SessionStart"], [context_install._group(tool, "SessionStart")])
-                self.assertEqual(installed["hooks"]["SessionStart"][0]["matcher"], "^startup$")
+                self.assertEqual(installed["hooks"]["SessionStart"][0]["matcher"], "^(startup|compact)$")
                 self.assertEqual(installed["unrelated"], original["unrelated"])
                 handler = installed["hooks"]["UserPromptSubmit"][1]["hooks"][0]
                 self.assertEqual(handler["timeout"], 1)
@@ -130,6 +130,31 @@ class ContextInstallTest(unittest.TestCase):
         with redirect_stdout(StringIO()):
             self.assertEqual(journal.undo(self.project, yes=True), 0)
         self.assertFalse(target.exists())
+
+    def test_update_remove_and_undo_startup_only_hooks(self) -> None:
+        for tool in ("claude", "codex"):
+            with self.subTest(tool=tool):
+                target = self.target(tool)
+                target.parent.mkdir()
+                prompt = context_install._group(tool)
+                legacy = {**context_install._group(tool, "SessionStart"), "matcher": "^startup$"}
+                other = {"matcher": "resume", "hooks": [{"type": "command", "command": "user-resume"}]}
+                original = {"hooks": {"UserPromptSubmit": [prompt], "SessionStart": [legacy, other]}}
+                raw = json.dumps(original).encode()
+                target.write_bytes(raw)
+                self.assertEqual(self.run_command("install", tool, "--dry-run")[0], 0)
+                self.assertEqual(target.read_bytes(), raw)
+                self.assertEqual(self.run_command("install", tool, "--yes")[0], 0)
+                hooks = json.loads(target.read_bytes())["hooks"]
+                self.assertEqual(hooks["SessionStart"], [context_install._group(tool, "SessionStart"), other])
+                with redirect_stdout(StringIO()):
+                    self.assertEqual(journal.undo(self.project, yes=True), 0)
+                self.assertEqual(target.read_bytes(), raw)
+                self.assertEqual(self.run_command("remove", tool, "--yes")[0], 0)
+                self.assertEqual(json.loads(target.read_bytes()), {"hooks": {"SessionStart": [other]}})
+                with redirect_stdout(StringIO()):
+                    self.assertEqual(journal.undo(self.project, yes=True), 0)
+                self.assertEqual(target.read_bytes(), raw)
 
     def test_install_builds_the_selected_cache_in_private_state(self) -> None:
         logs = self.claude_home / "projects" / "sample-project"

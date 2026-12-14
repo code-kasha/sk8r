@@ -9,16 +9,24 @@ New here? Read [Start here](start.md) to set up your first project in about ten 
 
 <a name="whats-new"></a>
 
-## What's new in 1.7.0
+## What's new in 1.7.1
 
-**sk8r-guard keeps AI writers to the agreement you approved.** Before Claude Code or Codex writes a file, it checks which
-project the file belongs to, whether the agreement is the one you approved, and whether this model may change the file. You are never checked. It is optional.
+**sk8r-guard is now a life jacket, not a lock.** It prevents three accidents: an AI changing your team's rules, an AI writing in
+another project, and an AI deleting a whole project. Everything else goes ahead, and there is nothing to approve any more.
 
-- [Set it up](guard.md#set-it-up): approve your projects, add the hook, trust it in Codex
-- [What it can and can't stop](guard.md#what-it-can-and-cant-stop): read this before you rely on it
-- [Where it has been tried](guard.md#where-it-has-been-tried)
+- [Put it on](guard.md#set-it-up), or take it off: one command each
+- [What it can't stop](guard.md#what-it-can-and-cant-stop)
+- [Why it works this way](guard.md#why): what 1.7.0 blocked, and what a day of real use taught us
 
-Updating changes nothing until you turn the guard on. Earlier versions are in the [changelog](../CHANGELOG.md).
+It is optional. If you already use it in Claude Code, run `sk8r guard install claude` once more after updating.
+
+Two smaller things help you move from one chat to the next:
+
+- **[Know when a chat gets long](briefing.md#chat-length-warning).** The warning can come earlier now. If the chat is compacted anyway, your AI
+  is told to read the plan and log again. Already use it? [Add the new part](briefing.md#turn-it-on-or-off).
+- **[See what was handed over](guard.md#a-chat-above-your-projects).** A new chat and `sk8r status` show what's left in the project's `HANDOFF.md`.
+
+Earlier versions are in the [changelog](../CHANGELOG.md).
 
 ## I want to ...
 
@@ -48,7 +56,7 @@ Updating changes nothing until you turn the guard on. Earlier versions are in th
 |---|---|
 | use several AI models on one project | [Several AI models on one project](agents.md) |
 | plan, hand off and review work with an AI team | [How to run a team of AI models with sk8r](workflow.md) |
-| stop AI writes that the project's agreement doesn't allow | [sk8r-guard](guard.md) |
+| stop an AI from changing the wrong project by accident | [sk8r-guard](guard.md) |
 | spell out what a local model's finished files should look like | [Checks written into a task](checks.md) |
 | save a local model's question and answer for the next chat | [When a local model has a question](questions.md) |
 | review what a local model saved and see when it stopped without a result | [When a local model is done](finish.md) |
@@ -114,9 +122,10 @@ Where supported, `--dry-run` previews, `--json` returns machine-readable output 
 | `sk8r shortcut <shell>` | Prints an optional `start` command for your terminal | No | [Run](run.md#reference) |
 | `sk8r team` | Shows each model, its role and its open tasks | No | [Agents](agents.md#reference) |
 | `sk8r team init`, `sk8r team refresh` | Adds the agreement between the models to `AGENTS.md`, or updates it | `init` after your yes, `refresh` on the records branch | [Agents](agents.md#reference) |
-| `sk8r guard status`, `sk8r guard check --agent <model> [file]` | Say whether the agreement is the approved one, and whether one agent may change a file | No | [Guard](guard.md#reference) |
-| `sk8r guard install claude\|codex`, `sk8r guard uninstall claude\|codex` | Add or remove the hook that checks AI writes in every project | That tool's user settings | [Guard](guard.md#reference) |
-| `sk8r guard approve`, `sk8r guard restore`, `sk8r guard forget` | Owner only: approve the agreement, put the approved one back, or remove the approval | Your approvals; `restore` the agreement files | [Guard](guard.md#reference) |
+| `sk8r guard status` | Says whether the guard is on, and where | No | [Guard](guard.md#reference) |
+| `sk8r guard install claude\|codex`, `sk8r guard uninstall claude\|codex` | Puts the guard on in that AI tool, or takes it off | That tool's user settings, after your yes | [Guard](guard.md#reference) |
+| `sk8r guard restore` | Shows what changed in your team's rules, and puts an earlier version back | The rule files, after your yes | [Guard](guard.md#reference) |
+| `sk8r guard allow rules`, `sk8r guard allow <folder>` | For the AI: you asked for this change in this chat | No | [Guard](guard.md#reference) |
 | `sk8r brief <task>` | Prints the first message for the model that gets this task | Records when a local task was given out in Git's private folder | [Agents](agents.md#reference) |
 | `sk8r step new <branch> --from <base>` | Starts a task on its own Git branch | After your yes | [Agents](agents.md#reference) |
 | `sk8r step check <branch> --from <base>` | Reviews what was done there | No | [Agents](agents.md#reference) |

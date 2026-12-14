@@ -21,6 +21,7 @@ FALLBACK = 100_000
 SAMPLE_AGE = 30 * 24 * 60 * 60
 CURRENT_BYTES = 1024 * 1024
 HEADER_BYTES = 128 * 1024
+_HISTORY_LINE_BYTES = 8 * 1024 * 1024
 
 Record = dict[str, Any]
 
@@ -99,6 +100,30 @@ def read_tail(path: Path, limit: int, deadline: float, hints: tuple[bytes, ...])
                 yield item
 
 
+def _read_records(path: Path, limit: int | None, deadline: float, hints: tuple[bytes, ...]) -> Iterator[Record]:
+    if limit is not None:
+        yield from read_tail(path, limit, deadline, hints)
+        return
+    if not _is_regular(path):
+        return
+    with path.open("rb") as stream:
+        remaining = stream.seek(0, os.SEEK_END)
+        stream.seek(0)
+        continuing_line = False
+        while remaining and monotonic() < deadline:
+            line = stream.readline(min(remaining, _HISTORY_LINE_BYTES))
+            if not line:
+                break
+            remaining -= len(line)
+            complete = line.endswith(b"\n")
+            if complete and not continuing_line and any(hint in line for hint in hints):
+                item = _record(line)
+                if item:
+                    yield item
+            # Skip the rest of a record too large for the bounded line buffer.
+            continuing_line = not complete
+
+
 def _sample(usage: Usage, timestamp: object) -> Sample | None:
     if not isinstance(timestamp, str):
         return None
@@ -109,10 +134,10 @@ def _sample(usage: Usage, timestamp: object) -> Sample | None:
         return None
 
 
-def _claude(path: Path, limit: int, deadline: float) -> Transcript:
+def _claude(path: Path, limit: int | None, deadline: float) -> Transcript:
     current = None
     samples = []
-    for item in read_tail(path, limit, deadline, (b'"assistant"', b'"compact_boundary"')):
+    for item in _read_records(path, limit, deadline, (b'"assistant"', b'"compact_boundary"')):
         if item.get("isSidechain"):
             continue
         if item.get("subtype") == "compact_boundary":
@@ -152,7 +177,7 @@ def _codex_metadata(path: Path) -> Record:
     return table(item.get("payload")) if item.get("type") == "session_meta" else {}
 
 
-def _codex(path: Path, limit: int, deadline: float) -> Transcript:
+def _codex(path: Path, limit: int | None, deadline: float) -> Transcript:
     meta = _codex_metadata(path)
     version = string(meta.get("cli_version"))
     cwd = string(meta.get("cwd"))
@@ -161,7 +186,7 @@ def _codex(path: Path, limit: int, deadline: float) -> Transcript:
     current = None
     regular_turn = None
     samples = []
-    for item in read_tail(
+    for item in _read_records(
         path,
         limit,
         deadline,
@@ -217,8 +242,8 @@ def normalized_path(value: str | None) -> str | None:
     return os.path.normcase(os.path.normpath(value)) if value and Path(value).is_absolute() else None
 
 
-def read_transcript(tool: str, path: Path, deadline: float, *, limit: int = CURRENT_BYTES) -> Transcript:
-    """Read complete lines from a capped tail, with a capped Codex metadata lookup."""
+def read_transcript(tool: str, path: Path, deadline: float, *, limit: int | None = CURRENT_BYTES) -> Transcript:
+    """Read a capped tail by default, or stream the file when the history scan passes no limit."""
     if tool == "claude":
         return _claude(path, limit, deadline)
     if tool == "codex":

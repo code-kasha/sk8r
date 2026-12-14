@@ -213,7 +213,7 @@ class AgentsSettings:
     records: tuple[str, ...] = ()
     never_create: tuple[str, ...] = ()
     checks: tuple[str, ...] = ()
-    guard: str = "on"  # "off" stops sk8r-guard here, once the owner has approved the change (Phase 15)
+    guard: str = "on"  # "off" stops sk8r-guard here, as soon as the setting is read (Phase 15)
 
 
 @dataclass(frozen=True)
@@ -281,6 +281,7 @@ class Config:
     share_include: tuple[PurePosixPath, ...] = ()  # [share] include: explicit project files
     compaction_tokens: dict[str, dict[str, int]] = field(default_factory=dict)
     pulse: str | None = None  # [plan] pulse: the title of the root plan file's generated Pulse section (P3)
+    warn_at_tokens: int | None = None
 
     def teammate(self, identifier: str) -> tuple[str, Teammate] | None:
         """The ``(key, teammate)`` whose identifier is ``identifier``, or ``None``."""
@@ -359,14 +360,16 @@ def parse_config(data: dict[str, Any], *, source: Path, root: Path | None = None
     return config
 
 
-def parse_context_settings(data: dict[str, Any], source: Path) -> dict[str, dict[str, int]]:
+def parse_context_settings(data: dict[str, Any], source: Path) -> tuple[dict[str, dict[str, int]], int | None]:
     """Read just the hook's settings without loading user defaults or resolving project paths."""
     if type(data.get("schema_version")) is not int or data["schema_version"] != SCHEMA_VERSION:
         raise ConfigError(source, [Issue("schema_version", f"must be {SCHEMA_VERSION}")])
     validator = _Validator(None)
     result = validator.context(data.get("context", {}))
-    if validator.issues:
-        raise ConfigError(source, validator.issues)
+    # A typo in the warning threshold leaves the default warning available.
+    issues = [issue for issue in validator.issues if issue.location != "context.warn_at_tokens"]
+    if issues:
+        raise ConfigError(source, issues)
     return result
 
 
@@ -513,7 +516,7 @@ class _Validator:
         folders = self.folders(data.get("folders", {}))
         checkpoints_dir = self.checkpoints(data["checkpoints"]) if "checkpoints" in data else None
         share_include = self.share(data["share"]) if "share" in data else ()
-        compaction_tokens = self.context(data.get("context", {}))
+        compaction_tokens, warn_at_tokens = self.context(data.get("context", {}))
         pulse = None
         plan_table = self.table(data.get("plan", {}), "plan")
         if plan_table is not None:
@@ -543,18 +546,22 @@ class _Validator:
             share_include=share_include,
             compaction_tokens=compaction_tokens,
             pulse=pulse,
+            warn_at_tokens=warn_at_tokens,
         )
 
-    def context(self, value: Any) -> dict[str, dict[str, int]]:
+    def context(self, value: Any) -> tuple[dict[str, dict[str, int]], int | None]:
         table = self.table(value, "context")
         result: dict[str, dict[str, int]] = {}
         if table is None:
-            return result
-        self.keys(table, "context", ("compaction_tokens",))
+            return result, None
+        self.keys(table, "context", ("compaction_tokens", "warn_at_tokens"))
+        warning = (
+            self.token_count(table["warn_at_tokens"], "context.warn_at_tokens") if "warn_at_tokens" in table else None
+        )
         location = "context.compaction_tokens"
         tools = self.table(table.get("compaction_tokens", {}), location)
         if tools is None:
-            return result
+            return result, warning
         self.keys(tools, location, CONTEXT_TOOLS)
         for tool in CONTEXT_TOOLS:
             if tool not in tools:
@@ -565,12 +572,16 @@ class _Validator:
                 where = f"{location}.{tool}.{model}"
                 if not _MODEL_ID.fullmatch(model):
                     self.problem(where, "must be a model identifier")
-                if type(point) is not int or point < 1:
-                    self.problem(where, "must be a positive integer token count")
-                else:
-                    limits[model] = point
+                if (count := self.token_count(point, where)) is not None:
+                    limits[model] = count
             result[tool] = limits
-        return result
+        return result, warning
+
+    def token_count(self, value: Any, location: str) -> int | None:
+        if type(value) is int and value > 0:
+            return value
+        self.problem(location, "must be a positive integer token count")
+        return None
 
     def project(self, value: Any) -> ProjectSettings | None:
         table = self.table(value, "project")

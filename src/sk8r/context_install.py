@@ -10,6 +10,7 @@ from argparse import Namespace
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from sk8r import context_cache, context_history, journal
 from sk8r.config import CONTEXT_TOOLS
@@ -22,7 +23,9 @@ from sk8r.safewrite import SafeWriteError, locked, read_regular, replace_file
 _TARGETS = {"claude": ".claude/settings.local.json", "codex": ".codex/hooks.json"}
 _EVENT = "UserPromptSubmit"
 _START = "SessionStart"
+_STARTUP = "^startup$"
 _OWNED = re.compile(rf"\b{HOOK_COMMAND}\b|\bsk8r(?:\.exe)?\s+context\s+hook\b", re.IGNORECASE)
+HookStatus = Literal["missing", "outdated", "current"]
 
 
 class SettingsError(ValueError):
@@ -36,6 +39,7 @@ class Plan:
     old: bytes | None
     new: bytes | None
     parent: tuple[int, int] | None
+    status: HookStatus
 
 
 def _group(tool: str, event: str = _EVENT) -> Record:
@@ -46,7 +50,7 @@ def _group(tool: str, event: str = _EVENT) -> Record:
         handler["command"] = f"{HOOK_COMMAND} {tool}"
     group: Record = {"hooks": [handler]}
     if event == _START:
-        group["matcher"] = "^startup$"
+        group["matcher"] = "^(startup|compact)$"
     return group
 
 
@@ -130,20 +134,23 @@ def _plan(tool: str, target: Path, *, install: bool) -> Plan:
     expected = {event: _group(tool, event) for event in (_EVENT, _START)}
     owned = {}
     for event, group in managed:
-        if (
-            event not in expected
-            or event in owned
-            or json.dumps(group, sort_keys=True) != json.dumps(expected[event], sort_keys=True)
-        ):
+        definition = json.dumps(group, sort_keys=True)
+        current = expected.get(event)
+        legacy = event == _START and definition == json.dumps({**expected[_START], "matcher": _STARTUP}, sort_keys=True)
+        if event in owned or (not legacy and (current is None or definition != json.dumps(current, sort_keys=True))):
             raise SettingsError("Found a changed or ambiguous sk8r context hook. Review it in the settings file.")
         owned[event] = group
-    if (install and owned.keys() == expected.keys()) or (not install and not owned):
-        return Plan(old, old, parent)
+    status: HookStatus = "missing" if not owned else "current" if owned == expected else "outdated"
+    if (install and status == "current") or (not install and status == "missing"):
+        return Plan(old, old, parent, status)
     if install:
         data.setdefault("hooks", hooks)
         for event, group in expected.items():
             if event not in owned:
                 hooks.setdefault(event, []).append(group)
+            elif owned[event] != group:
+                groups = hooks[event]
+                groups[groups.index(owned[event])] = group
     else:
         for event, group in owned.items():
             hooks[event].remove(group)
@@ -153,7 +160,12 @@ def _plan(tool: str, target: Path, *, install: bool) -> Plan:
     new = text.encode("utf-8").replace(b"\n", line_end(old or b""))
     if old and old.startswith(b"\xef\xbb\xbf"):
         new = b"\xef\xbb\xbf" + new
-    return Plan(old, new, parent)
+    return Plan(old, new, parent, status)
+
+
+def hook_status(root: Path, tool: str) -> HookStatus:
+    """Check this project's hook definition without writing settings or refreshing observations."""
+    return _plan(tool, root / _TARGETS[tool], install=True).status
 
 
 def _trust_steps() -> None:
@@ -161,7 +173,7 @@ def _trust_steps() -> None:
         "In the Codex CLI, open this project and approve the project trust prompt. "
         f"Then run /hooks, review the UserPromptSubmit and SessionStart hooks ({HOOK_COMMAND} codex) "
         "in .codex/hooks.json, and trust that hook configuration.\n"
-        "T3 Code 0.1.14 does not display Codex hook warnings yet."
+        "T3 Code shows Codex hook warnings from version 0.1.16."
     )
 
 

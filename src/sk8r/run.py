@@ -240,7 +240,8 @@ def run_project(args: argparse.Namespace, values: dict[str, str]) -> int:
     report = diagnose(root, config_override=config)
     data["doctor"] = report.data()
     print(
-        (report if args.json else Report(tuple(f for f in report.findings if f.level != "ok"))).describe(), file=output
+        (report if args.json else Report(tuple(f for f in report.findings if f.level in ("block", "warn")))).describe(),
+        file=output,
     )
     from sk8r import trust
 

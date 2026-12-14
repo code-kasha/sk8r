@@ -139,7 +139,8 @@ log = "builder-sol.md"                # its own log in .team/logs/; default: bui
 - **Creating files** has three levels: a teammate may create what its `may_create` patterns match
   (plus a task's own `may_create` field); anything else it asks the lead for; nobody commits what
   `never_create` matches. The lead may create anything except `never_create`. These are an agreement
-  that later steps check at review, not a sandbox. [sk8r-guard](guard.md) can check it before an AI writes.
+  that later steps check at review, not a sandbox. [sk8r-guard](guard.md)
+  doesn't check them either; it only prevents accidents, such as an AI changing the wrong project.
 - **Patterns** are repository-relative with forward slashes: `*` and `?` stay within one folder,
   `**` as a whole segment spans folders (`src/**`, `**/*.pem`); matching is case-sensitive on every
   platform.

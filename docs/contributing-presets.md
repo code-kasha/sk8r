@@ -92,8 +92,8 @@ Review the changes against this checklist.
 ## Checks
 
 ```text
-uv run python -m unittest discover -s tests       the whole suite
-uv run python -m unittest discover -s tests -p "test_presets.py"   presets only
+uv run pytest -n auto                           the whole suite
+uv run pytest -n auto tests/test_presets.py      presets only
 uv run sk8r presets show <name>                   read the rendered profiles
 uv run sk8r presets show <name> --set node=npm    one choice at a time
 ```

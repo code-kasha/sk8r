@@ -33,8 +33,14 @@ review the change and commit it. Run this from the records branch, usually `main
 
 ## Chat length warning
 
-sk8r can remind you once per chat to wrap up and start a new one. When the warning appears, ask your AI to update
-the project plan and briefing. Review them, then open a fresh chat in the same folder and ask “What's next?”
+sk8r warns once per chat until it is compacted. When the warning appears, say “wrap up”.
+Your AI saves the current state, decisions and next step
+in the project plan and log. It gives you the first message for your new chat. Review the updates and start that
+chat in the same folder.
+
+If the chat is compacted first, the hook asks your AI to re-read the Pulse, the plan and the last log entries.
+It includes the Pulse line when available and the transcript path when the tool supplies a usable one. The
+warning can appear again after compaction.
 
 Compaction summarises earlier messages and can lose details. Models can also miss information farther
 from the ends of a long input. [Claude Code on compaction](https://code.claude.com/docs/en/how-claude-code-works#when-context-fills-up)
@@ -43,9 +49,9 @@ from the ends of a long input. [Claude Code on compaction](https://code.claude.c
 
 ### Turn it on or off
 
-This is an early feature for Claude Code and Codex. The warning appeared in a Claude Code chat in T3 Code.
-Codex emits the warning once the project and hook are trusted. T3 Code 0.1.14 did not display this
-warning from Codex; later versions haven't been checked.
+This is an early feature for Claude Code and Codex. In T3 Code 0.1.16 on Windows, the warning appeared in chats with
+both. Codex runs the hook only after you [trust it](#approve-the-codex-hook). T3 Code 0.1.14 and 0.1.15 don't show
+warnings from Codex.
 
 Ask your AI to run the preview in your Git project. Review it before asking the AI to apply it. Use `codex` in
 place of `claude` for Codex.
@@ -57,8 +63,9 @@ sk8r context install claude --yes
 
 Restart your chat app if it was open when you installed sk8r, so it can find `sk8r-context-hook` on PATH. Open a
 new chat after adding the hook. Claude Code uses `.claude/settings.local.json`. Codex uses `.codex/hooks.json`.
-Installation also adds a [chat-start hook](pulse.md#chat-start-hook) for the Pulse. To add it to an existing
-sk8r context hook installation, run the same preview and apply commands.
+Installation also adds a [chat-start hook](pulse.md#chat-start-hook) for the Pulse. If you installed the hooks
+with sk8r 1.7.0, run the same preview and apply commands to add the compaction reminder. `sk8r doctor` can tell
+you whether the project has the current hooks.
 
 #### Approve the Codex hook
 
@@ -76,11 +83,19 @@ sk8r context remove claude --yes
 
 ### How sk8r estimates the warning point
 
-The hook warns at 75% of the estimated compaction point. It uses the tool's setting or a recorded window with
-a known rule first, then your [project override](#chat-length-settings), then the minimum of
+By default, the hook warns at 200,000 tokens or 75% of the estimated compaction point, whichever comes first.
+You can also [set the warning point yourself](#chat-length-settings).
+
+To estimate the compaction point, sk8r uses the tool's setting or a recorded window with a known rule first,
+then your project compaction setting, then the minimum of
 at least three comparable recent local automatic compactions, then the bundled model estimate, then 100,000
 tokens. The last completed turn supplies the token count, so an unusually large turn can reach compaction
 before the warning appears. [Claude Code's auto-compact window](https://code.claude.com/docs/en/model-config#compaction-near-400k-on-a-1m-model)
+
+In T3 Code, set **Settings → Providers → Advanced → Compact idle threads** to **Never** to turn off T3's idle
+compaction. In the Claude provider's settings, set **Auto-compact after** to **1,000,000** tokens. On a
+model with that much room, the default sk8r warning still comes first at 200,000 tokens. These options come
+from the T3 Code docs. We haven't tried these two settings ourselves. [T3 Code's Claude provider guide](https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-claude.md#compact-long-conversations)
 
 These are tool and model observations checked on 2026-12-08. Window sizes and compaction points can vary with
 settings, tool version and where the chat runs.
@@ -127,6 +142,15 @@ plan was read from, progress per phase, the current phase, next tasks per teamma
 locks and plan warnings.
 
 When enabled, the Pulse comes first. See the [Pulse warnings and JSON fields](pulse.md#reference).
+
+Status also checks `HANDOFF.md` in the working folder at the top of the project. It names up to five
+issues left and says how many more there are. A `done` or `dropped` issue needs a result to count as
+settled. If the `Reconciled` line is empty, compare the handoff with the plan first. If the file
+holds a plain handoff, status asks you to read it. See [how a planning chat writes it](guard.md#a-chat-above-your-projects).
+
+An unreadable handoff gives a `handoff-unread` warning. An empty or missing file adds nothing.
+JSON includes `handoff` for a readable, nonempty file, with `total`, `left`, `titles` and `new`.
+Plain handoffs have zero issues. The generated briefing stays the same.
 
 The generated briefing shows the first five warnings. `sk8r status` shows the full list.
 
@@ -287,20 +311,27 @@ before the current commit.
 
 `sk8r context install claude|codex` and `sk8r context remove claude|codex` take
 `--project <directory>`, `--dry-run` and `--yes`. sk8r records changes for `sk8r undo`. Both synchronous
-hooks have a one-second host timeout. `UserPromptSubmit` emits a fixed `systemMessage` or empty output.
-`SessionStart` adds the [Pulse to a fresh chat](pulse.md#chat-start-hook).
+hooks have a one-second host timeout. `UserPromptSubmit` gives the person a warning and tells the AI what
+to do when asked to wrap up. `SessionStart` adds context [at chat start and after compaction](pulse.md#chat-start-hook).
 See [Codex hook approval](#approve-the-codex-hook).
 
-To supply a compaction point in `sk8r.toml`, use the tool (`claude` or `codex`) and the exact model ID.
-Each value is a positive integer token count. Quote model IDs that contain dots.
+Set `context.warn_at_tokens` in `sk8r.toml` to choose the warning point for both tools. Your value takes
+priority even if it is higher than the estimated compaction point. The hook falls back to its default warning
+if this value is invalid. Use `context.compaction_tokens` to supply a compaction point for a tool and model.
+Each setting takes a positive integer token count. Quote model IDs that contain dots.
 
 ```toml
+[context]
+warn_at_tokens = 200000
+
 [context.compaction_tokens.codex]
 "gpt-6.2-sol" = 450000
 ```
 
-`sk8r context observed [--tool claude|codex] [--json]` reports aggregate observations. It and installation scan
-bounded tails from up to 64 recently modified transcripts per tool for automatic compactions from the last 30 days.
+`sk8r context observed [--tool claude|codex] [--json]` reports aggregate observations. It and installation read
+up to 64 recently modified transcripts per tool for automatic compactions from the last 30 days. They read
+one record at a time, skipping records over 8 MiB. The observation command reports the results found so far
+if the scan reaches its five-second time limit. The partial-scan notice goes to standard error.
 The cache retains only a hashed profile key, the lowest of at least three comparable observations, and its expiry.
 Comparisons use the model and runtime, including the window when the tool records it. Claude Code transcripts
 without a window are grouped by project and entry point. Tool version is reported separately. At prompt time,

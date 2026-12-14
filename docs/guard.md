@@ -1,136 +1,175 @@
-# sk8r-guard: AI writers keep to your agreement
+# sk8r-guard: a life jacket for your projects
 
-You agreed who works on a project and what each one may change. sk8r-guard holds AI models to that, in the tools where
-it can. Before an AI writes a file, the guard finds the project the file belongs to and checks three things:
+> **This is a life jacket, not a lock.** It's here to prevent accidents, like an AI changing the wrong project. It's very
+> easy to get around. Please don't. If you know what you're doing and it's in your way, take it off.
 
-1. **The agreement is the one you approved.** A missing or changed agreement stops AI writes in that project until you
-   decide.
-2. **The model is on the team** and may change this file.
-3. **Nobody else holds the branch.** A claim in the plan keeps it for one teammate.
+It works in Claude Code and Codex, and it's optional. It only ever stops an AI, never you.
 
-You are never checked. You can edit, commit and restore anything by hand.
+## What it stops
 
-The guard is new in sk8r 1.7.0 and optional. Nothing is checked until you turn it on.
+| The accident | What happens |
+|---|---|
+| An AI changes your team's rules: `sk8r.toml`, `AGENTS.md`, or a file such as `CLAUDE.md` that points to them | It's stopped, unless you asked for the change |
+| An AI writes in a project other than the one you opened the chat in | It's stopped. It plans the change and hands it over, or offers to do it. You choose |
+| An AI deletes or moves a whole project, or its Git history | It's stopped. If you want that done, do it yourself |
 
-## Set it up
+Everything else goes ahead. The AI can read anything, run commands and work in its own project as usual.
 
-You need a team first: `sk8r team init` ([Several AI models on one project](agents.md)).
+<a name="set-it-up"></a>
 
-1. **Approve each project.** Open a terminal yourself, outside an AI chat, and run `sk8r guard approve` in the project's
-   folder. Read what it shows, then type the project's name.
-2. **Add the hook.** Run `sk8r guard install claude` or `sk8r guard install codex`. It shows the change to your own user
-   settings and asks first. For Codex, then open Codex, run `/hooks`, and review and trust `sk8r-guard-hook`.
-3. **Open a new chat** and ask it to add a line to `AGENTS.md`. The guard should refuse.
+## Put it on
 
-Do the first step first. Once the hook is in, AI writes are blocked in every project that has a team and no approval.
+In a terminal, run the line for the AI you use:
 
-The hook goes in your user settings because a chat opened in one folder can write in another. It checks the project where
-the file really is, also through links, nested projects and Git worktrees. Folders without a team are left alone, unless
-a workspace map (`.workspace/workspace.toml`, in a folder above) lists them as projects: then a missing agreement blocks.
+```text
+sk8r guard install claude
+sk8r guard install codex
+```
 
-## When it stops a write
+It shows what it will add to that tool's settings and asks first. **Codex needs one more step:** open Codex, type `/hooks`, and
+trust `sk8r-guard-hook`. Until you do, Codex ignores the guard.
 
-The AI gets the reason, and Claude Code or Codex can show it to you. A changed agreement names the file. Then you choose:
+That's all. It now covers every project on this computer that has a `sk8r.toml`. Other folders are left alone.
 
-- **It wasn't you, or you don't want it:** `sk8r guard restore` shows the difference, keeps the changed file outside the
-  project as evidence, and puts the approved version back.
-- **It's your change:** `sk8r guard approve` shows the difference and approves it.
+To see it work, open a chat in one project and ask for a new file in another. The AI should stop, then give you a plan and a choice.
 
-Committing a changed agreement doesn't approve it. The approved copy is kept outside your projects, beside your sk8r
-defaults, and the guard compares against that.
+## Take it off
 
-Want an AI to help change the agreement? Ask it to propose the text, put it in yourself, then approve.
-`sk8r team refresh` also changes the agreement, so approve after it.
+- **For one project:** add `guard = "off"` under `[agents]` in its `sk8r.toml`. It counts at once.
+- **Completely:** `sk8r guard uninstall claude` or `sk8r guard uninstall codex`.
+
+## When it stops something
+
+The AI gets the reason, and you'll see something like this:
+
+```text
+sk8r-guard stopped this. C:\projects\travel-blog\about.md is in project C:\projects\travel-blog. This chat started in
+C:\projects\recipes. Plan the change and write a handoff the person can paste into a new chat in C:\projects\travel-blog,
+or offer to do it here. Only if they say to do it here, run `sk8r guard allow "C:\projects\travel-blog"` on its own and
+try again.
+```
+
+**If it's about another project,** the AI should tell you what it found, make the plan, and give you two choices:
+
+1. **Start a chat in that project.** The AI writes a handoff, so the new chat knows what to do: a message you paste, or, from a
+   [planning chat](#workspace), a file in the project. This is the better
+   choice for real work, because the new chat reads that project's own rules and plan.
+2. **Let it do the work here.** Say "yes, do it here". It runs `sk8r guard allow` with the folder's name, where you can see it, and carries on.
+   That counts for this chat only, and only when the command is run on its own.
+
+**If it's about your rules** and you asked for the change, you don't have to do anything. The AI runs `sk8r guard allow rules` and carries on.
+
+**If you didn't ask for any of it,** the guard just did its job.
+
+<a name="workspace"></a>
+
+## A chat above your projects
+
+Do you keep your projects in one folder? Open a chat there when you want an overview. It can read everything, so ask away:
+
+- "What's where?"
+- "Which project uses Django?"
+- "Give me the README from the first commit of version 1.4."
+
+It's also the place to plan several things at once. Ask for an edit, and it does the thinking: it looks, makes the plan, and writes it into that
+project's `HANDOFF.md`. That's the one file a planning chat may write in any project. Then open a chat in each project and tell it to start with the
+handoff. If you'd rather have the edit made right there, say so.
+
+A chat opened without any folder works the same way.
+
+**If your rules changed anyway,** for example through a script the AI ran, you get one line that says so. Nothing is blocked. To look
+at the change and undo it, run this in a terminal:
+
+```text
+sk8r guard restore
+```
+
+sk8r keeps the last ten versions of your rules, outside your project. You never have to approve anything, and changes you make
+yourself are simply accepted.
 
 <a name="what-it-can-and-cant-stop"></a>
 
-## What it can and can't stop
+## What it can't stop
 
-| How the AI writes | What the guard does |
-|---|---|
-| Claude Code's file tools | **Stops it.** If the hook itself fails, the write is stopped too (Claude Code 2.1.295 or later) |
-| Codex's patches | **Stops it**, once you trust the hook. If the hook is missing, untrusted or fails, Codex writes anyway |
-| A shell command that names what it changes, such as `echo x > file`, `rm`, `mv`, `cp`, `sed -i` or `Set-Content` | **Stops it** in the forms the guard recognises |
-| Any other shell command, such as a script, a build or `python -c` | Stops it when the agreement isn't in order or the model isn't on the team. Otherwise it can't see what the command will write: it **reports** a changed agreement right after the command |
-| Other AI tools, MCP tools and cloud agents | **Doesn't see it.** Tell them to run `sk8r guard check` first, and use the commit check |
-| A Git commit, with [sk8r's pre-commit hook](briefing.md#keep-the-briefing-current-when-you-commit) | In an AI session it recognises, refuses while the agreement differs from the approved one. You get a warning and can commit. `git commit --no-verify` skips it |
+- **Scripts and builds.** The guard reads the command, not what the script will do. `python tidy.py` can write anywhere.
+- **Paths that only the shell knows.** It follows simple variables, but not a path that a loop or another command works out.
+- **Git commands in another project,** such as `git reset --hard`.
+- **Other AI tools.** It only works in Claude Code and Codex.
+- **An AI that allows itself** without your yes. The command is in the chat, so you can see it, but nothing prevents it.
+- **Its own failures.** If the guard breaks, the write goes ahead with a warning.
 
-The guard prevents mistakes. It isn't a sandbox:
+It isn't security. The AI runs as you, with your rights on the computer. If you need a real wall, give the AI its own user account, or
+let it work in a separate copy. Either way, keep a backup.
 
-- The AI runs as you, with your rights on the computer. One that sets out to get around the guard can.
-- Only changes to the agreement files are found afterwards. A script that changes other files isn't reported.
-- The model's name comes from the tool, and the guard believes it.
-- Two chats with the same model on one branch aren't kept apart.
+<a name="why"></a>
 
-With the commands it recognises, an AI also can't delete or move a folder that holds a project with an agreement. Do that yourself.
+## Why it works this way
 
-If you need more than that, give the AI its own user account on the computer with access to only its projects, or let it
-work in a separate clone and review what you merge.
+**Why we built it.** We run several AIs across many projects, and a chat can write anywhere on the computer, not only in the project
+you opened. One day, a single chat, opened in the folder above them, wrote into six of ours. It worked, but it was confusing, and if
+you're new to this, you may not even notice that it happened.
+
+**What we tried first.** The first version, in sk8r 1.7.0, tried to enforce the whole team agreement: which AI was writing, which files it
+could create, and who had claimed the branch. You also had to approve every project before an AI could write there.
+
+**What annoyed us.** We used it for a day. It stopped a command that only read files, and the first command of a new chat, because it
+couldn't tell yet which AI it was. It locked a project that we had just asked an AI to set up. It kept the lead AI out of work that had been
+handed over to it. These weren't accidents. They were jobs we had asked for.
+
+Meanwhile, an AI that wanted to get around it could have done so with one line of Python. So it got in the way of honest work and
+wouldn't have stopped anything else.
+
+**What we removed.**
+
+- The approval step
+- Checking which AI is writing
+- Blocking by file rights, records and claimed branches. They're still in your agreement, and `sk8r step check` still looks at them when
+  you review a step
+- The check when you commit
+- Blocking when the guard itself fails
+
+**What we kept.** The three accidents that can hurt and are easy to miss. The AI can pass the first two when you asked, because the guard
+can't know what you asked for. The AI does, and having to stop and think is usually enough.
+
+**Who it's for.** If you're new, keep it on. If you've been doing this for years, it may just be baggage. Toss it.
+
+<a name="where-it-has-been-tried"></a>
 
 ## Where it has been tried
 
-| | Claude Code 2.1.346 | Codex 0.177.4 |
+| | Claude Code | Codex |
 |---|---|---|
-| In its own command-line tool, on Windows | ✅ | ✅ |
-| In a T3 Code chat (0.1.16), on Windows | ✅ | ✅ |
-| On Linux and macOS | Automated tests only | Automated tests only |
+| In its own command-line tool, on Windows | Yes | Deleting a project |
+| In a T3 Code chat, on Windows | Yes | Yes |
+| On Linux and macOS | Not yet, only sk8r's own tests | Not yet, only sk8r's own tests |
 
-In each T3 Code chat, on 14 December 2026, the AI created a file it was allowed to. It was refused a file outside its rights and a shell command that
-changed `AGENTS.md`. A `python -c` command that changed the plan went through, as the table above says it will. The chats had
-full access, so T3 Code itself asked for nothing. For Codex, trusting the hook once in the Codex command line was enough; T3 Code shows each refusal in the chat.
+In the first trial, Codex deleted a whole test project: it had put the path in a variable, and the guard lost track of it. The guard follows
+such variables now, but it shows why this is a life jacket and not a lock.
 
 Tried it somewhere else? [Tell us how it went](https://github.com/code-kasha/sk8r/issues/new?template=platform_report.yml).
 
-## Who may change what
+## Coming from 1.7.0
 
-The rules come from the approved `sk8r.toml`:
-
-| Writer | May change |
-|---|---|
-| The lead | Everything except the owner's files, new files that match `never_create`, and a branch claimed by someone else. Records only on the records branch |
-| A teammate | Files that match its `may_create` or its claimed task's `may_create`. On the branch it has claimed, also existing files that aren't records |
-| A former teammate, or a model that isn't listed | Nothing |
-
-**The owner's files** are never an AI's to change: `sk8r.toml`, the agreement, the entry files (such as `CLAUDE.md`), `.git`,
-the tools' hook settings, and the workspace map. An AI can always read them.
-
-Claims count once they're committed on the records branch.
-
-## Turn it off
-
-- **For one project:** put `guard = "off"` under `[agents]` in `sk8r.toml` and run `sk8r guard approve`. Until you approve,
-  it counts as a changed agreement, so an AI can't switch it off.
-- **For a tool:** `sk8r guard uninstall claude` or `sk8r guard uninstall codex`.
+Run `sk8r guard install claude` once more. The old version told Claude Code to block every write if the guard couldn't run, and this takes
+that out. Codex needs nothing. Your approved rules are kept as the first saved version.
 
 ## Reference
 
-`approve`, `restore`, `forget` and `uninstall` are the owner's: they ask you to type a name in a terminal and refuse to run in
-an AI session they recognise.
-
 | Command | What it does |
 |---|---|
-| `sk8r guard status` | Shows whether the agreement is the approved one, who may write, and where the hook is installed. Exit 1 when AI writes are blocked. `--json` for facts |
-| `sk8r guard check --agent <model> [file ...]` | Answers for one agent: exit 0 when it may change the files, 1 when it may not. Without files, whether it may work in the project. `--json` for facts |
-| `sk8r guard approve` | Approves the agreement as it is now |
-| `sk8r guard restore` | Puts the approved agreement back and keeps the changed files |
-| `sk8r guard forget` | Removes the approval, for a project you moved or finished |
-| `sk8r guard install claude\|codex` | Adds the hook. `--dry-run` only shows it, `--yes` skips the question |
-| `sk8r guard uninstall claude\|codex` | Takes the hook out |
+| `sk8r guard status` | Shows whether the guard is on, and where. `--json` for facts |
+| `sk8r guard install claude\|codex` | Puts it on. `--dry-run` only shows the change, `--yes` skips the question |
+| `sk8r guard uninstall claude\|codex` | Takes it off |
+| `sk8r guard restore` | Shows what changed in your rules, asks, and puts an earlier version back. The replaced files are kept. Run it yourself, in a terminal |
+| `sk8r guard allow rules` | For the AI: you asked it to change the rules. Counts for this chat |
+| `sk8r guard allow <folder>` | For the AI: you told it to do the work in this chat. Counts for this chat, and doesn't cover that project's rules |
+| `sk8r guard approve`, `sk8r guard forget`, `sk8r guard check` | No longer needed. They do nothing, still accept their old options (`--agent`, `--json`), and 2.0 removes them |
 
-`--project <folder>` names another project for `sk8r guard status`, `check`, `approve`, `restore` and `forget`.
+**Which project is the chat's own?** The one that holds the folder you opened the chat in. Projects inside that folder are other projects.
+A chat opened above your projects has none of its own, but can still write files that aren't in any project. Linked Git worktrees count as the same project.
 
-| Reason | Meaning |
-|---|---|
-| `not-approved` | The owner hasn't approved this project on this computer |
-| `agreement-missing`, `agreement-changed`, `agreement-unreadable` | The agreement files aren't the approved ones |
-| `policy-file` | The file is the owner's, or the folder holds one or another project |
-| `agent-unknown`, `agent-not-listed`, `agent-inactive` | The tool didn't say which model is writing, or it isn't an active teammate |
-| `claimed` | Another teammate has claimed the current branch |
-| `record` | Only the lead changes records, on the records branch |
-| `never-create`, `not-permitted` | The agreement doesn't allow this file |
-| `owner-only` | The command is for the owner |
-| `guard-error` | The check itself failed, so the write was stopped |
+**What counts as a project?** A folder with a `sk8r.toml`, or one listed in your workspace map (`.workspace/workspace.toml`). The computer's
+temporary folder is never checked. Team rules are protected only where `sk8r.toml` has an `[agents]` section.
 
-Approvals are in `guard.json`, beside [your defaults](run.md#reference). Files replaced by `restore` are in `guard-evidence`
-in sk8r's local state folder (`%LOCALAPPDATA%\sk8r` on Windows, `~/.local/state/sk8r` elsewhere). Approvals belong to one computer:
-approve again on another one, or after moving a project.
+**Where the saved rules are:** in `guard.json`, beside [your defaults](run.md#reference). Files replaced by `restore` are in
+`guard-evidence`, in sk8r's local state folder (`%LOCALAPPDATA%\sk8r` on Windows, `~/.local/state/sk8r` elsewhere).

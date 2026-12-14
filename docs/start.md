@@ -137,7 +137,7 @@ Any model that can read the files can pick up the work. See [Several AI models o
 - [Everyday projects](general-projects.md): a whole trip from the budget to the report, more ideas, and backups of
   files that live outside the folder
 - [Set up a code project](run.md)
-- [Several AI models on one project](agents.md), and [sk8r-guard](guard.md) to keep them to what you agreed
+- [Several AI models on one project](agents.md), and [sk8r-guard](guard.md) to keep them out of the wrong project
 - [Word list](words.md)
 - [All guides](README.md)
 

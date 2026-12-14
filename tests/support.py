@@ -184,13 +184,22 @@ def _guard_settings_backup(path, old):
 _t3settings.backup = _guard_settings_backup
 
 
-# Every defaults consumer must explicitly use an isolated file in tests.
+# Each test process, including an xdist worker, gets its own user settings and Git config.
 from sk8r import defaults as _defaults
 
-_defaults_tmp = tempfile.TemporaryDirectory(prefix="sk8r-defaults-tests-")
-os.environ["SK8R_DEFAULTS"] = str(Path(_defaults_tmp.name) / "defaults.toml")
-# Doctor surveys T3's settings for sk8r leftovers; point it at a file no test shares with a person.
-os.environ["SK8R_T3_SETTINGS"] = str(Path(_defaults_tmp.name) / "t3" / "settings.json")
+_user_tmp = tempfile.TemporaryDirectory(prefix="sk8r-test-user-")
+_user = Path(_user_tmp.name)
+_git_config = _user / "gitconfig"
+_git_config.write_text("[user]\nname = sk8r Test\nemail = test@example.invalid\n", encoding="utf-8")
+os.environ.update(
+    SK8R_DEFAULTS=str(_user / "defaults.toml"),
+    SK8R_T3_SETTINGS=str(_user / "t3" / "settings.json"),
+    CLAUDE_CONFIG_DIR=str(_user / "claude"),
+    CODEX_HOME=str(_user / "codex"),
+    LOCALAPPDATA=str(_user / "state"),
+    XDG_STATE_HOME=str(_user / "state"),
+    GIT_CONFIG_GLOBAL=str(_git_config),
+)
 _original_defaults_path = _defaults.defaults_path
 
 

@@ -9,6 +9,7 @@ from sk8r.config import CONFIG_PREVIEW_HINT, Config, ConfigError, ProjectSetting
 from sk8r.finish import status_facts as job_facts
 from sk8r.finish import status_lines as finish_lines
 from sk8r.git import GitError, PrivateLinkError, find_root, run_git, run_git_bytes
+from sk8r.handoff import HandoffError, handoff_lines, read_handoff
 from sk8r.jobs import read_notes
 from sk8r.paths import PathError, resolve_inside
 from sk8r.plan import Plan, Task, join_plans, next_tasks, parse_plan
@@ -138,6 +139,11 @@ def gather_status(project: Path) -> StatusData:
     if pulse is not None:
         data["pulse"] = pulse.facts()
         data["warnings"].extend({"code": r.code, "line": r.line, "message": r.message} for r in pulse.reasons)
+    try:
+        if (handoff := read_handoff(root)) is not None:
+            data["handoff"] = handoff
+    except HandoffError as exc:
+        data["warnings"].append({"code": "handoff-unread", "line": None, "message": f"HANDOFF.md: {exc}"})
     jobs = snapshot
     if data["source"]["kind"] == "working-tree":
         # Ordinary status previews working edits. The local-model lists describe committed jobs only.
@@ -341,6 +347,8 @@ def render_status(data: StatusData, *, emoji: bool = False) -> str:
     ] or ["  none"]
     if "protection" in data:  # general projects with declared folders (Phase 8): the backup gate
         lines.append("Protection: " + data["protection"]["line"])
+    if "handoff" in data:
+        lines[:0] = handoff_lines(data["handoff"])
     if data.get("pulse"):
         from sk8r.pulse import status_line
 

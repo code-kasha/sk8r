@@ -6,6 +6,7 @@ from unittest import mock
 
 from support import SAMPLE_CONFIG, TempDirTestCase, init_repo, run_cli, write_config
 
+from sk8r import context_install
 from sk8r.config import load_config
 from sk8r.doctor import Finding, Fix, Report, diagnose, path_program_available, profile_findings, repository
 from sk8r.requirements import uwsgi_requirements
@@ -28,6 +29,38 @@ class DoctorTests(TempDirTestCase):
         self.assertEqual(run.call_args_list[0].args[0][1:], ["-c", "core.fsmonitor=false", "--version"])
         self.assertEqual(before, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
         self.assertIn("repository-no-commit", [f.code for f in report.findings])
+
+    def test_chat_length_hook_findings_are_read_only(self):
+        target = self.root / ".claude" / "settings.local.json"
+        self.assertFalse(target.parent.exists())
+        current = context_install._group("claude", "SessionStart")
+        for matcher, code, level in (
+            (None, "context-hook-missing", "info"),
+            ("^startup$", "context-hook-outdated", "warn"),
+            (current["matcher"], "context-hook-ready", "ok"),
+        ):
+            with self.subTest(code=code):
+                before = None
+                if matcher:
+                    target.parent.mkdir(exist_ok=True)
+                    hooks = {
+                        "UserPromptSubmit": [context_install._group("claude")],
+                        "SessionStart": [{**current, "matcher": matcher}],
+                    }
+                    before = json.dumps({"hooks": hooks}).encode()
+                    target.write_bytes(before)
+                report = diagnose(self.root)
+                (finding,) = [item for item in report.findings if item.subject == "Claude Code"]
+                self.assertEqual((finding.code, finding.level), (code, level))
+                output = report.describe(summary=True)
+                self.assertIn(f"{level} [{code}]", output)
+                if level in ("info", "warn"):
+                    self.assertIn("sk8r context install claude --dry-run", output)
+                self.assertEqual(target.read_bytes() if target.exists() else None, before)
+        target.write_bytes(b"{")
+        (finding,) = [item for item in diagnose(self.root).findings if item.subject == "Claude Code"]
+        self.assertEqual((finding.code, finding.level), ("context-hook-unverified", "warn"))
+        self.assertEqual(target.read_bytes(), b"{")
 
     def test_json_and_invalid_config(self):
         write_config(self.root, "bad = true")

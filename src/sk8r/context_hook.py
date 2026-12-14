@@ -13,15 +13,22 @@ from pathlib import Path, PurePosixPath
 from time import monotonic, time
 
 from sk8r import context, context_cache
-from sk8r.config import CONFIG_FILE, CONTEXT_TOOLS, parse_context_settings
+from sk8r.config import CONFIG_FILE, CONTEXT_TOOLS, ConfigError, parse_config, parse_context_settings
 from sk8r.paths import resolve_inside
 
-WARNING = "This chat is getting long. Wrap up and start a new chat."
+WARNING = 'This chat is getting long. Say "wrap up", then start a new chat.'
+WRAP_UP = (
+    'When the user asks to "wrap up", save the current state, decisions and next step in the project plan and log. '
+    "Then give the user the first message to send in a new chat."
+)
 HOOK_COMMAND = "sk8r-context-hook"
 HOOK_TIMEOUT_SECONDS = 1  # The host enforces this, including startup and blocking I/O.
 _WORK_SECONDS = 0.7  # Leave the host time for startup, output and teardown.
 _INPUT_BYTES = 1024 * 1024
 _SETTINGS_BYTES = 256 * 1024
+_STARTUP_CHARS = 1600
+_PATH_CHARS = 400
+_DEFAULT_WARN_TOKENS = 200_000
 
 
 def _absolute(value: object) -> Path | None:
@@ -107,9 +114,26 @@ def _marker(tool: str, session: str) -> Path:
     return context_cache.state_directory() / "context-warnings" / key
 
 
+def _session(event: context.Record) -> str | None:
+    session = context.string(event.get("session_id"))
+    return session if session and len(session) <= 256 and "\0" not in session else None
+
+
 def _emit(data: context.Record) -> None:
     # A failed write must not surface again during Python's stdout flush.
     os.write(sys.stdout.fileno(), (json.dumps(data) + "\n").encode())
+
+
+def _pulse_line(root: Path, deadline: float) -> tuple[str, bool]:
+    try:
+        from sk8r.pulse import status_line
+        from sk8r.pulse_startup import read_pulse
+
+        if monotonic() < deadline and (found := read_pulse(root, deadline)) is not None and monotonic() < deadline:
+            return status_line(found.facts()), found.state == "flatlined"
+    except Exception:  # noqa: BLE001 - Other hook context is still available if the Pulse fails.
+        return "", False
+    return "", False
 
 
 def _startup(event: context.Record, deadline: float) -> None:
@@ -118,18 +142,70 @@ def _startup(event: context.Record, deadline: float) -> None:
     cwd = _absolute(event.get("cwd"))
     if cwd is None:
         return
-    from sk8r.pulse import status_line
-    from sk8r.pulse_startup import read_pulse
-
     root = _project(cwd, deadline)
-    found = read_pulse(root, deadline)
-    if found is None or monotonic() >= deadline:
+    handoff = ""
+    try:
+        from sk8r.handoff import handoff_lines, read_handoff
+
+        if (
+            monotonic() < deadline
+            and (facts := read_handoff(root)) is not None
+            and monotonic() < deadline
+            and (facts["left"] or not facts["total"])
+        ):
+            handoff = "\n".join(handoff_lines(facts))
+    except Exception:  # noqa: BLE001 - A failed handoff must leave the Pulse available.
+        handoff = ""
+    pulse, flatlined = _pulse_line(root, deadline)
+    if not (pulse or handoff):
         return
-    line = status_line(found.facts())[:1600]
+    available = _STARTUP_CHARS - len(handoff) - bool(handoff)
+    line = "\n".join(filter(None, (pulse[:available], handoff)))
     output: context.Record = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": line}}
-    if found.state == "flatlined":
+    if flatlined:
         output["systemMessage"] = "The Pulse has flatlined. Update it before starting new work."
     _emit(output)
+
+
+def _path_text(value: object) -> str | None:
+    if isinstance(value, str) and 0 < len(value) <= _PATH_CHARS and value.isprintable():
+        return value
+    return None
+
+
+def _compact(tool: str, event: context.Record, deadline: float) -> None:
+    if event.get("agent_id") or monotonic() >= deadline or (cwd := _absolute(event.get("cwd"))) is None:
+        return
+    if session := _session(event):
+        try:
+            _marker(tool, session).unlink(missing_ok=True)
+        except OSError:
+            pass
+    root = _project(cwd, deadline)
+    plan, log = "the plan", "the last log entries"
+    try:
+        project_file = resolve_inside(root, PurePosixPath(CONFIG_FILE))
+        if monotonic() < deadline and (data := _settings(project_file, toml=True)):
+            project = parse_config(data, source=project_file).project
+            # Only the index: re-reading every plan file would fill the chat again.
+            if _path_text(str(project.plan)):
+                plan = f"the plan ({project.plan})"
+            if project.log is not None and _path_text(str(project.log)):
+                log = f"the last entries in {project.log}"
+    except (ConfigError, OSError, ValueError, RecursionError):
+        pass
+
+    line = f"This chat was just compacted. Before going on, re-read the Pulse, {plan}, and {log}."
+    if (path_text := _path_text(event.get("transcript_path"))) and monotonic() < deadline:
+        try:
+            if (transcript := _absolute(path_text)) is not None and transcript.is_file():
+                line += f"\nFull transcript: {path_text}"
+        except OSError:
+            pass
+    pulse, _ = _pulse_line(root, deadline)
+    if pulse:
+        line += f"\n{pulse}"
+    _emit({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": line[:_STARTUP_CHARS]}})
 
 
 def _warn(tool: str, event: context.Record, deadline: float) -> None:
@@ -137,8 +213,8 @@ def _warn(tool: str, event: context.Record, deadline: float) -> None:
         return
     transcript = _absolute(event.get("transcript_path"))
     cwd = _absolute(event.get("cwd"))
-    session = context.string(event.get("session_id"))
-    if transcript is None or cwd is None or not session or len(session) > 256 or "\0" in session:
+    session = _session(event)
+    if transcript is None or cwd is None or session is None:
         return
     marker = _marker(tool, session)
     if marker.exists():
@@ -149,17 +225,23 @@ def _warn(tool: str, event: context.Record, deadline: float) -> None:
     if usage is None or (model and model != usage.model) or monotonic() >= deadline:
         return
     root = _project(cwd, deadline)
-    tool_point = _claude_point(root, usage.model) if tool == "claude" else _codex_point(root, usage)
-    configured = None
-    learned = None
-    if tool_point is None and monotonic() < deadline:
+    limits, threshold = {}, None
+    try:
         project_file = resolve_inside(root, PurePosixPath(CONFIG_FILE))
         if data := _settings(project_file, toml=True):
-            configured = parse_context_settings(data, project_file).get(tool, {}).get(usage.model)
-        if configured is None and monotonic() < deadline:
+            limits, threshold = parse_context_settings(data, project_file)
+    except (ConfigError, OSError, ValueError, RecursionError):
+        pass
+    if threshold is None and monotonic() < deadline:
+        tool_point = _claude_point(root, usage.model) if tool == "claude" else _codex_point(root, usage)
+        configured = limits.get(tool, {}).get(usage.model)
+        learned = None
+        if tool_point is None and configured is None and monotonic() < deadline:
             learned = context_cache.learned_point(tool, usage, transcript, time())
-    point = context.resolve_point(tool, usage.model, tool_point, configured, learned)
-    if point is None or usage.tokens * 4 < point * 3 or monotonic() >= deadline:
+        point = context.resolve_point(tool, usage.model, tool_point, configured, learned)
+        if point is not None:
+            threshold = min(_DEFAULT_WARN_TOKENS, (point * 3 + 3) // 4)
+    if threshold is None or usage.tokens < threshold or monotonic() >= deadline:
         return
     marker.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     if monotonic() >= deadline:
@@ -167,7 +249,12 @@ def _warn(tool: str, event: context.Record, deadline: float) -> None:
     # Exclusive creation is the only point at which an invocation wins the warning.
     with marker.open("xb"):
         pass
-    _emit({"systemMessage": WARNING})
+    _emit(
+        {
+            "systemMessage": WARNING,
+            "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": WRAP_UP},
+        }
+    )
 
 
 def command(args: list[str]) -> int:
@@ -180,7 +267,10 @@ def command(args: list[str]) -> int:
         if len(raw) <= _INPUT_BYTES:
             event = context.table(json.loads(raw.decode("utf-8")))
             if event.get("hook_event_name") == "SessionStart":
-                _startup(event, deadline)
+                if event.get("source") == "compact":
+                    _compact(args[0], event, deadline)
+                else:
+                    _startup(event, deadline)
             else:
                 _warn(args[0], event, deadline)
     except Exception:  # noqa: BLE001 - The hook must fail open without exposing exception or chat text.

@@ -32,7 +32,7 @@ git clone https://github.com/code-kasha/sk8r
 cd sk8r
 uv sync                                        # sk8r plus the development tools
 uv run sk8r --version
-uv run python -m unittest discover -s tests    # the full test suite
+uv run pytest -n auto                          # the full test suite
 ```
 
 ## The checks every change passes
@@ -41,8 +41,11 @@ uv run python -m unittest discover -s tests    # the full test suite
 uv run ruff format --check     # formatting
 uv run ruff check              # lint (Google-style docstrings, 120 columns)
 uv run basedpyright            # types (basic mode)
-uv run python -m unittest discover -s tests
+uv run pytest -n auto
 ```
+
+Tests are written with `unittest`. To run them serially with the standard library runner,
+use `uv run python -m unittest discover -s tests`.
 
 CI runs the same commands on Linux, macOS and Windows with Python 3.11 (the oldest supported)
 and 3.15 (the newest). Fix findings rather than silencing them; a `noqa` or `type: ignore` needs a

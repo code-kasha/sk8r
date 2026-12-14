@@ -12,7 +12,7 @@ body:
     id: host
     attributes:
       label: Host and operating system
-      placeholder: T3 Code 0.1.14 on Windows or the Codex CLI on Linux
+      placeholder: T3 Code 0.1.16 on Windows or the Codex CLI on Linux
     validations:
       required: true
   - type: input

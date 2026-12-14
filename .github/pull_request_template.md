@@ -5,7 +5,7 @@
 <!-- Commands you ran and the platforms (Windows, Linux, macOS) and Python versions. -->
 
 - [ ] `uv run ruff format --check`, `uv run ruff check` and `uv run basedpyright` are clean
-- [ ] `uv run python -m unittest discover -s tests` passes
+- [ ] `uv run pytest -n auto` passes
 - [ ] Docs updated (README, docs/README.md or docs/presets.md) where behaviour changed
 - [ ] No secrets in code, tests, fixtures or output
 

@@ -28,22 +28,29 @@ your project folder, so a fresh chat, a teammate or a different model can take o
 Pronounced *skat-r*. Made for [T3 Code](https://github.com/pingdotgg/t3code). Works with Claude Code and Codex.
 Website: [akashdamle.in/sk8r](https://akashdamle.in/sk8r).
 
-## What's new in 1.7.0
+## What's new in 1.7.1
 
-**sk8r-guard keeps AI writers to the agreement you approved.** You agreed who works on a project and what each one may change.
-Now, before Claude Code or Codex writes a file, the guard checks that agreement and refuses what it doesn't allow. It never checks you.
+**sk8r-guard is now a life jacket, not a lock.** It prevents three accidents in Claude Code and Codex: an AI changing your team's rules,
+an AI writing in another project, and an AI deleting a whole project. Everything else goes ahead, and there is nothing to approve.
 
 ```text
-You:    Add a line to AGENTS.md.
-Guard:  sk8r-guard stopped a write. AGENTS.md is the owner's.
-        Propose the change and let the owner make it.
+You:    Add an About page to travel-blog.        (in a chat opened in recipes)
+Guard:  sk8r-guard stopped this. about.md is in project travel-blog. This chat started in recipes.
+AI:     Here's the plan, ready for a chat in travel-blog. Or shall I do it here?
 ```
 
-- **Optional.** Updating changes nothing until you turn it on. [Set it up](https://github.com/code-kasha/sk8r/blob/main/docs/guard.md#set-it-up).
-- **Tried** with Claude Code and Codex on Windows, also inside T3 Code. [What was tried](https://github.com/code-kasha/sk8r/blob/main/docs/guard.md#where-it-has-been-tried).
-- **Not a sandbox.** It can't see what a script will write, for example. [What it can and can't stop](https://github.com/code-kasha/sk8r/blob/main/docs/guard.md#what-it-can-and-cant-stop).
+- **Optional.** Updating changes nothing until you put it on. [One command](https://github.com/code-kasha/sk8r/blob/main/docs/guard.md#set-it-up).
+- **Easy to get around, and it says so.** [What it can't stop](https://github.com/code-kasha/sk8r/blob/main/docs/guard.md#what-it-can-and-cant-stop).
+- **Changed after a day of real use.** [What 1.7.0 blocked, and why we removed it](https://github.com/code-kasha/sk8r/blob/main/docs/guard.md).
 
-[Everything that changed](https://github.com/code-kasha/sk8r/blob/main/CHANGELOG.md)
+Two smaller things help you move from one chat to the next:
+
+- **[Know when a chat gets long](https://github.com/code-kasha/sk8r/blob/main/docs/briefing.md#chat-length-warning).** The warning can come earlier now. If the chat is compacted
+  anyway, your AI is told to read the plan and log again.
+- **[See what was handed over](https://github.com/code-kasha/sk8r/blob/main/docs/guard.md#a-chat-above-your-projects).** A new chat and `sk8r status` show what's left in the
+  project's `HANDOFF.md`.
+
+[Everything that changed and how to update](https://github.com/code-kasha/sk8r/blob/main/CHANGELOG.md)
 
 <a name="start-in-three-steps"></a>
 
@@ -121,7 +128,7 @@ Using sk8r at work or for a client? [Check the team's rules and keep setup local
 |---|---|
 | **Change the model at any time** | Claude today, GPT tomorrow, a local model for small things: they all read the same files. You choose one **master** that looks after the plan. [Several models on one project](https://github.com/code-kasha/sk8r/blob/main/docs/agents.md) |
 | **Hand off and review work** | `sk8r brief` prints a handoff with the task, file rules and checks. `sk8r step check` flags new files outside the allowed paths, changes to records and missing commit credit. [Run a team of models](https://github.com/code-kasha/sk8r/blob/main/docs/workflow.md) |
-| **Keep AI writers to the agreement** | `sk8r guard` stops writes that the agreement you approved doesn't allow, in Claude Code and Codex. [sk8r-guard](https://github.com/code-kasha/sk8r/blob/main/docs/guard.md) |
+| **Prevent accidents** | `sk8r guard` stops an AI from changing the wrong project, your team's rules, or deleting a whole project, in Claude Code and Codex. [sk8r-guard](https://github.com/code-kasha/sk8r/blob/main/docs/guard.md) |
 | **Give small jobs to a local model** | sk8r runs the [checks](https://github.com/code-kasha/sk8r/blob/main/docs/checks.md) written into its task, saves its [questions](https://github.com/code-kasha/sk8r/blob/main/docs/questions.md) and records its [result](https://github.com/code-kasha/sk8r/blob/main/docs/finish.md) for review |
 | **Get software running** | One plan and one yes: sk8r finds out how the project starts, installs what it needs, adds run buttons to T3 Code and checks that the app answers. [How it works](#software-that-should-run) |
 | **Back up files that live elsewhere** | A manuscript in Documents, or an app's settings folder. sk8r copies them, checks every file, and can go back to an earlier state. [Folders and checkpoints](https://github.com/code-kasha/sk8r/blob/main/docs/general-projects.md#the-rule-back-up-first) |
@@ -212,7 +219,7 @@ you'd like changed and let them fix it. [When a newer model arrives](https://git
 
 ## Documentation
 
-This guide covers sk8r 1.7.0, a beta release. You can find sk8r on [PyPI](https://pypi.org/project/sk8r/).
+This guide covers sk8r 1.7.1, a beta release. You can find sk8r on [PyPI](https://pypi.org/project/sk8r/).
 
 - [Ask your AI whether sk8r fits your work](https://github.com/code-kasha/sk8r/blob/main/docs/start.md#is-sk8r-for-me)
 - [Start here](https://github.com/code-kasha/sk8r/blob/main/docs/start.md): install, first project, daily habits, problems

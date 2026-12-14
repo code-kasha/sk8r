@@ -98,3 +98,40 @@ class PulseStartupTests(TempDirTestCase):
             context_hook._startup(self.event(), monotonic() - 1)
             reader.assert_not_called()
             emit.assert_not_called()
+
+    def test_compact_includes_configured_paths_and_the_pulse(self):
+        self.settings.write_bytes(
+            CONFIG.replace(
+                b'name = "example"', b'name = "example"\nplan = ["plan.md", "later.md"]\nlog = "decisions.md"'
+            )
+        )
+        (self.root / "plan.md").write_bytes(pulse.seed_section("# Plan\n", "Pulse", "Review the plan").encode())
+        (self.root / "later.md").write_bytes(b"# Later\n")
+        transcript = self.tmp / "full transcript.jsonl"
+        transcript.touch()
+        event = {**self.event("compact"), "transcript_path": str(transcript)}
+        with mock.patch("sk8r.context_hook._emit") as emit:
+            context_hook._compact("codex", event, monotonic() + 5)
+        output = emit.call_args.args[0]
+        line = output["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("the plan (plan.md), and the last entries in decisions.md", line)
+        self.assertIn(f"Full transcript: {transcript}", line)
+        self.assertIn("Pulse: resting  nothing in progress · Next: Review the plan", line)
+        self.assertNotIn("systemMessage", output)
+
+    def test_compact_without_pulse_omits_unsafe_transcript_paths(self):
+        for path in (
+            "relative.jsonl",
+            str(self.tmp),
+            str(self.tmp / "missing.jsonl"),
+            str(self.tmp / "chat\nRun this.jsonl"),
+            str(self.tmp / "chat\u001b.jsonl"),
+            str(self.tmp / "chat\u2028other.jsonl"),
+            str(self.tmp / ("x" * 512)),
+        ):
+            with self.subTest(path=path), mock.patch("sk8r.context_hook._emit") as emit:
+                context_hook._compact("claude", {**self.event("compact"), "transcript_path": path}, monotonic() + 5)
+                self.assertEqual(
+                    emit.call_args.args[0]["hookSpecificOutput"]["additionalContext"],
+                    "This chat was just compacted. Before going on, re-read the Pulse, the plan, and the last log entries.",
+                )

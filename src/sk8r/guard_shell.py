@@ -2,7 +2,7 @@
 
 Reading a command is not running it: scripts, builds and ``python -c`` can write anything without saying so. This module
 finds the targets of redirections and of the usual file commands in Bash and PowerShell, the folders a command works in,
-and whether every part of it only reads. Anything it doesn't recognise is reported as entering the folder, never as safe.
+and standalone guard passes.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import re
 import sys
 import tempfile
 from dataclasses import dataclass, field
+from itertools import islice
 from pathlib import Path
 
 from sk8r.guard import Write
@@ -20,7 +21,6 @@ from sk8r.guard import Write
 UNKNOWN = "\x00"  # stands for a part of a word that only the shell can fill in
 _DEPTH = 8
 _GLOB_LIMIT = 1000
-OWNER_ACTIONS = ("approve", "restore", "forget", "uninstall")
 
 
 def _words(text: str) -> frozenset[str]:
@@ -43,32 +43,53 @@ _PREFIXES = {
     "!",
     "&",
 }
-_READ = _words(
-    "ls cat head tail grep egrep fgrep rg pwd echo printf wc cut tr diff cmp stat file du df which "
-    "type date true false test [ [[ cd pushd popd sleep basename dirname realpath readlink jq whoami "
-    "fi done esac set-location sl get-content gc get-childitem gci dir select-object select where-object "
-    "where ? select-string sls test-path resolve-path measure-object measure format-table ft format-list "
-    "fl write-output write-host get-location gl convertfrom-json convertto-json sort-object get-item gi "
-    "get-command gcm get-date out-string out-null split-path join-path "
-)
-_GIT_READ = _words(
-    "status log diff show rev-parse ls-files ls-tree ls-remote blame grep cat-file describe merge-base "
-    "shortlog for-each-ref rev-list "
-)
-_SK8R_READ = {"status", "guide", "doctor", "brief", "--version", "--help", "-h"}
 _DELETE = {"rm", "unlink", "rmdir", "shred", "del", "erase", "rd", "ri", "remove-item"}
 _MOVE = {"mv", "move", "move-item", "mi", "rename", "ren", "rename-item", "rni"}
 _COPY = {"cp", "copy", "copy-item", "cpi", "install", "ln", "rsync", "scp"}
 _WRITE = {"touch", "tee", "truncate", "set-content", "sc", "add-content", "ac", "out-file", "clear-content", "clc"}
-_WRITE |= {"new-item", "ni", "tee-object", "export-csv", "epcsv"}
-_FOLDER = {"mkdir", "md"}
+_WRITE |= {"new-item", "ni", "tee-object", "export-csv", "epcsv", "mkdir", "md"}
 _OUTPUT = {"curl": ("-o", "--output"), "wget": ("-O", "--output-document"), "sort": ("-o", "--output"), "tree": ("-o",)}
 _OUTPUT |= dict.fromkeys(("invoke-webrequest", "iwr", "invoke-restmethod", "irm"), ("-outfile",))
 _CD = {"cd", "pushd", "set-location", "sl", "push-location", "chdir"}
+_GIT_CHECKOUT = {
+    "switch",
+    "checkout",
+    "merge",
+    "pull",
+    "rebase",
+    "reset",
+    "restore",
+    "stash",
+    "cherry-pick",
+    "revert",
+    "am",
+    "apply",
+    "bisect",
+}
 # PowerShell parameters whose next word is a value, and those among them that name a file.
 _PS_PATHS = {"-path", "-literalpath", "-filepath", "-destination", "-lp", "-pspath"}
 _PS_VALUES = {"-value", "-encoding", "-itemtype", "-type", "-filter", "-include", "-exclude", "-name", "-newname"}
 _PS_VALUES |= {"-inputobject", "-delimiter", "-width", "-erroraction", "-ea", "-target", "-stream", "-credential"}
+
+# A value made of quoted parts and plain characters, and the assignments that use one as their whole right side.
+_VALUE = r"""(?>(?:'[^']*'|"(?:[^"\\`]|\\.)*"|[^\s;&|()'"`])+)"""
+_BASH_ASSIGN = re.compile(
+    rf"(?:^|[;\n&|({{][ \t]*|\b(?:export|local|readonly|then|do)\s+)([A-Za-z_]\w*)\+?=({_VALUE}(?=[\s;&|)]|$))?"
+)
+_PS_ASSIGN = re.compile(rf"\$([A-Za-z_]\w*)\s*[-+*/]?=\s*({_VALUE}(?=\s*(?:[;\n)}}#]|$)))?")
+# Commands that only give back the path they get.
+_PS_SAME = r"(?:Resolve-Path|Get-Item|rvpa|gi)\s+(?:-(?:Literal)?Path\s+)?(" + _VALUE + ")"
+_PS_PIPED = re.compile(
+    rf"(^|[;\n{{][ \t]*)(?:{_PS_SAME}[^()|;\n]*|(\$\w+)\s*)\|\s*(?:Remove-Item|ri|rm|del|rd|rmdir|erase)\b",
+    re.IGNORECASE,
+)
+_PS_SAME_PATHS = (
+    re.compile(r"(\$[A-Za-z_]\w*)\.(?:FullName|ProviderPath|Path|PSPath)\b(?!\()", re.IGNORECASE),
+    re.compile(rf"\(\s*{_PS_SAME}[^()|;\n]*\)(?:\.(?:ProviderPath|Path|FullName)\b)?", re.IGNORECASE),
+    re.compile(rf"(?<==)\s*{_PS_SAME}[^()|;\n]*(?=[;\n]|$)", re.IGNORECASE),
+)
+_BASH_SAME = r"\$\(\s*(?:realpath|readlink\s+-f)\s+(?:--\s+)?(" + _VALUE + r")\s*\)"
+_BASH_SAME_PATHS = (re.compile(f'"{_BASH_SAME}"'), re.compile(_BASH_SAME))
 
 
 @dataclass
@@ -76,8 +97,10 @@ class Found:
     """What one command line would do, as far as its words say."""
 
     writes: list[Write] = field(default_factory=list)
-    read_only: bool = True
-    owner_action: str | None = None
+    passes: list[Path | str] = field(default_factory=list)
+    enrollments: list[Path] = field(default_factory=list)
+    checkout: bool = False
+    shell_paths: bool = False
 
 
 @dataclass(frozen=True)
@@ -286,16 +309,20 @@ class _Walk:
         self.powershell = powershell
         self.depth = depth
         self.variables: dict[str, str] = {}
-        self.found = Found()
+        self.found = Found(shell_paths=True)
 
     def note(self, word: str, kind: str = "write") -> None:
-        """Record a target; one that only the shell can resolve still counts as entering the folder."""
+        """Record a target that can be resolved before the command runs."""
+        self.found.writes.extend(Write(path, kind) for path in self.paths(word))
+
+    def paths(self, word: str) -> list[Path]:
+        """Expand a path word relative to the current folder."""
         base = self.cwd or self.start
         words = word.split(",") if self.powershell else _braces(word)
+        paths: list[Path] = []
         for item in words:
             path = shell_path(item, base)
             if path is None or (self.cwd is None and not Path(item).is_absolute()):
-                self.enter()
                 continue
             if str(path) == os.devnull or item.lower() in (
                 "/dev/null",
@@ -307,49 +334,39 @@ class _Walk:
             ):
                 continue
             if any(char in item for char in "*?["):
-                for index, match in enumerate(glob.iglob(str(path), include_hidden=True)):
-                    if index >= _GLOB_LIMIT:
-                        break
-                    self.found.writes.append(Write(Path(match), kind))
-                self.found.writes.append(Write(path.parent, "enter"))
+                paths.extend(Path(match) for match in islice(glob.iglob(str(path), include_hidden=True), _GLOB_LIMIT))
             else:
-                self.found.writes.append(Write(path, kind))
-
-    def enter(self, word: str | None = None) -> None:
-        """Record that the command may change something in a folder."""
-        base = self.cwd or self.start
-        path = shell_path(word, base) if word is not None else base
-        if path is not None:
-            self.found.writes.append(Write(path, "enter"))
+                paths.append(path)
+        return paths
 
     def nested(self, text: str, powershell: bool | None = None) -> None:
         """Read a command inside a command."""
         if self.depth >= _DEPTH:
-            self.found.read_only = False
             return
         walk = _Walk(self.cwd or self.start, self.powershell if powershell is None else powershell, self.depth + 1)
         walk.variables = dict(self.variables)
         walk.line(text)
         self.found.writes += walk.found.writes
-        self.found.read_only &= walk.found.read_only
-        self.found.owner_action = self.found.owner_action or walk.found.owner_action
+        self.found.enrollments += walk.found.enrollments
+        self.found.checkout |= walk.found.checkout
 
     def line(self, text: str) -> None:
         """Read a whole command line."""
-        # Variables set earlier in the line count, so it is read one statement at a time.
+        if self.powershell:
+            text = _PS_PIPED.sub(lambda match: f"{match[1]}Remove-Item {match[2] or match[3]}", text)
+        for pattern in _PS_SAME_PATHS if self.powershell else _BASH_SAME_PATHS:
+            text = pattern.sub(lambda match: match[1], text)
+        self._assign(text)
         reader = _Reader(text, self.variables, self.powershell)
-        for name, value in re.findall(r"(?:^|[;\n&]\s*)([A-Za-z_]\w*)=([^\s;&|$`'\"]+)", text):
-            self.variables.setdefault(name, value)
-        for name, value in re.findall(r"\$([A-Za-z_]\w*)\s*=\s*['\"]([^'\"$`]+)['\"]", text):
-            self.variables.setdefault(name.lower(), value)
+        tokens = reader.tokens()
+        standalone = not any(token.operator and token.text != "\n" for token in tokens)
         words: list[str] = []
         redirect: str | None = None
-        for token in [*reader.tokens(), _Token(";", True)]:
+        for token in [*tokens, _Token(";", True)]:
             if not token.operator:
                 if redirect is None:
                     words.append(token.text)
                 elif ">" in redirect and not (redirect.endswith("&") and re.fullmatch(r"\d|-", token.text)):
-                    self.found.read_only &= token.text.lower() in ("/dev/null", os.devnull, "nul")
                     self.note(token.text)
                 redirect = None
             elif token.text[0] in "<>" or ">" in token.text:
@@ -358,8 +375,24 @@ class _Walk:
                 self.command(words)
                 words = []
                 redirect = None
+        if not standalone or reader.inner or sum(bool(line.strip()) for line in text.splitlines()) != 1:
+            self.found.passes.clear()
         for inner in reader.inner:
             self.nested(inner)
+
+    def _assign(self, text: str) -> None:
+        """Remember the variables a command line sets once, to a value its words give."""
+        seen: set[str] = set()
+        repeated: set[str] = set()
+        for match in (_PS_ASSIGN if self.powershell else _BASH_ASSIGN).finditer(text):
+            name = match[1].lower() if self.powershell else match[1]
+            if name in seen:
+                repeated.add(name)
+            seen.add(name)
+            value = _Reader(match[2] or "", self.variables, self.powershell).tokens()
+            self.variables[name] = value[0].text if len(value) == 1 and not value[0].operator else UNKNOWN
+        # The words are read together, so which of several values counts where isn't known.
+        self.variables.update(dict.fromkeys(repeated, UNKNOWN))
 
     def command(self, words: list[str]) -> None:
         """Read one simple command."""
@@ -385,50 +418,46 @@ class _Walk:
         self._run(name, words[1:])
 
     def _run(self, name: str, args: list[str]) -> None:
-        found = self.found
         if name in _CD:
             target = next((arg for arg in args if not arg.startswith("-")), "~")
-            base = self.cwd or self.start
-            self.cwd = shell_path(target, base)
+            self.cwd = shell_path(target, self.cwd or self.start)
+            if self.cwd is not None:
+                self.found.writes.append(Write(self.cwd, "enter"))
         elif name in ("bash", "sh", "zsh", "dash") and (script := _after(args, r"-\w*c")) is not None:
             self.nested(script, False)
         elif name in ("pwsh", "powershell") and (script := _after(args, r"(?i)-c(ommand)?", rest=True)) is not None:
             self.nested(script, True)
         elif name == "cmd" and (script := _after(args, r"(?i)/[ck]", rest=True)) is not None:
             self.nested(script, False)
-        elif name == "eval":
-            self.nested(" ".join(args))
-        elif name == "xargs":
-            found.read_only = False
-            self.enter()
-            self.command([arg for arg in args if not arg.startswith("-")])
         elif name == "git":
             self._git(args)
-        elif name == "sk8r" or (name in ("python", "python3", "py") and args[:2] == ["-m", "sk8r"]):
-            self._sk8r(args[2:] if name != "sk8r" else args)
-        elif (
-            name in _READ
-            or (name == "find" and not any(re.match(r"-(delete|exec|ok|fprint|fls)", a) for a in args))
-            or (name == "uniq" and len(self._arguments(args)[1]) < 2)
-            or (name == "sort" and not any(arg.startswith(("-o", "--output")) for arg in args))
-        ):
-            return
-        elif name == "sed" and not any(re.match(r"-\w*i|--in-place", arg) for arg in args):
-            found.read_only &= not any(re.search(r"(^|[;}\s/])w\s", arg) for arg in args)
-            if not found.read_only:
-                self.enter()
+        elif name == "sk8r" and args[:2] == ["pack", "init"]:
+            base = self.cwd or self.start
+            target = _value(args, ("--project",))
+            if folder := shell_path(target[0], base) if target else base:
+                self.found.enrollments.append(folder)
+        elif name == "sk8r" and len(args) == 3 and args[:2] == ["guard", "allow"]:
+            target = args[2] if args[2] == "rules" else shell_path(args[2], self.cwd or self.start)
+            if target is not None:
+                self.found.passes.append(target)
         else:
-            found.read_only = False
             self._writes(name, args)
 
     def _writes(self, name: str, args: list[str]) -> None:
+        if name not in _DELETE | _MOVE | _COPY | _WRITE | _OUTPUT.keys() | {"sed", "perl", "uniq", "dd"}:
+            return
         named, plain = self._arguments(args)
+        if sys.platform == "win32" and name in {"del", "erase", "rd", "rmdir"}:
+            plain = [arg for arg in plain if arg.lower() not in ("/s", "/q", "/f", "/p", "/a")]
         if name in _DELETE:
             for arg in (*named.get("-path", []), *plain):
                 self.note(arg, "delete")
         elif name in _MOVE:
-            target = named.get("-destination", []) or plain[-1:]
-            sources = named.get("-path", []) or (plain if named.get("-destination") else plain[:-1])
+            destination = named.get("-destination", []) or _value(args, ("-t", "--target-directory"))
+            target = destination or plain[-1:]
+            sources = named.get("-path", []) or (
+                [arg for arg in plain if arg not in destination] if destination else plain[:-1]
+            )
             if name in ("rename", "ren", "rename-item", "rni"):
                 sources = named.get("-path", []) or plain[:1]
                 folder = (shell_path(sources[0], self.cwd or self.start) if sources else None) or self.start
@@ -440,7 +469,9 @@ class _Walk:
             target = named.get("-destination", []) or _value(args, ("-t", "--target-directory")) or plain[-1:]
             self._into([arg for arg in (*named.get("-path", []), *plain) if arg not in target], target)
         elif name in _WRITE:
-            base = named.get("-path", []) or (plain[:1] if name not in ("touch", "tee", "truncate") else plain)
+            base = named.get("-path", []) or (
+                plain[:1] if name not in ("touch", "tee", "truncate", "mkdir", "md") else plain
+            )
             for arg in base:
                 names = named.get("-name", []) if name in ("new-item", "ni") else []
                 for item in [f"{arg}/{new}" for new in names] or [arg]:
@@ -448,15 +479,12 @@ class _Walk:
             if not base:
                 for new in named.get("-name", []):
                     self.note(new)
-        elif name in _FOLDER:
-            for arg in plain:
-                self.enter(arg)
-        elif name in ("sed", "perl"):
+        elif name in ("sed", "perl") and any(re.match(r"-\w*i|--in-place", arg) for arg in args):
             for arg in plain:
                 path = shell_path(arg, self.cwd or self.start)
                 if path is not None and (path.exists() or "*" in arg):
                     self.note(arg)
-        elif name == "uniq":
+        elif name == "uniq" and len(plain) > 1:
             self.note(plain[1])
         elif name == "dd":
             for arg in args:
@@ -465,24 +493,17 @@ class _Walk:
         elif name in _OUTPUT:
             for arg in _value(args, _OUTPUT[name]):
                 self.note(arg)
-        else:
-            for arg in plain:
-                path = shell_path(arg, self.cwd or self.start)
-                if path is not None and re.search(r"[/\\]|^~", arg) and path.exists():
-                    self.enter(arg)
-        self.enter()
 
     def _into(self, sources: list[str], targets: list[str]) -> None:
         """A copy or move into a folder writes the files' own names there."""
         for target in targets:
-            path = shell_path(target, self.cwd or self.start)
-            if path is not None and path.is_dir():
-                for source in sources:
-                    own_name = re.split(r"[/\\]", source.rstrip("/\\"))[-1]
-                    self.note(target.rstrip("/") + "/" + own_name)
-                self.enter(target)
-            else:
-                self.note(target)
+            for path in self.paths(target):
+                if path.is_dir():
+                    names = [source.name for word in sources for source in self.paths(word)]
+                    # When only the shell knows the sources, the folder itself still says which project is written.
+                    self.found.writes.extend(Write(path / name) for name in names or [""])
+                else:
+                    self.found.writes.append(Write(path))
 
     def _arguments(self, args: list[str]) -> tuple[dict[str, list[str]], list[str]]:
         """PowerShell's named values, and the plain words."""
@@ -511,38 +532,26 @@ class _Walk:
             else:
                 args = args[2:] if args[0] in ("-c", "--git-dir", "--work-tree") else args[1:]
         action, rest = (args[0], args[1:]) if args else ("status", [])
-        if action not in _GIT_READ or any(arg.startswith("--output") for arg in rest):
-            self.found.read_only = False
-            _, plain = self._arguments(rest)
-            if action in ("rm", "mv") and "--cached" not in rest:
-                for arg in plain if action == "rm" else plain[:-1]:
-                    self.note(arg, "delete")
-                if action == "mv":
-                    self._into(plain[:-1], plain[-1:])
-            elif action == "restore" and not ({"--staged", "-S"} & set(rest) and not {"--worktree", "-W"} & set(rest)):
-                for arg in plain:
-                    path = shell_path(arg, self.cwd or self.start)
-                    if path is not None and not path.is_dir():  # `git restore .` is found out afterwards
-                        self.note(arg)
-            elif action == "checkout" and "--" in rest:
-                for arg in rest[rest.index("--") + 1 :]:
-                    path = shell_path(arg, self.cwd or self.start)
-                    if path is not None and not path.is_dir():
-                        self.note(arg)
-            self.enter()
+        self.found.checkout |= action in _GIT_CHECKOUT
+        _, plain = self._arguments(rest)
+        if action in ("rm", "mv") and "--cached" not in rest:
+            for arg in plain if action == "rm" else plain[:-1]:
+                self.note(arg, "delete")
+            if action == "mv":
+                self._into(plain[:-1], plain[-1:])
+        elif action == "restore" and not ({"--staged", "-S"} & set(rest) and not {"--worktree", "-W"} & set(rest)):
+            for arg in plain:
+                path = shell_path(arg, self.cwd or self.start)
+                if path is not None and not path.is_dir():
+                    self.note(arg)
+        elif action == "checkout" and "--" in rest:
+            for arg in rest[rest.index("--") + 1 :]:
+                path = shell_path(arg, self.cwd or self.start)
+                if path is not None and not path.is_dir():
+                    self.note(arg)
+        if self.cwd is not None and self.cwd != before:
+            self.found.writes.append(Write(self.cwd, "enter"))
         self.cwd = before
-
-    def _sk8r(self, args: list[str]) -> None:
-        if args[:1] == ["guard"]:
-            action = next((arg for arg in args[1:] if not arg.startswith("-")), "status")
-            if action in OWNER_ACTIONS:
-                self.found.owner_action = action
-            if action not in ("status", "check"):
-                self.found.read_only = False
-                self.enter()
-        elif not args or args[0] not in _SK8R_READ:
-            self.found.read_only = False
-            self.enter()
 
 
 def _after(args: list[str], option: str, *, rest: bool = False) -> str | None:

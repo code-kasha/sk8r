@@ -1,34 +1,19 @@
-"""The ``sk8r guard`` command: the owner's approvals, the hook in each tool's user settings, and a check for any agent."""
+"""The ``sk8r guard`` command: user settings and restoring a saved copy of the rules."""
 
 from __future__ import annotations
 
 import difflib
 import json
 import sys
+import tempfile
 from argparse import Namespace
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
 from sk8r import context_cache
-from sk8r.config import CONFIG_FILE, Config, ConfigError, load_config
 from sk8r.context import Record
 from sk8r.context_install import SettingsError, managed_groups, read_settings
-from sk8r.git import find_root
-from sk8r.guard import (
-    GUARD_VERSION,
-    Guard,
-    GuardError,
-    Write,
-    in_agent_session,
-    key,
-    main_checkout,
-    normal_text,
-    now,
-    policy_files,
-    read_store,
-    store_path,
-    write_store,
-)
+from sk8r.guard import GUARD_VERSION, Guard, GuardError, Texts, in_agent_session, key, now, read_store, rule_path
 from sk8r.guard_hook import HOOK_COMMAND
 from sk8r.instructions import check_single_name, line_end
 from sk8r.safewrite import SafeWriteError, read_regular, replace_file
@@ -42,37 +27,12 @@ _MATCHERS = {
     "codex": {"PreToolUse": "^(Bash|apply_patch)$", "PostToolUse": "^Bash$"},
 }
 
-Texts = dict[str, str | None]
 
-
-def _root(args: Namespace) -> Path:
-    return main_checkout(find_root(args.project or Path.cwd()).resolve())
-
-
-def _owner(action: str, word: str) -> bool:
-    """Ask the person at the terminal to type ``word``; an AI session or a pipe can't confirm."""
-    if in_agent_session() or not sys.stdin.isatty():
-        print(
-            f"sk8r: only the owner can {action}. Run this command yourself in a terminal, outside an AI chat.",
-            file=sys.stderr,
-        )
-        return False
-    try:
-        return input(f"To {action}, type {word}: ").strip() == word
-    except EOFError:
-        return False
-
-
-def _path(root: Path, file: str) -> Path:
-    return root.joinpath(*PurePosixPath(file).parts)
-
-
-def _read(root: Path, files: tuple[str, ...]) -> Texts:
-    texts: Texts = {}
-    for file in files:
-        raw = read_regular(_path(root, file))
-        texts[file] = None if raw is None else normal_text(raw)
-    return texts
+def _at_terminal(action: str) -> bool:
+    if not in_agent_session() and sys.stdin.isatty():
+        return True
+    print(f"sk8r: to {action}, run this command yourself in a terminal outside an AI chat.", file=sys.stderr)
+    return False
 
 
 def _changes(old: Texts, new: Texts) -> list[str]:
@@ -83,91 +43,64 @@ def _changes(old: Texts, new: Texts) -> list[str]:
             lines += difflib.unified_diff(
                 (before or "").splitlines(),
                 (after or "").splitlines(),
-                f"approved/{file}" if before is not None else f"approved/{file} (absent)",
+                f"saved/{file}" if before is not None else f"saved/{file} (absent)",
                 f"now/{file}" if after is not None else f"now/{file} (missing)",
                 lineterm="",
             )
     return lines
 
 
-def _team(config: Config) -> list[str]:
-    lines = []
-    for name, mate in config.teammates.items():
-        if mate.active:
-            identifier = mate.identifier(name)
-            lead = config.agents is not None and identifier == config.agents.lead
-            rights = "lead" if lead else f"may create {', '.join(mate.may_create) or 'nothing'}"
-            lines.append(f"  {identifier}: {rights}")
-    return lines
-
-
-def approve(args: Namespace) -> int:
-    """Store the project's current policy files as the approved ones."""
-    root = _root(args)
-    config = load_config(root)
-    if config.agents is None or config.agents.lead is None:
-        raise GuardError(f"{CONFIG_FILE} names no lead. Set up the team first with `sk8r team init`.")
-    files = _read(root, policy_files(config))
-    if files[str(config.agents.agreement)] is None:
-        raise GuardError(f"{config.agents.agreement} is missing. Run `sk8r team init` first.")
-    old, store = read_store()
-    entry = store["projects"].get(key(root))
-    previous = entry["files"] if entry else None
-    name = config.project.name
-    if previous == files:
-        print(f"{name}: this agreement is already approved.")
-        return 0
-    print(f"{name} ({root})")
-    if previous is None:
-        print("The guard will hold AI writers to these files as they are now:")
-        for file, text in files.items():
-            print(f"  {file}" + ("" if text is not None else " (absent, and must stay so)"))
-    else:
-        print("Changes since you approved it:")
-        print("\n".join(_changes(previous, files)))
-    print("Who may write:")
-    print("\n".join(_team(config)))
-    if config.agents.guard == "off":
-        print('This turns the guard off for this project ([agents] guard = "off").')
-    if not _owner("approve this agreement", name):
-        print("sk8r: not approved; nothing changed.", file=sys.stderr)
-        return 1
-    if _read(root, policy_files(config)) != files:
-        raise GuardError("The files changed while you were reviewing them. Run the command again.")
-    store["projects"][key(root)] = {"root": str(root), "project": name, "approved": now(), "files": files}
-    write_store(old, store)
-    print(f"Approved. The copy is in {store_path()}.")
-    return 0
+def _restore_candidate(root: Path, entry: dict[str, Any]) -> tuple[Texts, dict[str, bytes | None], Texts]:
+    versions: list[Texts] = entry["versions"]
+    flagged: int | None = entry.get("restore")
+    order = reversed(range(len(versions)))
+    indices = list(order) if flagged is None else [flagged, *(index for index in order if index != flagged)]
+    raws: dict[str, bytes | None] = {}
+    current: Texts = {}
+    for index in indices:
+        saved = versions[index]
+        for file in saved.keys() - raws.keys():
+            raw = read_regular(rule_path(root, file))
+            raws[file] = raw
+            current[file] = None if raw is None else raw.decode("utf-8", errors="replace").replace("\r\n", "\n")
+        if any(current[file] != text for file, text in saved.items()):
+            return saved, raws, current
+    return {}, raws, current
 
 
 def restore(args: Namespace) -> int:
-    """Put the approved policy files back, keeping the changed ones as evidence outside the repository."""
-    root = _root(args)
+    """Restore a flagged version or the newest saved version that differs."""
+    if not _at_terminal("restore the rules"):
+        return 1
+    folder = (args.project or Path.cwd()).resolve()
     _, store = read_store()
+    guard = Guard(store["projects"])
+    project = guard.project(folder)
+    root = project.root if project else folder
     entry = store["projects"].get(key(root))
     if entry is None:
-        raise GuardError(f"No approved agreement for {root}. Run `sk8r guard approve` after reviewing it.")
-    raws = {file: read_regular(_path(root, file)) for file in entry["files"]}
-    current: Texts = {
-        file: None if raw is None else raw.decode("utf-8", errors="replace").replace("\r\n", "\n")
-        for file, raw in raws.items()
-    }
-    changed = [file for file, text in entry["files"].items() if current[file] != text]
+        print(f"No rules to restore for {root}.")
+        return 0
+    saved, raws, current = _restore_candidate(root, entry)
+    changed = [file for file, text in saved.items() if current[file] != text]
     if not changed:
-        print(f"{entry['project']}: the agreement matches the approved version.")
+        print(f"No rules to restore for {root}.")
         return 0
     print(f"{entry['project']} ({root})\nChanges that will be undone:")
-    print("\n".join(_changes({f: entry["files"][f] for f in changed}, {f: current[f] for f in changed})))
-    evidence = context_cache.state_directory() / "guard-evidence" / f"{root.name}-{now().replace(':', '')}"
-    print(f"The changed files will be kept in {evidence}.")
-    if not _owner("restore the approved version", str(entry["project"])):
+    print("\n".join(_changes({f: saved[f] for f in changed}, {f: current[f] for f in changed})))
+    parent = context_cache.state_directory() / "guard-evidence"
+    prefix = f"{root.name}-{now().replace(':', '')}-"
+    print(f"The changed files will be kept under {parent}.")
+    if not _confirmed():
         print("sk8r: nothing changed.", file=sys.stderr)
         return 1
+    parent.mkdir(parents=True, exist_ok=True)
+    evidence = Path(tempfile.mkdtemp(prefix=prefix, dir=parent)).resolve()
     for file in changed:
-        raw, approved = raws[file], entry["files"][file]
-        target = _path(root, file)
+        raw, approved = raws[file], saved[file]
+        target = rule_path(root, file)
         if raw is not None:
-            copy = _path(evidence, file)
+            copy = rule_path(evidence, file)
             copy.parent.mkdir(parents=True, exist_ok=True)
             copy.write_bytes(raw)
         if approved is None:
@@ -178,69 +111,51 @@ def restore(args: Namespace) -> int:
             target.parent.mkdir(parents=True, exist_ok=True)
             replace_file(target, raw, approved.encode("utf-8").replace(b"\n", line_end(raw or b"")))
         print(f"Restored {file}.")
+    print(f"Replaced files kept in {evidence}.")
     print("If the change was staged or committed, check `git status` and commit the restored files.")
     return 0
 
 
-def forget(args: Namespace) -> int:
-    """Remove the approved copy, for a project that was moved or is finished."""
-    root = (args.project or Path.cwd()).resolve()
-    if root.is_dir():
-        root = _root(args)
-    old, store = read_store()
-    entry = store["projects"].get(key(root))
-    if entry is None:
-        print(f"No approved agreement for {root}.")
-        return 0
-    if not _owner("remove this approval", str(entry["project"])):
-        print("sk8r: nothing changed.", file=sys.stderr)
-        return 1
-    del store["projects"][key(root)]
-    write_store(old, store)
-    print(f"Removed the approval for {entry['project']}.")
+def status(args: Namespace) -> int:
+    """Show the hook installations and the switch for the current project."""
+    folder = (args.project or Path.cwd()).resolve()
+    guard = Guard({})
+    project = guard.project(folder)
+    root = project.root if project else folder
+    state = "off" if project and guard.rules(root)[0] else "on" if project else "not-governed"
+    hooks = {tool: _installation(tool) for tool in _MATCHERS}
+    data = {
+        "guard_version": GUARD_VERSION,
+        "root": str(root),
+        "state": state,
+        "hooks": {tool: installed for tool, (installed, _) in hooks.items()},
+        "updates_needed": [tool for tool, (_, old) in hooks.items() if old],
+    }
+    lines = [f"{root}: guard {'is ' + state if project else 'has no project here'}."]
+    for tool, (installed, old) in hooks.items():
+        if old:
+            lines.append(f"{tool}: run `sk8r guard install {tool}` to update the 1.7.0 hook.")
+        else:
+            lines.append(f"{tool}: the hook is {'installed' if installed else 'not installed'}.")
+    print(json.dumps(data, ensure_ascii=False) if args.json else "\n".join(lines))
     return 0
 
 
-def status(args: Namespace) -> int:
-    """Say whether the project's agreement is the approved one, and where the hook is installed."""
-    root = find_root(args.project or Path.cwd()).resolve()
-    guard = Guard()
-    project = guard.project(root)
-    hooks = {tool: _installed(tool) for tool in _MATCHERS}
-    data: dict[str, Any] = {"guard_version": GUARD_VERSION, "root": str(root), "hooks": hooks, "problems": []}
-    if project is None:
-        data["state"] = "not-governed"
-        lines = [f"{root.name}: no team in {CONFIG_FILE}, so the guard leaves this folder alone."]
+def obsolete(args: Namespace) -> int:
+    """Keep the 1.7.0 command accepted without changing anything."""
+    message = f"`sk8r guard {args.guard_action}` is no longer needed."
+    if getattr(args, "json", False):
+        print(json.dumps({"guard_version": GUARD_VERSION, "allowed": True, "message": message}))
     else:
-        problems, config = guard.policy(project)
-        off = config is not None and config.agents is not None and config.agents.guard == "off"
-        data["state"] = "off" if off else problems[0].code if problems else "approved"
-        data["problems"] = [{"code": p.code, "file": p.file, "message": p.message} for p in problems]
-        if off:
-            lines = [f"{project.name}: the guard is off, approved by the owner."]
-        elif config is not None:
-            lines = [f"{project.name}: the agreement is the approved one. Who may write:", *_team(config)]
-        else:
-            lines = [f"{project.name}: the guard blocks AI writes here."]
-            lines += [f"  {p.code}: {p.message}" for p in problems]
-    lines += [f"{tool}: the hook is {'installed' if found else 'not installed'}." for tool, found in hooks.items()]
-    print(json.dumps(data, ensure_ascii=False) if args.json else "\n".join(lines))
-    return 0 if data["state"] in ("approved", "off", "not-governed") else 1
+        print(message)
+    return 0
 
 
-def check(args: Namespace) -> int:
-    """Check one agent's access, for tools whose writes the hook can't stop."""
-    writes = [Write(path.absolute()) for path in args.paths]
-    if not writes:
-        writes = [Write(find_root(args.project or Path.cwd()).resolve(), "enter")]
-    verdict = Guard().check(args.agent, writes)
-    if args.json:
-        print(json.dumps(verdict.data(), ensure_ascii=False))
-    elif verdict.allowed:
-        print(f"{args.agent} may {'change these files' if args.paths else 'work here'}.")
-    else:
-        print(f"sk8r: blocked [{verdict.code}]: {verdict.message}", file=sys.stderr)
-    return 0 if verdict.allowed else 1
+def allow(args: Namespace) -> int:
+    """Explain the pass. The tool's hook records it using the chat identifier."""
+    print(f"Now try the change again: the guard lets this chat change {args.target}.")
+    print("If it is still stopped, run this command once more with nothing else in the same call.")
+    return 0
 
 
 def settings_path(tool: str) -> Path:
@@ -257,20 +172,26 @@ def hook_groups(tool: str) -> dict[str, Record]:
         handler: Record = {"type": "command", "timeout": HOOK_TIMEOUT_SECONDS}
         if tool == "claude":
             handler.update(command=HOOK_COMMAND, args=[tool])
-            if event == "PreToolUse":
-                handler["onFailure"] = "block"
         else:
             handler["command"] = f"{HOOK_COMMAND} {tool}"
         groups[event] = {"matcher": matcher, "hooks": [handler]}
     return groups
 
 
-def _installed(tool: str) -> bool:
+def _old_claude_group(group: Record) -> Record:
+    return {**group, "hooks": [{**group["hooks"][0], "onFailure": "block"}]}
+
+
+def _installation(tool: str) -> tuple[bool, bool]:
     try:
         hooks = read_settings(read_regular(settings_path(tool))).get("hooks", {})
-        return all(group in hooks.get(event, []) for event, group in hook_groups(tool).items())
+        expected = hook_groups(tool)
+        old = tool == "claude" and _old_claude_group(expected["PreToolUse"]) in hooks.get("PreToolUse", [])
+        if old:
+            expected["PreToolUse"] = _old_claude_group(expected["PreToolUse"])
+        return all(group in hooks.get(event, []) for event, group in expected.items()), old
     except (OSError, ValueError, AttributeError, TypeError, SafeWriteError):
-        return False
+        return False, False
 
 
 def edit_hook(args: Namespace) -> int:
@@ -286,11 +207,15 @@ def edit_hook(args: Namespace) -> int:
         raise SettingsError(f"The hooks in {target} must be a JSON object.")
     expected = hook_groups(tool)
     owned = managed_groups(hooks, HOOK_COMMAND)
+    updated = False
     for event, group in owned:
-        if install and group != expected.get(event):
+        if install and tool == "claude" and event == "PreToolUse" and group == _old_claude_group(expected[event]):
+            hooks[event][hooks[event].index(group)] = expected[event]
+            updated = True
+        elif install and group != expected.get(event):
             raise SettingsError(f"{target} has a changed sk8r-guard hook. Run `sk8r guard uninstall {tool}` first.")
     present = {event for event, _ in owned}
-    if (install and present == expected.keys()) or (not install and not owned):
+    if (install and not updated and present == expected.keys()) or (not install and not owned):
         print(f"sk8r-guard is already {'installed in' if install else 'absent from'} {target}.")
         return 0
     if install:
@@ -308,15 +233,14 @@ def edit_hook(args: Namespace) -> int:
     print(json.dumps(expected if install else [group for _, group in owned], indent=2))
     if install:
         print(
-            "It checks AI writes in every project that has a team. AI writes in a project are blocked until its owner "
-            "runs `sk8r guard approve` there."
+            "The guard checks for edits to team rules, writes in other projects and removal of projects or their .git."
         )
         if args.dry_run:
             return 0
         if not args.yes and not _confirmed():
             print("sk8r: confirmation required; review the preview and use --yes.", file=sys.stderr)
             return 1
-    elif not _owner("remove the guard", tool):
+    elif not _at_terminal("remove the guard") or not _confirmed():
         print("sk8r: nothing changed.", file=sys.stderr)
         return 1
     text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
@@ -340,16 +264,17 @@ def _confirmed() -> bool:
 def command(args: Namespace) -> int:
     """Run one ``sk8r guard`` action."""
     actions = {
-        "approve": approve,
+        "allow": allow,
+        "approve": obsolete,
         "restore": restore,
-        "forget": forget,
+        "forget": obsolete,
         "status": status,
-        "check": check,
+        "check": obsolete,
         "install": edit_hook,
         "uninstall": edit_hook,
     }
     try:
         return actions[args.guard_action](args)
-    except (ConfigError, SafeWriteError, OSError, RuntimeError, ValueError) as exc:
+    except (SafeWriteError, OSError, RuntimeError, ValueError) as exc:
         print(f"sk8r: {exc}", file=sys.stderr)
         return 1
