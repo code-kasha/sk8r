@@ -67,6 +67,7 @@ try again.
 
 Do you keep your projects in one folder? Open a chat there when you want an overview. It can read everything, so ask away:
 
+- "What's next?" ([in all your projects](overview.md))
 - "What's where?"
 - "Which project uses Django?"
 - "Give me the README from the first commit of version 1.4."

@@ -4,6 +4,27 @@ All notable changes to sk8r are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and sk8r uses
 [semantic versioning](https://semver.org/) from 1.0 onwards.
 
+## [1.8.0] — 2026-12-15
+
+1.8.0: ask "What's next?" once, for all your projects.
+
+**Updating from 1.7.1:** there is nothing to change in your projects. To let your AI answer "What's next?" in the folder above them,
+[add one line to that folder's `AGENTS.md`](docs/overview.md#set-it-up).
+
+### Added
+
+- **[What's next across your projects](docs/overview.md).** In the folder above your projects, `sk8r status` lists each one that has a Pulse, with its next step, the
+  number of open items and what's left in its `HANDOFF.md`. It only reads. `--json` gives the same facts.
+- It works without settings. With a workspace map (`.workspace/workspace.toml`), you choose the order, leave out parked and archived projects, and show
+  private ones by name only.
+- It works in Codex on Windows, where Git refuses your projects because Codex uses its own Windows account. sk8r tells Git to trust each project while it
+  reads it for this list. Your Git settings don't change. [More](docs/overview.md#reference).
+
+### Changed
+
+- In a place that isn't a sk8r project and has none to list, `sk8r status` says so, shows where you are and names the nearest project or workspace above.
+  It no longer suggests setting up Git or sk8r there.
+
 ## [1.7.1] — 2026-12-14
 
 1.7.1: sk8r-guard is now a life jacket, not a lock.

@@ -9,22 +9,23 @@ New here? Read [Start here](start.md) to set up your first project in about ten 
 
 <a name="whats-new"></a>
 
-## What's new in 1.7.1
+## What's new in 1.8
 
-**sk8r-guard is now a life jacket, not a lock.** It prevents three accidents: an AI changing your team's rules, an AI writing in
-another project, and an AI deleting a whole project. Everything else goes ahead, and there is nothing to approve any more.
+**Ask "What's next?" once, for all your projects.** Run `sk8r status` in the folder above them. You see each project's next step and how much is open.
 
-- [Put it on](guard.md#set-it-up), or take it off: one command each
-- [What it can't stop](guard.md#what-it-can-and-cant-stop)
-- [Why it works this way](guard.md#why): what 1.7.0 blocked, and what a day of real use taught us
+```text
+What's next? 3 projects in C:\projects
 
-It is optional. If you already use it in Claude Code, run `sk8r guard install claude` once more after updating.
+recipes      2 items · Next: Add the search page
+travel-blog  1 item  · Next: Choose the photos · handoff: 2 left
+notes
+```
 
-Two smaller things help you move from one chat to the next:
+- [Set it up](overview.md#set-it-up): it works without any settings if your projects have a Pulse
+- [Choose what you see](overview.md#choose-what-you-see): the order, and what to leave out
+- [Keep a project private](overview.md#keep-a-project-private): only its name shows, like `notes` above
 
-- **[Know when a chat gets long](briefing.md#chat-length-warning).** The warning can come earlier now. If the chat is compacted anyway, your AI
-  is told to read the plan and log again. Already use it? [Add the new part](briefing.md#turn-it-on-or-off).
-- **[See what was handed over](guard.md#a-chat-above-your-projects).** A new chat and `sk8r status` show what's left in the project's `HANDOFF.md`.
+It only reads. Inside a project, `sk8r status` works as before.
 
 Earlier versions are in the [changelog](../CHANGELOG.md).
 
@@ -46,6 +47,7 @@ Earlier versions are in the [changelog](../CHANGELOG.md).
 | ... | Page |
 |---|---|
 | see what's in progress and what comes next in a fresh chat | [The Pulse](pulse.md) |
+| see what's next in all my projects at once | [What's next across your projects?](overview.md) |
 | keep a project briefing and check what comes next | [The project briefing](briefing.md) |
 | have the briefing refreshed when I commit | [Hooks and reminders](briefing.md#keep-the-briefing-current-when-you-commit) |
 | get a reminder to wrap up a long chat | [Chat length warning](briefing.md#chat-length-warning) |
@@ -93,7 +95,7 @@ Where supported, `--dry-run` previews, `--json` returns machine-readable output 
 
 | Command | What it does | Changes files? | Where to look |
 |---|---|---|---|
-| `sk8r status` | Shows the progress, the next tasks and warnings | No | [Briefing](briefing.md#reference) |
+| `sk8r status` | In a project: its progress, next tasks and warnings. In the folder above: what's next in each project | No | [Briefing](briefing.md#reference), [all your projects](overview.md) |
 | `sk8r doctor` | Says what is missing and how to fix it | No | [Run](run.md#reference) |
 | `sk8r pack init` | Sets up the briefing, plan, Pulse and instructions for AI chats (`--general` for projects that aren't code) | After your yes | [Briefing](briefing.md#reference) |
 | `sk8r pack` | Refreshes the briefing's generated block and can refresh the Pulse's in-progress list | Generated blocks | [Briefing](briefing.md#reference) |
@@ -163,4 +165,5 @@ Use these shared options where the command's help lists them.
 
 - `--project PATH` selects a folder in the Git repository to work on. The default is the current folder.
   For example, `sk8r status --project ./notes` reads the project in `./notes` without changing folders.
+  `sk8r status` also takes the [folder above your projects](overview.md).
   `sk8r t3 clean` uses `--project ID` for a T3 project identifier.

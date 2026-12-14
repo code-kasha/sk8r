@@ -783,14 +783,19 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     if args.command == "status":
         import json
 
+        from sk8r.overview import render_overview, workspace_status
         from sk8r.paths import PathError
         from sk8r.status import gather_status, render_status
 
         try:
-            data = gather_status(args.project or Path.cwd())
+            start = args.project or Path.cwd()
+            if (overview := workspace_status(start)) is not None:
+                print(json.dumps(overview, ensure_ascii=False) if args.json else render_overview(overview))
+                return EXIT_OK
+            data = gather_status(start)
             from sk8r.checkpoint import status_protection
 
-            protection = status_protection(args.project or Path.cwd())
+            protection = status_protection(start)
             if protection is not None:
                 data["protection"] = protection
             from sk8r.pulse import wants_emoji

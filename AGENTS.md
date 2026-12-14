@@ -43,7 +43,7 @@ Former teammates (kept for history): GPT-6.1 Sol (`gpt-6.1-sol`), Claude Fable 5
 - **Messages** between threads start with `[REVIEW-REQUEST|FINDINGS|HANDOFF|CLAIM|RELEASE|QUESTION|ANSWER]
   branch@sha: files`. Send only what matters, never acknowledgements.
 - **Commits** end with your own `Co-Authored-By` line naming you and your identifier.
-- **Checks before every commit:** `uv run ruff format --check`, `uv run ruff check`, `uv run basedpyright`, `uv run python -m unittest discover -s tests`.
+- **Checks before every commit:** `uv run ruff format --check`, `uv run ruff check`, `uv run basedpyright`, `uv run pytest -n auto <test files for what the step changes>`.
 - **Tools:** `sk8r team` (who does what), `sk8r brief <task>` (a task's brief),
   `sk8r step check <branch> --from <base>` (review a step), `sk8r status` (progress and locks).
 <!-- sk8r:agents:end -->

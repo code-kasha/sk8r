@@ -42,11 +42,12 @@ def _settled(status: str, result: str) -> bool:
     return word[:end] in {"done", "dropped"}
 
 
-def _title(raw: str) -> str:
+def clean_line(raw: str, limit: int = _TITLE_LENGTH, *, empty: str = "(untitled)") -> str:
+    """Reduce display text to one printable line of at most ``limit`` characters."""
     clean = "".join(char for char in raw if char.isprintable()).strip()
-    if len(clean) > _TITLE_LENGTH:
-        return clean[: _TITLE_LENGTH - 1] + "…"
-    return clean or "(untitled)"
+    if len(clean) > limit:
+        return clean[: limit - 1] + "…"
+    return clean or empty
 
 
 def _summarize(raw: str) -> Handoff | None:
@@ -63,7 +64,7 @@ def _summarize(raw: str) -> Handoff | None:
         if not _settled(status, result):
             facts["left"] += 1
             if len(facts["titles"]) < _MAX_TITLES:
-                facts["titles"].append(_title(title))
+                facts["titles"].append(clean_line(title))
 
     # Only a real newline starts another Markdown line. Strip CR from CRLF.
     for raw_line in raw.split("\n"):

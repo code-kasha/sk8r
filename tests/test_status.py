@@ -165,6 +165,7 @@ class StatusTests(TempDirTestCase):
         self.git("branch", "-m", "other")
         self.assertIn("records branch", run_cli("status", "--project", str(self.root))[2])
         empty = init_repo(self.tmp / "empty")
+        write_config(empty, 'schema_version = 1\n[project]\nname = "empty"\n')
         self.assertIn("no commits", run_cli("status", "--project", str(empty))[2])
 
     def test_runner_failure(self):
@@ -180,15 +181,17 @@ class StatusTests(TempDirTestCase):
                 self.assertIn("`git status`", err)
                 self.assertIn("broken ref", err)
 
-    def test_missing_config_suggests_both_setup_previews(self):
+    def test_missing_config_suggests_setup_previews_only_for_setup(self):
         (self.root / "sk8r.toml").unlink()
         self.commit()
-        for args in (("status",), ("setup", "dev", "--dry-run")):
-            with self.subTest(command=args):
-                code, out, err = run_cli(*args, "--project", str(self.root))
-                self.assertEqual((code, out), (1, ""))
-                self.assertIn("`sk8r pack init --dry-run`", err)
-                self.assertIn("`sk8r run --dry-run`", err)
+        code, out, err = run_cli("status", "--project", str(self.root))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("You haven't sk8'd this project", err)
+        self.assertNotIn("init", err)
+        code, out, err = run_cli("setup", "dev", "--dry-run", "--project", str(self.root))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("`sk8r pack init --dry-run`", err)
+        self.assertIn("`sk8r run --dry-run`", err)
 
     def test_cli(self):
         code, out, err = run_cli("status", "--json", "--project", str(self.root))

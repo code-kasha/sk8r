@@ -16,9 +16,9 @@ from typing import Any
 from sk8r import defaults
 from sk8r.config import CONFIG_FILE, AgentsSettings
 from sk8r.safewrite import read_regular, replace_file
+from sk8r.workspace_map import WORKSPACE_MAP, read_map
 
 GUARD_VERSION = 2
-WORKSPACE_MAP = ".workspace/workspace.toml"
 HANDOFF_FILE = "HANDOFF.md"  # the one file a chat opened in no project may write in any project
 DEFAULT_RULES = (CONFIG_FILE, str(AgentsSettings().agreement), *(str(path) for path in AgentsSettings().entry_files))
 HISTORY_SIZE = 10
@@ -225,12 +225,7 @@ class Guard:
             name = folder / WORKSPACE_MAP
             if name.is_file():
                 if folder not in self.maps:
-                    projects = tomllib.loads(name.read_text(encoding="utf-8")).get("projects", {})
-                    self.maps[folder] = {
-                        (folder / entry["path"]).resolve(): str(entry.get("name", project))
-                        for project, entry in projects.items()
-                        if entry.get("path")
-                    }
+                    self.maps[folder] = {entry.path.resolve(): entry.name for entry in read_map(name)}
                 return self.maps[folder]
         return {}
 

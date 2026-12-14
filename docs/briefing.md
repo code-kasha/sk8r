@@ -139,7 +139,7 @@ A vendor citation is also welcome. To update a bundled estimate, send a pull req
 
 `sk8r status` reports the checkout (branch or detached HEAD, uncommitted changes), where the
 plan was read from, progress per phase, the current phase, next tasks per teammate, branch
-locks and plan warnings.
+locks and plan warnings. In the folder above your projects, it shows [what's next in each of them](overview.md) instead.
 
 When enabled, the Pulse comes first. See the [Pulse warnings and JSON fields](pulse.md#reference).
 

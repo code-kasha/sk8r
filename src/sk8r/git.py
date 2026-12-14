@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import os
 import stat
 import subprocess
 import sys
 from pathlib import Path
+from time import monotonic
 
 from sk8r.programs import tool
 from sk8r.safewrite import SafeWriteError
@@ -13,6 +15,10 @@ from sk8r.safewrite import SafeWriteError
 
 class GitError(RuntimeError):
     """Git is unavailable, or a Git command failed."""
+
+
+class OutsideGitError(GitError):
+    """The folder is outside a Git working tree and repository."""
 
 
 class PrivateLinkError(SafeWriteError):
@@ -74,7 +80,7 @@ def find_root(start: Path) -> Path:
         output = run_git(["rev-parse", "--show-toplevel"], start)
     except GitError as exc:
         if "not a git repository" in str(exc).lower():
-            raise GitError(
+            raise OutsideGitError(
                 f"not inside a Git repository: {start}\n"
                 "Open the project's Git repository, or run `git init` in the project folder to create one."
             ) from exc
@@ -95,4 +101,27 @@ def run_git_bytes(args: list[str], cwd: Path) -> bytes:
         raise GitError(f"cannot run Git: {exc}") from exc
     if result.returncode:
         raise GitError(f"git {' '.join(args)} failed: {result.stderr.decode('utf-8', errors='replace').strip()}")
+    return result.stdout
+
+
+def read_git(
+    root: Path, deadline: float, args: list[str], *, stdin: bytes = b"", optional: bool = False, trust: bool = False
+) -> bytes:
+    """Run a read-only Git probe with time remaining on a shared deadline and no lazy fetches.
+
+    ``trust`` lets this one command read ``root`` when another account owns it. No Git setting is changed.
+    """
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise TimeoutError
+    trusted = ["-c", f"safe.directory={root.as_posix()}"] if trust else []
+    result = subprocess.run(
+        [tool("git"), "--no-optional-locks", "-c", "core.fsmonitor=false", *trusted, *args],
+        cwd=root,
+        input=stdin,
+        capture_output=True,
+        check=not optional,
+        timeout=remaining,
+        env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"},
+    )
     return result.stdout
