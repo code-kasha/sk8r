@@ -90,6 +90,8 @@ Your agent updates it with `sk8r pulse`. You don't edit it by hand.
 
 ### What sk8r adds to `AGENTS.md` and `TODO.md`
 
+- `sk8r guard` stops AI writes that the agreement you approved doesn't allow, in Claude Code and Codex.
+  [What it can and can't stop](https://github.com/code-kasha/sk8r/blob/main/docs/guard.md#what-it-can-and-cant-stop).
 - `sk8r pulse` shows what's in progress and what comes next; your agent updates it with `pulse next`, `add` and `done`.
 
 - `sk8r pack` refreshes the briefing's generated status block from the plan, keeping your notes.
@@ -171,7 +173,7 @@ Before you open a fresh chat, ask your AI to save what happened.
 Never used a terminal, or stuck somewhere? [Start here](https://github.com/code-kasha/sk8r/blob/main/docs/start.md)
 explains every step.
 
-This guide covers sk8r 1.6.0, a beta release. You can find sk8r on [PyPI](https://pypi.org/project/sk8r/).
+This guide covers sk8r 1.7.0, a beta release. You can find sk8r on [PyPI](https://pypi.org/project/sk8r/).
 
 ## What you get
 
@@ -243,8 +245,8 @@ record your chats. What nobody writes down, the next chat doesn't know. That is 
 None of this is available yet, and it may change.
 
 - **A shared workspace** for several projects, computers and people
-- **Backup and move:** take a project to another computer, with its history and unfinished work
-- **Word and Excel export,** tools for checking web apps, and more presets
+- **After 2.0, backup and move:** take a project to another computer, with its history and unfinished work
+- **After 2.0, Word and Excel export,** tools for checking web apps, and more presets
 
 ## Contributing
 

@@ -213,6 +213,7 @@ class AgentsSettings:
     records: tuple[str, ...] = ()
     never_create: tuple[str, ...] = ()
     checks: tuple[str, ...] = ()
+    guard: str = "on"  # "off" stops sk8r-guard here, once the owner has approved the change (Phase 15)
 
 
 @dataclass(frozen=True)
@@ -855,6 +856,11 @@ class _Validator:
                 values[name] = self.patterns(table[name], f"agents.{name}")
         if "checks" in table:
             values["checks"] = self.strings(table["checks"], "agents.checks")
+        if "guard" in table:
+            if table["guard"] in ("on", "off"):
+                values["guard"] = table["guard"]
+            else:
+                self.problem("agents.guard", 'must be "on" or "off"')
         return AgentsSettings(**values)
 
     def profile(self, name: str, value: Any) -> RunProfile | None:

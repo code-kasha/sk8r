@@ -19,6 +19,7 @@ New here? Read [Start here](start.md) to set up your first project in about ten 
 | use sk8r in a work or client repo | [Using sk8r in work and client repos](work-repos.md) |
 | use several AI models on one project | [Several AI models on one project](agents.md) |
 | plan, hand off and review work with an AI team | [How to run a team of AI models with sk8r](workflow.md) |
+| stop AI writes that the project's agreement doesn't allow | [sk8r-guard](guard.md) |
 | spell out what a local model's finished files should look like | [Checks written into a task](checks.md) |
 | save a local model's question and answer for the next chat | [When a local model has a question](questions.md) |
 | review what a local model saved and see when it stopped without a result | [When a local model is done](finish.md) |
@@ -78,6 +79,9 @@ Where supported, `--dry-run` previews, `--json` returns machine-readable output 
 | `sk8r shortcut <shell>` | Prints an optional `start` command for your terminal | No | [Run](run.md#reference) |
 | `sk8r team` | Shows each model, its role and its open tasks | No | [Agents](agents.md#reference) |
 | `sk8r team init`, `sk8r team refresh` | Adds the agreement between the models to `AGENTS.md`, or updates it | `init` after your yes, `refresh` on the records branch | [Agents](agents.md#reference) |
+| `sk8r guard status`, `sk8r guard check --agent <model> [file]` | Say whether the agreement is the approved one, and whether one agent may change a file | No | [Guard](guard.md#reference) |
+| `sk8r guard install claude\|codex`, `sk8r guard uninstall claude\|codex` | Add or remove the hook that checks AI writes in every project | That tool's user settings | [Guard](guard.md#reference) |
+| `sk8r guard approve`, `sk8r guard restore`, `sk8r guard forget` | Owner only: approve the agreement, put the approved one back, or remove the approval | Your approvals; `restore` the agreement files | [Guard](guard.md#reference) |
 | `sk8r brief <task>` | Prints the first message for the model that gets this task | Records when a local task was given out in Git's private folder | [Agents](agents.md#reference) |
 | `sk8r step new <branch> --from <base>` | Starts a task on its own Git branch | After your yes | [Agents](agents.md#reference) |
 | `sk8r step check <branch> --from <base>` | Reviews what was done there | No | [Agents](agents.md#reference) |

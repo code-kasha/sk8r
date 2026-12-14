@@ -84,7 +84,8 @@ def _invalid_constant(_: str) -> None:
     raise ValueError("invalid JSON number")
 
 
-def _json_object(raw: bytes | None) -> Record:
+def read_settings(raw: bytes | None) -> Record:
+    """Read a tool's JSON settings strictly; an absent file is an empty object."""
     try:
         data = (
             json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_unique_object, parse_constant=_invalid_constant)
@@ -98,7 +99,9 @@ def _json_object(raw: bytes | None) -> Record:
     return data
 
 
-def _managed_groups(hooks: Record) -> list[tuple[str, Record]]:
+def managed_groups(hooks: Record, command: str | None = None) -> list[tuple[str, Record]]:
+    """The matcher groups that run sk8r's context hook, or another sk8r hook named ``command``."""
+    owned = re.compile(rf"\b{re.escape(command)}\b", re.IGNORECASE) if command else _OWNED
     found = []
     for event, groups in hooks.items():
         if not isinstance(groups, list):
@@ -108,7 +111,7 @@ def _managed_groups(hooks: Record) -> list[tuple[str, Record]]:
             if not isinstance(handlers, list) or any(not isinstance(handler, dict) for handler in handlers):
                 raise SettingsError("Each matcher group must contain a list of hook objects.")
             if any(
-                isinstance(handler.get("command"), str) and _OWNED.search(handler["command"]) for handler in handlers
+                isinstance(handler.get("command"), str) and owned.search(handler["command"]) for handler in handlers
             ):
                 found.append((event, group))
     return found
@@ -119,11 +122,11 @@ def _plan(tool: str, target: Path, *, install: bool) -> Plan:
     _check_scope(tool, target)
     check_single_name(target)
     old = read_regular(target)
-    data = _json_object(old)
+    data = read_settings(old)
     hooks = data.get("hooks", {})
     if not isinstance(hooks, dict):
         raise SettingsError("Settings must use a JSON object for hooks.")
-    managed = _managed_groups(hooks)
+    managed = managed_groups(hooks)
     expected = {event: _group(tool, event) for event in (_EVENT, _START)}
     owned = {}
     for event, group in managed:

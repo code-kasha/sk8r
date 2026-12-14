@@ -111,6 +111,35 @@ def build_parser() -> argparse.ArgumentParser:
     observed = context_actions.add_parser("observed", help="summarize recent local automatic compactions")
     observed.add_argument("--tool", choices=CONTEXT_TOOLS, help="report only this tool (defaults to both)")
     observed.add_argument("--json", action="store_true", help="print aggregate observations as JSON")
+    guard = command(
+        "guard",
+        help="keep AI writers to the agreement the owner approved",
+        description="Check AI writes against each project's approved agreement. Only the owner approves or restores it.",
+    )
+    guard_actions = guard.add_subparsers(dest="guard_action", metavar="<action>", required=True)
+    for action, text in (
+        ("status", "show whether this project's agreement is the approved one"),
+        ("check", "check one agent's access to files"),
+        ("approve", "owner only: approve this project's agreement as it is now"),
+        ("restore", "owner only: put the approved agreement back"),
+        ("forget", "owner only: remove this project's approval"),
+    ):
+        part = guard_actions.add_parser(action, help=text)
+        part.add_argument("--project", type=Path, metavar="PATH", help="project directory (defaults to this one)")
+        if action in ("status", "check"):
+            part.add_argument("--json", action="store_true", help="print the result as JSON")
+        if action == "check":
+            part.add_argument("--agent", required=True, metavar="MODEL", help="the teammate identifier or model name")
+            part.add_argument("paths", nargs="*", type=Path, metavar="FILE", help="files the agent wants to change")
+    for action, text in (
+        ("install", "add the hook to a tool's user settings"),
+        ("uninstall", "owner only: take the hook out again"),
+    ):
+        part = guard_actions.add_parser(action, help=text)
+        part.add_argument("tool", choices=CONTEXT_TOOLS)
+        if action == "install":
+            part.add_argument("--dry-run", action="store_true", help="show the change without writing")
+            part.add_argument("--yes", action="store_true", help="apply the change without a confirmation prompt")
     guide = command("guide", help="print the agent setup guide")
     guide.add_argument("--json", action="store_true", help="print the versioned guide as JSON")
 
@@ -595,7 +624,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 COMMAND_GROUPS: dict[str, tuple[str, ...]] = {
     "Handoff": ("pack", "status", "pulse", "checkpoint", "share", "remind", "context", "hook"),
-    "Team": ("team", "step", "brief", "check", "finish", "ask", "answer"),
+    "Team": ("team", "guard", "step", "brief", "check", "finish", "ask", "answer"),
     "App setup and run": (
         "run",
         "init",
@@ -720,6 +749,10 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         return EXIT_USAGE
     if args.command == "context":
         from sk8r.context_install import command
+
+        return command(args)
+    if args.command == "guard":
+        from sk8r.guard_command import command
 
         return command(args)
     if args.command == "undo":

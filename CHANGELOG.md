@@ -4,6 +4,27 @@ All notable changes to sk8r are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and sk8r uses
 [semantic versioning](https://semver.org/) from 1.0 onwards.
 
+## [1.7.0] — 2026-12-14
+
+1.7.0: sk8r-guard. AI writers keep to the agreement you approved.
+
+Before Claude Code or Codex writes a file, [sk8r-guard](docs/guard.md) finds the project the file really belongs to and
+checks its agreement, the model's rights and the branch's claim. It is optional, and it never checks what you do by
+hand. Read [what it can and can't stop](docs/guard.md#what-it-can-and-cant-stop) before you rely on it.
+
+### Added
+
+- `sk8r guard approve` stores the agreement you reviewed outside your projects. AI writes stop when the agreement is
+  missing, changed or not approved, also when the change was committed. `sk8r guard restore` puts the approved version
+  back and keeps the changed files. Both need you at a terminal.
+- `sk8r guard install claude|codex` adds one hook to that tool's user settings, after showing it. It checks file tools,
+  patches and the shell commands it recognises, through links, nested projects, worktrees and workspace maps.
+- `sk8r guard check --agent <model>` answers the same question for tools without a hook, and `sk8r guard status` shows
+  where a project stands.
+- The pre-commit hook refuses a commit from an AI session while the agreement differs from the approved one. A person
+  gets a warning. Projects without an approval see no change.
+- `guard = "off"` under `[agents]` turns the guard off for a project, once you approve it.
+
 ## [1.6.0] — 2026-12-10
 
 1.6.0: the Pulse, a plan that can span several files, and docs with one page per topic.

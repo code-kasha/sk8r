@@ -78,7 +78,8 @@ def _is_regular(path: Path) -> bool:
     return stat.S_ISREG(path.stat().st_mode)
 
 
-def _tail(path: Path, limit: int, deadline: float, hints: tuple[bytes, ...]) -> Iterator[Record]:
+def read_tail(path: Path, limit: int, deadline: float, hints: tuple[bytes, ...]) -> Iterator[Record]:
+    """Yield the JSON records with a hint in the last ``limit`` bytes of a transcript, oldest first."""
     if not _is_regular(path):
         return
     with path.open("rb") as stream:
@@ -111,7 +112,7 @@ def _sample(usage: Usage, timestamp: object) -> Sample | None:
 def _claude(path: Path, limit: int, deadline: float) -> Transcript:
     current = None
     samples = []
-    for item in _tail(path, limit, deadline, (b'"assistant"', b'"compact_boundary"')):
+    for item in read_tail(path, limit, deadline, (b'"assistant"', b'"compact_boundary"')):
         if item.get("isSidechain"):
             continue
         if item.get("subtype") == "compact_boundary":
@@ -160,7 +161,7 @@ def _codex(path: Path, limit: int, deadline: float) -> Transcript:
     current = None
     regular_turn = None
     samples = []
-    for item in _tail(
+    for item in read_tail(
         path,
         limit,
         deadline,

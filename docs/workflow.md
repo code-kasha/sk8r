@@ -1,6 +1,6 @@
 # How to run a team of AI models with sk8r
 
-Use sk8r 1.6.0 to pick up a project in a fresh chat, hand a task to a builder and leave the next
+Use sk8r 1.6.0 or later to pick up a project in a fresh chat, hand a task to a builder and leave the next
 chat ready to start. One lead keeps the plan and team rules, assigns work, reviews changes and
 merges approved steps. One builder owns each step and its tests through review. You approve what
 starts and what merges.
