@@ -127,7 +127,7 @@ Any model that can read the files can pick up the work. See [Several AI models o
 
 ## Update or remove sk8r
 
-- **Update:** `uv tool upgrade sk8r`
+- **Update:** `uv tool upgrade sk8r`. Then see [what's new](README.md#whats-new).
 - **Take the setup out of a project:** `sk8r undo --dry-run` shows what would be removed, and `sk8r undo` does it after
   your yes. Files that were changed since then are left alone.
 - **Remove sk8r from the computer:** `uv tool uninstall sk8r`. Your projects and notes stay as they are.
@@ -137,6 +137,7 @@ Any model that can read the files can pick up the work. See [Several AI models o
 - [Everyday projects](general-projects.md): a whole trip from the budget to the report, more ideas, and backups of
   files that live outside the folder
 - [Set up a code project](run.md)
+- [Several AI models on one project](agents.md), and [sk8r-guard](guard.md) to keep them to what you agreed
 - [Word list](words.md)
 - [All guides](README.md)
 

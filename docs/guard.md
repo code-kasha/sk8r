@@ -10,6 +10,8 @@ it can. Before an AI writes a file, the guard finds the project the file belongs
 
 You are never checked. You can edit, commit and restore anything by hand.
 
+The guard is new in sk8r 1.7.0 and optional. Nothing is checked until you turn it on.
+
 ## Set it up
 
 You need a team first: `sk8r team init` ([Several AI models on one project](agents.md)).
@@ -60,8 +62,24 @@ The guard prevents mistakes. It isn't a sandbox:
 - The model's name comes from the tool, and the guard believes it.
 - Two chats with the same model on one branch aren't kept apart.
 
+With the commands it recognises, an AI also can't delete or move a folder that holds a project with an agreement. Do that yourself.
+
 If you need more than that, give the AI its own user account on the computer with access to only its projects, or let it
 work in a separate clone and review what you merge.
+
+## Where it has been tried
+
+| | Claude Code 2.1.346 | Codex 0.177.4 |
+|---|---|---|
+| In its own command-line tool, on Windows | ✅ | ✅ |
+| In a T3 Code chat (0.1.16), on Windows | ✅ | ✅ |
+| On Linux and macOS | Automated tests only | Automated tests only |
+
+In each T3 Code chat, on 14 December 2026, the AI created a file it was allowed to. It was refused a file outside its rights and a shell command that
+changed `AGENTS.md`. A `python -c` command that changed the plan went through, as the table above says it will. The chats had
+full access, so T3 Code itself asked for nothing. For Codex, trusting the hook once in the Codex command line was enough; T3 Code shows each refusal in the chat.
+
+Tried it somewhere else? [Tell us how it went](https://github.com/code-kasha/sk8r/issues/new?template=platform_report.yml).
 
 ## Who may change what
 

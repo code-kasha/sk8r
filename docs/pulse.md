@@ -1,4 +1,4 @@
-# sk8r 1.6.0: your project has a Pulse.
+# The Pulse: your project has a heartbeat
 
 **Fresh chat? Switched models? No sweat. With sk8r, every beat stays in sync.**
 

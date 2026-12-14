@@ -44,8 +44,8 @@ from the ends of a long input. [Claude Code on compaction](https://code.claude.c
 ### Turn it on or off
 
 This is an early feature for Claude Code and Codex. The warning appeared in a Claude Code chat in T3 Code.
-Codex emits the warning once the project and hook are trusted. T3 Code 0.1.14 does not display Codex hook
-warnings yet.
+Codex emits the warning once the project and hook are trusted. T3 Code 0.1.14 did not display this
+warning from Codex; later versions haven't been checked.
 
 Ask your AI to run the preview in your Git project. Review it before asking the AI to apply it. Use `codex` in
 place of `claude` for Codex.

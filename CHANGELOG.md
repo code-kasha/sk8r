@@ -25,6 +25,14 @@ hand. Read [what it can and can't stop](docs/guard.md#what-it-can-and-cant-stop)
   gets a warning. Projects without an approval see no change.
 - `guard = "off"` under `[agents]` turns the guard off for a project, once you approve it.
 
+Tried with Claude Code 2.1.346 and Codex 0.177.4 on Windows, in their own tools and in T3 Code chats
+([what was tried](docs/guard.md#where-it-has-been-tried)).
+
+### Changed
+
+- The README is shorter and starts with what sk8r does and what's new. The [docs front page](docs/README.md) is sorted by
+  what you want to do.
+
 ## [1.6.0] — 2026-12-10
 
 1.6.0: the Pulse, a plan that can span several files, and docs with one page per topic.

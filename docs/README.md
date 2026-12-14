@@ -7,7 +7,22 @@ New here? Read [Start here](start.md) to set up your first project in about ten 
 > upgrade guide. Thanks for bearing with it, it won't be long. Feedback and issues are welcome.
 > [See what's open](https://github.com/code-kasha/sk8r/issues).
 
+<a name="whats-new"></a>
+
+## What's new in 1.7.0
+
+**sk8r-guard keeps AI writers to the agreement you approved.** Before Claude Code or Codex writes a file, it checks which
+project the file belongs to, whether the agreement is the one you approved, and whether this model may change the file. You are never checked. It is optional.
+
+- [Set it up](guard.md#set-it-up): approve your projects, add the hook, trust it in Codex
+- [What it can and can't stop](guard.md#what-it-can-and-cant-stop): read this before you rely on it
+- [Where it has been tried](guard.md#where-it-has-been-tried)
+
+Updating changes nothing until you turn the guard on. Earlier versions are in the [changelog](../CHANGELOG.md).
+
 ## I want to ...
+
+### Begin
 
 | ... | Page |
 |---|---|
@@ -15,23 +30,43 @@ New here? Read [Start here](start.md) to set up your first project in about ten 
 | install sk8r and set up my first project | [Start here](start.md) |
 | see what a new chat remembers with sk8r | [Your first try](first-try.md) |
 | keep a side project, a job search or a learning plan together | [Everyday projects](general-projects.md) |
-| get software running with one yes | [Set up a code project](run.md) |
 | use sk8r in a work or client repo | [Using sk8r in work and client repos](work-repos.md) |
+| fix a problem with my first setup | [If something doesn't work](start.md#if-something-doesnt-work) |
+
+### Pick up where I left off
+
+| ... | Page |
+|---|---|
+| see what's in progress and what comes next in a fresh chat | [The Pulse](pulse.md) |
+| keep a project briefing and check what comes next | [The project briefing](briefing.md) |
+| have the briefing refreshed when I commit | [Hooks and reminders](briefing.md#keep-the-briefing-current-when-you-commit) |
+| get a reminder to wrap up a long chat | [Chat length warning](briefing.md#chat-length-warning) |
+
+### Work with several AI models
+
+| ... | Page |
+|---|---|
 | use several AI models on one project | [Several AI models on one project](agents.md) |
 | plan, hand off and review work with an AI team | [How to run a team of AI models with sk8r](workflow.md) |
 | stop AI writes that the project's agreement doesn't allow | [sk8r-guard](guard.md) |
 | spell out what a local model's finished files should look like | [Checks written into a task](checks.md) |
 | save a local model's question and answer for the next chat | [When a local model has a question](questions.md) |
 | review what a local model saved and see when it stopped without a result | [When a local model is done](finish.md) |
-| back up folders outside the project, and go back to an earlier state | [Folders and checkpoints](general-projects.md#the-rule-back-up-first) |
-| share a list without private details | [Share a list](general-projects.md#share-a-list) |
-| keep a project briefing and check what comes next | [The project briefing](briefing.md) |
-| see what's in progress and what comes next in a fresh chat | [The Pulse](pulse.md) |
-| have the briefing refreshed when I commit | [Hooks and reminders](briefing.md#keep-the-briefing-current-when-you-commit) |
-| get a reminder to wrap up a long chat | [Chat length warning](briefing.md#chat-length-warning) |
+
+### Get software running
+
+| ... | Page |
+|---|---|
+| get software running with one yes | [Set up a code project](run.md) |
 | know which kinds of software sk8r recognises | [Presets](presets.md) |
 | add a kind of software | [Contributing a preset](contributing-presets.md) |
-| fix a problem with my first setup | [If something doesn't work](start.md#if-something-doesnt-work) |
+
+### Look after files
+
+| ... | Page |
+|---|---|
+| back up folders outside the project, and go back to an earlier state | [Folders and checkpoints](general-projects.md#the-rule-back-up-first) |
+| share a list without private details | [Share a list](general-projects.md#share-a-list) |
 
 ## Look something up
 
