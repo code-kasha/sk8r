@@ -336,10 +336,13 @@ note = "private: SECRET IF OFF"
         git(blog, "switch", "-qc", "feature")  # Its plan is then read from the records branch.
         git(blog, "rm", "-q", "TODO.md", "sk8r.toml")
         git(blog, "commit", "-qm", "Remove the plan from the step")
-        settings = Path(os.environ["GIT_CONFIG_GLOBAL"]).read_bytes()
+        # GitHub's machines trust every folder in Git's system settings. An empty value clears that list.
+        settings = self.tmp / "gitconfig"
+        original = Path(os.environ["GIT_CONFIG_GLOBAL"]).read_bytes() + b"\n[safe]\n\tdirectory =\n"
+        settings.write_bytes(original)
         mapped = '[projects.recipes]\npath = "recipes"\n[projects.blog]\npath = "travel blog"\n'
         # Git's own test switch: every repository counts as owned by someone else.
-        with mock.patch.dict(os.environ, GIT_TEST_ASSUME_DIFFERENT_OWNER="1"):
+        with mock.patch.dict(os.environ, GIT_TEST_ASSUME_DIFFERENT_OWNER="1", GIT_CONFIG_GLOBAL=str(settings)):
             for with_map in (False, True):
                 if with_map:
                     workspace(self.tmp, mapped)
@@ -354,7 +357,7 @@ note = "private: SECRET IF OFF"
             code, out, err = run_cli("status", "--project", str(self.tmp / "recipes"))
             self.assertEqual((code, out), (1, ""))
             self.assertIn("safe.directory", err)
-        self.assertEqual(Path(os.environ["GIT_CONFIG_GLOBAL"]).read_bytes(), settings)
+        self.assertEqual(settings.read_bytes(), original)
         self.assertNotIn(b"safe", (blog / ".git" / "config").read_bytes())
 
     def test_other_git_failures_never_lead_to_trust(self):
