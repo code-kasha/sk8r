@@ -109,7 +109,7 @@ class RegistryConfigTests(unittest.TestCase):
         assert agents is not None
         self.assertEqual(agents.lead, "claude-opus-5-5")
         self.assertEqual(agents.agreement, PurePosixPath("AGENTS.md"))
-        self.assertEqual(agents.entry_files, (PurePosixPath("CLAUDE.md"),))  # D27
+        self.assertEqual(agents.entry_files, ())
         self.assertEqual(agents.never_create, (".env", "**/*.pem"))
         sol = config.teammates["gpt-6-1-sol"]
         self.assertEqual(sol.may_create, ("src/**", "tests/**"))
@@ -124,7 +124,6 @@ class RegistryConfigTests(unittest.TestCase):
                 "docs/context-pack.md",
                 "docs/context-pack-rules.md",
                 "AGENTS.md",
-                "CLAUDE.md",
                 "log.md",
                 "README.md",
                 "research/**",
@@ -151,7 +150,7 @@ class RegistryConfigTests(unittest.TestCase):
         self.assertIsNotNone(config.agents)
         assert config.agents is not None
         self.assertIsNone(config.agents.lead)
-        self.assertEqual(config.agents.entry_files, (PurePosixPath("CLAUDE.md"),))
+        self.assertEqual(config.agents.entry_files, ())
 
     def test_lead_must_be_an_active_teammate_identifier(self):
         self.assertIn(

@@ -2,7 +2,7 @@
 
 The agreement is a generated block in the agreement file (``AGENTS.md`` by default) between
 ``<!-- sk8r:agents:start -->`` and ``<!-- sk8r:agents:end -->``, rendered from a packaged
-template and the registry. Entry files (``CLAUDE.md`` by default) get a short block between
+template and the registry. Configured entry files get a short block between
 ``<!-- sk8r:entry -->`` and ``<!-- /sk8r:entry -->`` pointing to it. Handwritten content
 outside the markers is never touched, existing files are never overwritten, and `team init`
 and `team refresh` journal every write for `sk8r undo`. The block holds no dates or commit hashes, so it changes
@@ -19,7 +19,7 @@ import tomllib
 from importlib.resources import files
 from pathlib import Path, PurePosixPath
 
-from sk8r.config import Config, ConfigError, load_config, parse_config
+from sk8r.config import AgentsSettings, Config, ConfigError, load_config, parse_config
 from sk8r.git import GitError, find_root, run_git
 from sk8r.instructions import (
     ENTRY_END,
@@ -53,7 +53,16 @@ START = AGREEMENT_START
 END = AGREEMENT_END
 START_HERE = b"<!-- sk8r:start-here -->"
 START_HERE_END = b"<!-- /sk8r:start-here -->"
-LARGE = 4000  # bytes; AGENTS.md is read at the start of every session (R10)
+
+
+def agreement_size_warning(agents: AgentsSettings, body: bytes) -> str | None:
+    """Warn at a lower limit for instructions read at chat start."""
+    entry_file = agents.agreement.name in {"AGENTS.md", "CLAUDE.md", "GEMINI.md"}
+    limit = 4000 if entry_file or agents.agreement in agents.entry_files else 8000
+    size = len(START) + len(END) + len(body) + 2
+    if size > limit:
+        return f"[agents-block-large]: the agreement block is {size} bytes (over {limit}); shorter roles help."
+    return None
 
 
 def _cell(text: str) -> str:
@@ -147,7 +156,17 @@ def current_block(raw: bytes) -> bytes | None:
     return None if span is None else raw[raw.index(b"\n", span[0]) + 1 : span[1]].replace(b"\r\n", b"\n")
 
 
-def plan_init(root: Path, lead: str | None = None) -> tuple[list[Write], list[str], Config]:
+def _entry_files(root: Path, agents: AgentsSettings, *, claude_md: bool = False) -> tuple[PurePosixPath, ...]:
+    entries = agents.entry_files
+    claude = PurePosixPath("CLAUDE.md")
+    claude_path = root / str(claude)
+    implicit_claude = not agents.entry_files_explicit and claude != agents.agreement and claude_path.is_file()
+    if claude not in entries and (claude_md or implicit_claude):
+        entries += (claude,)
+    return entries
+
+
+def plan_init(root: Path, lead: str | None = None, *, claude_md: bool = False) -> tuple[list[Write], list[str], Config]:
     """Compute `team init`'s writes without writing; raise ``ValueError`` or ``ConfigError`` when refused."""
     config_path = root / "sk8r.toml"
     old = read_regular(config_path)
@@ -178,7 +197,8 @@ def plan_init(root: Path, lead: str | None = None) -> tuple[list[Write], list[st
         )
     target = destination(root, str(agents.agreement))
     prior = read_regular(target)
-    new = place(without_master(prior or b""), render_agreement(config, records_branch))
+    agreement_body = render_agreement(config, records_branch)
+    new = place(without_master(prior or b""), agreement_body)
     label = path_label(target, root)
     if prior is None:
         action = f"Create {label} with the team agreement block"
@@ -189,7 +209,7 @@ def plan_init(root: Path, lead: str | None = None) -> tuple[list[Write], list[st
     else:
         action = f"Append the team agreement block to {label} (other content kept)"
     writes.append(Write(target, prior, new, description=action))
-    for entry in agents.entry_files:
+    for entry in _entry_files(root, agents, claude_md=claude_md):
         path = destination(root, str(entry))
         prior = read_regular(path)
         body = entry_body(entry, agents.agreement)
@@ -205,11 +225,8 @@ def plan_init(root: Path, lead: str | None = None) -> tuple[list[Write], list[st
     paths = [w.path for w in writes]
     if len(set(paths)) != len(paths):
         raise ValueError("The agreement and an entry file are the same file; choose distinct paths. Nothing written.")
-    size = len(START) + len(END) + len(render_agreement(config, records_branch)) + 2
-    if size > LARGE:
-        notes.append(
-            f"Warning [agents-block-large]: the agreement block is {size} bytes (over {LARGE}); shorter roles help."
-        )
+    if warning := agreement_size_warning(agents, agreement_body):
+        notes.append(f"Warning {warning}")
     writes = [w for w in writes if w.old != w.new]
     for write in writes:
         check_single_name(write.path)
@@ -250,7 +267,7 @@ def init_command(args: argparse.Namespace) -> int:
     """``sk8r team init``: one plan, one approval, journalled writes."""
     try:
         root = find_root(args.project or Path.cwd())
-        writes, notes, _ = plan_init(root, args.lead)
+        writes, notes, _ = plan_init(root, args.lead, claude_md=args.claude_md)
     except (GitError, ConfigError, OSError, ValueError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         print(f"sk8r: {exc}", file=sys.stderr)
         return 1
@@ -317,8 +334,8 @@ def refresh_command(args: argparse.Namespace) -> int:
     write_file(root, target, prior, place(prior, body), command="sk8r team refresh")
     size = len(body)
     print(f"Updated {config.agents.agreement}: agreement block refreshed ({size} bytes). Not staged.")
-    if size > LARGE:
-        print(f"sk8r: warning [agents-block-large]: over {LARGE} bytes; shorter roles help.", file=sys.stderr)
+    if warning := agreement_size_warning(config.agents, body):
+        print(f"sk8r: warning {warning}", file=sys.stderr)
     return 0
 
 
@@ -344,7 +361,7 @@ def block_state(root: Path, config: Config) -> list[tuple[str, str]]:
             found.append(("agents-block-stale", f"{agents.agreement} has no agreement block."))
         elif current != render_agreement(config, records_branch):
             found.append(("agents-block-stale", f"{agents.agreement}'s agreement block differs from sk8r.toml."))
-    for entry in agents.entry_files:
+    for entry in _entry_files(root, agents):
         path = root / str(entry)
         if str(entry) == "CLAUDE.md" and path.is_symlink():
             continue  # sk8r never writes through links; `pack init` says what a linked CLAUDE.md needs

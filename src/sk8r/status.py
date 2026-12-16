@@ -17,6 +17,7 @@ from sk8r.questions import status_lines
 from sk8r.records import (
     FIRST_COMMIT_FIX,
     NO_COMMITS,
+    checkout_differences,
     missing_records_config,
     missing_records_config_fix,
     resolve_records_branch,
@@ -131,6 +132,7 @@ def gather_status(project: Path) -> StatusData:
     """Return the status model for the repository containing ``project``; see :func:`gather_snapshot`."""
     snapshot = gather_snapshot(project)
     data, root = snapshot.data, snapshot.root
+    check_records_checkout(snapshot)
     if (warning := briefing_warning(snapshot)) is not None:
         data["warnings"].append(warning)
     from sk8r.pulse import judge
@@ -313,6 +315,34 @@ def line_ref(item: dict[str, Any]) -> str:
     return f"{item['file']}:{item['line']}" if item.get("file") else f"L{item['line']}"
 
 
+def check_records_checkout(snapshot: Snapshot) -> None:
+    """Add off-branch source details to status and Pulse readings."""
+    source, checkout = snapshot.data["source"], snapshot.data["checkout"]
+    if checkout["branch"] == source["branch"]:
+        return
+    behind, paths = checkout_differences(snapshot.root, snapshot.config, checkout["head"], source["revision"])
+    source["behind"] = behind
+    if paths:
+        names = ", ".join(path if path.isprintable() else ascii(path) for path in paths[:5])
+        more = f" and {len(paths) - 5} more" if len(paths) > 5 else ""
+        snapshot.data["warnings"].append(
+            {
+                "code": "records-differ",
+                "line": None,
+                "message": f"Working tree records differ from {source['branch']!r}: {names}{more}.",
+                "paths": paths,
+            }
+        )
+
+
+def source_line(source: StatusData) -> str:
+    """Show the source and, off the records branch, the checkout's distance from it."""
+    line = "Source: " + source["label"]
+    if (behind := source.get("behind")) is not None:
+        line += f" · checkout {behind} {'commit' if behind == 1 else 'commits'} behind"
+    return line
+
+
 def render_status(data: StatusData, *, emoji: bool = False) -> str:
     """Render the status model as the text `sk8r status` prints, without a final newline."""
     checkout = data["checkout"]
@@ -324,7 +354,7 @@ def render_status(data: StatusData, *, emoji: bool = False) -> str:
     lines = [
         f"Checkout: {identity}",
         "Dirty: " + ", ".join(f"{k}={v}" for k, v in checkout["dirty"].items()),
-        "Source: " + data["source"]["label"],
+        source_line(data["source"]),
         f"Progress: {data['progress']['completed']}/{data['progress']['total']}",
     ]
     if not data.get("task_list", {}).get("available", True):

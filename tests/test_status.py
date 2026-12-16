@@ -85,6 +85,8 @@ class StatusTests(TempDirTestCase):
         data = gather_status(self.root)
         self.assertEqual(data["progress"]["total"], 2)
         self.assertEqual(data["source"]["label"], f"main@{revision[:7]} (committed)")
+        self.assertEqual(data["source"]["behind"], 0)
+        self.assertEqual(next(w for w in data["warnings"] if w["code"] == "records-differ")["paths"], ["TODO.md"])
         self.git("checkout", "--detach")
         self.assertTrue(gather_status(self.root)["checkout"]["detached"])
         head = self.git("rev-parse", "HEAD").stdout.decode().strip()[:7]
@@ -163,7 +165,11 @@ class StatusTests(TempDirTestCase):
             (self.root / "sk8r.toml").read_text().replace('name="test"', 'name="test"\nrecords_branch="main"'),
         )
         self.git("branch", "-m", "other")
-        self.assertIn("records branch", run_cli("status", "--project", str(self.root))[2])
+        for command in ("status", "pulse"):
+            with self.subTest(command=command):
+                code, out, err = run_cli(command, "--project", str(self.root))
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn("records branch 'main' missing or unreadable", err)
         empty = init_repo(self.tmp / "empty")
         write_config(empty, 'schema_version = 1\n[project]\nname = "empty"\n')
         self.assertIn("no commits", run_cli("status", "--project", str(empty))[2])

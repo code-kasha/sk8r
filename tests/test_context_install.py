@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from sk8r import context_cache, context_install, journal
 from sk8r.cli import main
+from sk8r.safewrite import SafeWriteError
 
 
 class ContextInstallTest(unittest.TestCase):
@@ -275,3 +276,48 @@ class ContextInstallTest(unittest.TestCase):
         target.parent.mkdir()
         target.symlink_to(self.global_files[1])
         self.assertEqual(self.run_command("install", "codex", "--yes")[0], 1)
+
+    def test_agy_install_remove_undo_preserves_other_hooks_and_checks_scope(self) -> None:
+        target = self.project / ".agents" / "hooks.json"
+        fake_home = self.base / "home"
+        with patch.object(Path, "home", return_value=fake_home):
+            target.parent.mkdir()
+            other = {"custom-hook": {"PreToolUse": [{"matcher": "run_command", "hooks": [{"command": "echo hi"}]}]}}
+            original = (json.dumps(other, indent=2) + "\n").encode("utf-8")
+            target.write_bytes(original)
+
+            code, out, err = self.run_command("install", "agy", "--dry-run")
+            self.assertEqual((code, err), (0, ""))
+            self.assertIn("sk8r-context", out)
+            self.assertEqual(target.read_bytes(), original)
+
+            code, _, err = self.run_command("install", "agy", "--yes")
+            self.assertEqual((code, err), (0, ""))
+            installed = json.loads(target.read_bytes())
+            self.assertEqual(installed["custom-hook"], other["custom-hook"])
+            self.assertEqual(
+                installed["sk8r-context"],
+                {"SessionStart": [{"type": "command", "command": "sk8r-context-hook agy", "timeout": 1}]},
+            )
+            self.assertEqual(context_install.hook_status(self.project, "agy"), "current")
+
+            # Undo restores the exact original file.
+            self.assertEqual(journal.undo(self.project, yes=True), 0)
+            self.assertEqual(target.read_bytes(), original)
+            self.assertEqual(context_install.hook_status(self.project, "agy"), "missing")
+
+            # Install then remove preserves custom-hook.
+            self.assertEqual(self.run_command("install", "agy", "--yes")[0], 0)
+            self.assertEqual(self.run_command("remove", "agy", "--yes")[0], 0)
+            self.assertEqual(json.loads(target.read_bytes()), other)
+
+            # Scope check refuses writing when ~/.gemini/config overlaps project hook directory.
+            overlap_home = self.base / "overlap-home"
+            (overlap_home / ".gemini" / "config").mkdir(parents=True)
+            with patch.object(Path, "home", return_value=overlap_home), self.assertRaises(SafeWriteError):
+                context_install._check_scope("agy", overlap_home / ".gemini" / "config" / "hooks.json")
+
+            # Changed hook is refused.
+            target.parent.mkdir(exist_ok=True)
+            target.write_text(json.dumps({"sk8r-context": {"SessionStart": [{"command": "sk8r-context-hook agy"}]}}))
+            self.assertEqual(self.run_command("install", "agy", "--yes")[0], 1)

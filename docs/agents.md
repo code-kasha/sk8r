@@ -51,8 +51,9 @@ branch. See [Git terms](words.md) and [what counts as a record](#team-the-regist
    sk8r team init --lead claude-opus-5-5 --yes
    ```
 
-   This adds an `[agents]` table, writes a generated team agreement into `AGENTS.md` (your own text
-   is kept) and a `CLAUDE.md` that imports it. `sk8r undo` reverses it.
+   This adds an `[agents]` table and writes a generated team agreement into `AGENTS.md`, keeping your own text.
+   Add `--claude-md` to both commands if you need a `CLAUDE.md` pointer for older Claude Code versions.
+   `sk8r undo` reverses the changes.
 
 3. Tell the lead what to add to `[agents]`. Set `checks` for project commands shown in briefs for models that commit,
    `never_create` for files nobody commits, and `records` for extra files only the lead changes. Ask it to use
@@ -109,7 +110,7 @@ The registry is optional.
 [agents]
 lead = "claude-opus-5-5"              # a teammate identifier: owns the records, reviews and merges
 agreement = "AGENTS.md"               # default
-entry_files = ["CLAUDE.md"]           # default
+entry_files = ["CLAUDE.md"]           # optional, defaults to []
 log = "log.md"                        # optional
 records = ["README.md", "research/**"]
 never_create = [".env", "**/*.pem"]   # nobody commits these
@@ -171,19 +172,46 @@ sk8r team refresh --check                         # in CI: exit 3 when stale
 - writes the **team agreement** into the agreement file (`AGENTS.md`) between
   `<!-- sk8r:agents:start -->` and `<!-- sk8r:agents:end -->`: right after `pack init`'s start-here
   block when there is one, otherwise at the end, creating the file when needed;
-- adds a short block between `<!-- sk8r:entry -->` and `<!-- /sk8r:entry -->` to each entry file:
-  `CLAUDE.md` imports the agreement with `@AGENTS.md` (Claude Code's import); other names get a
-  "Read AGENTS.md first" line. Codex reads `AGENTS.md` itself, so it needs no entry file.
+- adds a short block between `<!-- sk8r:entry -->` and `<!-- /sk8r:entry -->` to each configured entry file.
+  `CLAUDE.md` imports the agreement (normally with `@AGENTS.md`). Other entry files get a
+  "Read AGENTS.md first" line.
+
+Entry files default to an empty list. Use `sk8r team init --claude-md` for older Claude Code versions
+or list `CLAUDE.md` in `[agents] entry_files` to create it. When you set `entry_files`, `team init`
+uses that list. An explicit empty list leaves `CLAUDE.md` alone unless you pass `--claude-md`.
+When `team init` updates an existing pointer, it keeps the handwritten content.
+
+Claude Code reads `AGENTS.md` when there is no `CLAUDE.md` in the project folder or above it.
+A parent `CLAUDE.md` can hide the rules from a project that has only `AGENTS.md`. `sk8r doctor`
+warns with the parent file's path and suggests adding `@AGENTS.md` there or removing it.
 
 The generated agreement lists active teammates, former teammates, the lead, records, record branch,
 permissions, claims, steps, merges, message subjects, trailer rule, checks and tools. It includes no dates
-or hashes. Only marked blocks change. Output above 4,000 bytes warns with `agents-block-large`.
+or hashes. Only marked blocks change. Both commands emit `agents-block-large` when the block
+exceeds 4,000 bytes in an entry file such as `AGENTS.md`, or 8,000 bytes in a standalone agreement
+file such as `TEAM.md`.
 
 `sk8r team refresh` regenerates the block on the records branch (elsewhere it skips and exits 0);
 `--check` writes nothing and exits 3 when the block is stale. `team init` and `team refresh`
 journal every write, so `sk8r undo` steps back through refreshes to the files as they were before
 `team init`, leaving files you edited since alone. With `[agents]`, doctor warns
 `agents-block-stale` (on the records branch, a missing or outdated block) and `entry-file-missing`.
+
+#### Wrap up
+
+Say “wrap up” in any team thread, at any chat length. Builders and managers propose record edits.
+The lead writes them, or grants temporary lead authority with your consent. The agreement asks the AI to:
+
+1. Commit its work under the team's rules or list exactly what remains uncommitted.
+2. Update links to the work and handoff, and propose updates to links in records the AI cannot edit.
+3. Apply those record rules to task-list updates.
+4. Prepare a change note for the lead's log with the date, changes, commit, commands run, platforms,
+   results, checks still unrun, and open questions.
+5. Draft the first message for your next chat using relevant log headings and topics you raised.
+   The message asks how much context you want before the new chat loads details.
+
+If there are no project wrap-up rules, the chat-length warning asks the AI to save the state,
+decisions and next step in the plan and log, then provide the next chat's first message.
 
 #### Starting a step: `sk8r step new`
 

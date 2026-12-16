@@ -5,6 +5,8 @@ import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+from pathlib import Path
 from time import time
 from unittest import mock
 
@@ -41,6 +43,9 @@ class GuardTestCase(TempDirTestCase):
         env = mock.patch.dict(os.environ, settings)
         env.start()
         self.addCleanup(env.stop)
+        home = mock.patch.object(Path, "home", return_value=self.user / "home")
+        home.start()
+        self.addCleanup(home.stop)
         for name in guard.AGENT_VARIABLES:
             os.environ.pop(name, None)
         self.temp = self.tmp / "system-temp"
@@ -59,6 +64,18 @@ class GuardTestCase(TempDirTestCase):
         return root
 
     def event(self, tool, *, cwd=None, session="chat", kind="PreToolUse", name="Bash", **inputs):
+        if tool == "agy":
+            tool_name = "run_command" if name == "Bash" else name
+            args = dict(inputs)
+            if "command" in args and "CommandLine" not in args:
+                args["CommandLine"] = args.pop("command")
+            return {
+                "conversationId": session,
+                "rootConversationId": session,
+                "cwd": str(cwd if cwd is not None else self.root),
+                "hookEventName": kind,
+                "toolCall": {"id": "call-1", "name": tool_name, "args": args},
+            }
         return {
             "session_id": session,
             "cwd": str(cwd if cwd is not None else self.root),
@@ -75,12 +92,19 @@ class GuardTestCase(TempDirTestCase):
     def edit(self, tool, path, **kwargs):
         if tool == "claude":
             return guard_hook.respond(tool, self.event(tool, name="Edit", file_path=str(path), **kwargs))
+        if tool == "agy":
+            return guard_hook.respond(tool, self.event(tool, name="edit_file", Path=str(path), **kwargs))
         patch = f"*** Begin Patch\n*** Update File: {path}\n@@\n-before\n+after\n*** End Patch"
         return guard_hook.respond(tool, self.event(tool, name="apply_patch", command=patch, **kwargs))
 
     def refusal(self, result):
         self.assertIsNotNone(result)
         answer = result or {}
+        if "decision" in answer:
+            self.assertEqual(answer["decision"], "deny")
+            self.assertTrue(answer["reason"].startswith("sk8r-guard stopped this. "))
+            self.assertNotIn("systemMessage", answer)
+            return answer["reason"]
         details = answer["hookSpecificOutput"]
         self.assertEqual(details["hookEventName"], "PreToolUse")
         self.assertEqual(details["permissionDecision"], "deny")
@@ -213,10 +237,14 @@ class HookTests(GuardTestCase):
         workspace = self.tmp / "workspace"
         project = self.make(workspace / "project")
         handoff = project / "HANDOFF.md"
+        map_file = workspace / guard.WORKSPACE_MAP
+        map_file.parent.mkdir()
+        map_file.write_text('[projects.demo]\npath = "project"\n', encoding="utf-8")
         for tool in guard_hook.TOOLS:
             for start in (workspace, self.temp):
                 with self.subTest(tool=tool, start=start):
                     chat = {"cwd": start, "session": f"plan-{start.name}"}
+                    self.assertIsNone(self.shell(tool, f"sk8r status --json --project {quoted(workspace)}", **chat))
                     self.assertIsNone(self.edit(tool, handoff, **chat))
                     self.assertIsNone(self.shell(tool, f"echo plan > {quoted(handoff)}", **chat))
                     for command in (f"rm {quoted(handoff)}", f"mv {quoted(handoff)} {quoted(self.temp)}"):
@@ -318,7 +346,8 @@ class HookTests(GuardTestCase):
                 self.assertIsNone(self.shell(tool, scp))
                 self.assertIsNone(self.shell(tool, scp, kind="PostToolUse"))
                 self.refusal(self.shell(tool, scp + "; touch AGENTS.md"))
-                self.assertEqual(self.edit(tool, remote), {"systemMessage": guard_hook.WARNING})
+                expected = None if tool == "agy" else {"systemMessage": guard_hook.WARNING}
+                self.assertEqual(self.edit(tool, remote), expected)
 
     def test_linked_worktree_uses_the_same_project_identity(self):
         root = init_repo(self.root)
@@ -398,7 +427,7 @@ class HookTests(GuardTestCase):
     def test_warns_and_allows_missing_chat_and_failed_check(self):
         for tool in guard_hook.TOOLS:
             with self.subTest(tool=tool):
-                allowed = {"systemMessage": guard_hook.WARNING}
+                allowed = None if tool == "agy" else {"systemMessage": guard_hook.WARNING}
                 self.assertEqual(self.edit(tool, self.root / "AGENTS.md", session=""), allowed)
                 self.assertEqual(self.edit(tool, self.root / "AGENTS.md", cwd="relative"), allowed)
                 with mock.patch.object(guard_hook, "read_store", side_effect=OSError):
@@ -410,7 +439,7 @@ class HookTests(GuardTestCase):
                     env=source_env(),
                     check=True,
                 )
-                self.assertEqual(json.loads(done.stdout), allowed)
+                self.assertEqual(json.loads(done.stdout), {} if tool == "agy" else allowed)
                 self.assertEqual(done.stderr, b"")
 
     def test_concurrent_first_events_keep_one_complete_cwd_and_expire_old_chats(self):
@@ -434,6 +463,11 @@ class HookTests(GuardTestCase):
         self.refusal(guard_hook.respond("codex", self.event("codex", name="apply_patch", command=patch)))
         self.refusal(self.shell("claude", "Set-Content -LiteralPath AGENTS.md -Value x", name="PowerShell"))
         self.refusal(self.shell("claude", "Move-Item -LiteralPath .git -Destination moved", name="PowerShell"))
+        with mock.patch.object(guard_hook, "sys", mock.Mock(wraps=sys, platform="win32")):
+            self.refusal(self.shell("agy", "Set-Content -LiteralPath AGENTS.md -Value x"))
+            self.refusal(self.shell("agy", "Move-Item -LiteralPath .git -Destination moved"))
+            self.refusal(self.shell("agy", f'Out-File -FilePath "{self.other / "note.txt"}" -InputObject hi'))
+            self.assertIsNone(self.shell("agy", "Get-Content AGENTS.md"))
 
     def test_shell_parser_leaves_opaque_writes_to_the_notice(self):
         for cmd in ("python -c 'write something'", "git reset --hard", "Get-Content AGENTS.md", "sk8r pack init"):
@@ -484,9 +518,13 @@ class RuleHistoryTests(GuardTestCase):
                 self.assertIsNone(self.shell(tool, command))
                 rules.write_text(f"AI {tool}\n", encoding="utf-8")
                 notice = self.shell(tool, command, kind="PostToolUse")
-                self.assertEqual(
-                    notice, {"systemMessage": "AGENTS.md changed during this command. To undo: `sk8r guard restore`."}
-                )
+                if tool == "agy":
+                    self.assertIsNone(notice)
+                else:
+                    self.assertEqual(
+                        notice,
+                        {"systemMessage": "AGENTS.md changed during this command. To undo: `sk8r guard restore`."},
+                    )
                 self.assertIsNone(self.shell(tool, command, kind="PostToolUse"))
                 code, out, err = self.terminal("restore", "--project", str(self.root), answer="y")
                 self.assertEqual(code, 0, err)
@@ -503,10 +541,12 @@ class RuleHistoryTests(GuardTestCase):
                 rules.unlink()
                 self.assertIsNone(self.shell(tool, "sk8r pack init"))
                 rules.write_text("Generated\n", encoding="utf-8")
-                self.assertEqual(
-                    self.shell(tool, "sk8r pack init", kind="PostToolUse"),
-                    {"systemMessage": "AGENTS.md changed during this command. To undo: `sk8r guard restore`."},
+                expected_notice = (
+                    None
+                    if tool == "agy"
+                    else {"systemMessage": "AGENTS.md changed during this command. To undo: `sk8r guard restore`."}
                 )
+                self.assertEqual(self.shell(tool, "sk8r pack init", kind="PostToolUse"), expected_notice)
 
     def test_pack_init_in_a_new_git_project_can_restore_the_pre_adoption_files(self):
         for tool in guard_hook.TOOLS:
@@ -516,10 +556,14 @@ class RuleHistoryTests(GuardTestCase):
                 rule.write_text("Original rules\n", encoding="utf-8")
                 self.assertIsNone(self.shell(tool, "sk8r pack init", cwd=root))
                 self.assertIsNone(self.shell(tool, f"rm -rf {quoted(root)}", cwd=root))
-                self.make(root)
+                config = CONFIG.replace('entry_files = ["CLAUDE.md"]\n', "")
+                (root / "sk8r.toml").write_text(config, encoding="utf-8")
+                rule.write_text("Generated rules\n", encoding="utf-8")
                 notice = self.shell(tool, "sk8r pack init", cwd=root, kind="PostToolUse") or {}
-                for name in ("sk8r.toml", "AGENTS.md", "CLAUDE.md"):
-                    self.assertIn(name, notice["systemMessage"])
+                if tool != "agy":
+                    for name in ("sk8r.toml", "AGENTS.md"):
+                        self.assertIn(name, notice["systemMessage"])
+                    self.assertNotIn("CLAUDE.md", notice["systemMessage"])
                 self.assertEqual(self.terminal("restore", "--project", str(root), answer="y")[0], 0)
                 self.assertFalse((root / "sk8r.toml").exists())
                 self.assertFalse((root / "CLAUDE.md").exists())
@@ -571,6 +615,125 @@ class RuleHistoryTests(GuardTestCase):
 
 
 class GuardCommandTests(GuardTestCase):
+    def test_cost_hook_upgrade_and_uninstall_for_both_hosts(self):
+        other = {"matcher": "Read", "hooks": [{"command": "a different hook"}]}
+        root = ("--project", str(self.root))
+        for tool in ("claude", "codex"):
+            with self.subTest(tool=tool):
+                path = guard_command.settings_path(tool)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                hooks = {event: [group] for event, group in guard_command.hook_groups(tool).items()}
+                hooks.setdefault("PostToolUse", []).append(other)
+                old = guard_command.cost_hook_groups(tool, "sk8r cost hook")
+                for event, group in old.items():
+                    hooks.setdefault(event, []).append(group)
+                settings = {"keep": True, "hooks": hooks}
+                path.write_text(json.dumps(settings), encoding="utf-8")
+                self.assertIn(tool, json.loads(run_cli("guard", "status", "--json", *root)[1])["updates_needed"])
+                self.assertEqual(run_cli("guard", "install", tool, "--dry-run")[0], 0)
+                self.assertEqual(json.loads(path.read_bytes()), settings)
+                self.assertEqual(run_cli("guard", "install", tool, "--yes")[0], 0)
+                updated = json.loads(path.read_bytes())
+                handler = {"type": "command", "command": "sk8r-cost-hook", "args": ["claude"], "timeout": 1}
+                if tool == "codex":
+                    handler = {"type": "command", "command": "sk8r-cost-hook codex", "timeout": 1}
+                for event, group in old.items():
+                    self.assertEqual(updated["hooks"][event][-1], {"matcher": group["matcher"], "hooks": [handler]})
+                    self.assertNotIn(group, updated["hooks"][event])
+                self.assertIn(other, updated["hooks"]["PostToolUse"])
+                self.assertNotIn(tool, json.loads(run_cli("guard", "status", "--json", *root)[1])["updates_needed"])
+
+                updated["hooks"]["SessionStart"].append(old["SessionStart"])
+                path.write_text(json.dumps(updated), encoding="utf-8")
+                self.assertIn(tool, json.loads(run_cli("guard", "status", "--json", *root)[1])["updates_needed"])
+                self.assertEqual(run_cli("guard", "install", tool, "--yes")[0], 0)
+                self.assertEqual(len(json.loads(path.read_bytes())["hooks"]["SessionStart"]), 1)
+
+                path.write_text(json.dumps(settings), encoding="utf-8")
+                self.assertEqual(self.terminal("uninstall", tool, answer="y")[0], 0)
+                self.assertEqual(json.loads(path.read_bytes()), {"keep": True, "hooks": {"PostToolUse": [other]}})
+
+    def test_agy_install_backup_preserves_other_keys_and_uninstalls(self):
+        root = ("--project", str(self.root))
+        path = guard_command.settings_path("agy")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        other = {"user-hook": {"PreToolUse": [{"matcher": "run_command", "hooks": [{"command": "echo hi"}]}]}}
+        original = json.dumps(other, indent=2) + "\n"
+        path.write_text(original, encoding="utf-8")
+
+        self.assertEqual(run_cli("guard", "install", "agy", "--dry-run")[0], 0)
+        self.assertEqual(path.read_text(encoding="utf-8"), original)
+
+        self.assertEqual(run_cli("guard", "install", "agy", "--yes")[0], 0)
+        updated = json.loads(path.read_bytes())
+        self.assertEqual(updated["user-hook"], other["user-hook"])
+        self.assertEqual(updated["sk8r-guard"], guard_command._agy_guard_spec())
+        self.assertEqual(updated["sk8r-cost"], guard_command._agy_cost_spec())
+        backups = list((context_cache.state_directory() / "agy-backups").glob("hooks-*.json"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_text(encoding="utf-8"), original)
+
+        status_data = json.loads(run_cli("guard", "status", "--json", *root)[1])
+        self.assertTrue(status_data["hooks"]["agy"])
+        self.assertNotIn("agy", status_data["updates_needed"])
+
+        # Re-running install is a no-op; removing sk8r-cost flags updates_needed.
+        self.assertEqual(run_cli("guard", "install", "agy", "--yes")[0], 0)
+        del updated["sk8r-cost"]
+        path.write_text(json.dumps(updated), encoding="utf-8")
+        self.assertIn("agy", json.loads(run_cli("guard", "status", "--json", *root)[1])["updates_needed"])
+        self.assertEqual(run_cli("guard", "install", "agy", "--yes")[0], 0)
+
+        # Uninstall removes only sk8r keys and preserves user-hook.
+        self.assertEqual(self.terminal("uninstall", "agy", answer="y")[0], 0)
+        self.assertEqual(json.loads(path.read_bytes()), other)
+
+    def test_agy_rejects_nonfinite_numbers_before_backup_and_rotates_same_second_backups(self):
+        path = guard_command.settings_path("agy")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        original = b'{"other": {"limit": 1e400}}\n'
+        path.write_bytes(original)
+        code, _, err = run_cli("guard", "install", "agy", "--yes")
+        self.assertEqual(code, 1)
+        self.assertIn("non-finite", err)
+        self.assertEqual(path.read_bytes(), original)
+        self.assertFalse((context_cache.state_directory() / "agy-backups").exists())
+
+        fixed = datetime(2026, 12, 16, 12, 0, 0, tzinfo=UTC)
+        with mock.patch.object(guard_command, "datetime") as fake_dt:
+            fake_dt.now.return_value = fixed
+            for index in range(4):
+                guard_command._backup_agy(f'{{"v": {index}}}\n'.encode())
+        folder = context_cache.state_directory() / "agy-backups"
+        remaining = {item.name: item.read_text(encoding="utf-8") for item in folder.iterdir()}
+        self.assertEqual(
+            remaining,
+            {
+                "hooks-20261216-120000-1.json": '{"v": 1}\n',
+                "hooks-20261216-120000-2.json": '{"v": 2}\n',
+                "hooks-20261216-120000-3.json": '{"v": 3}\n',
+            },
+        )
+
+    def test_agy_install_and_uninstall_preserve_utf8_bom_and_other_keys(self):
+        path = guard_command.settings_path("agy")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        other = {"user-hook": {"PreToolUse": [{"matcher": "run_command", "hooks": [{"command": "echo hi"}]}]}}
+        path.write_bytes(b"\xef\xbb\xbf" + (json.dumps(other, indent=2) + "\n").encode("utf-8"))
+
+        self.assertEqual(run_cli("guard", "install", "agy", "--yes")[0], 0)
+        installed_raw = path.read_bytes()
+        self.assertTrue(installed_raw.startswith(b"\xef\xbb\xbf"))
+        installed = json.loads(installed_raw.decode("utf-8-sig"))
+        self.assertEqual(installed["user-hook"], other["user-hook"])
+        self.assertEqual(installed["sk8r-guard"], guard_command._agy_guard_spec())
+        self.assertEqual(installed["sk8r-cost"], guard_command._agy_cost_spec())
+
+        self.assertEqual(self.terminal("uninstall", "agy", answer="y")[0], 0)
+        uninstalled_raw = path.read_bytes()
+        self.assertTrue(uninstalled_raw.startswith(b"\xef\xbb\xbf"))
+        self.assertEqual(json.loads(uninstalled_raw.decode("utf-8-sig")), other)
+
     def test_obsolete_commands_accept_old_arguments_and_allow_explains_without_writing(self):
         for args in (
             ("approve", "--project", str(self.root)),
@@ -611,6 +774,8 @@ class GuardCommandTests(GuardTestCase):
         self.assertEqual(json.loads(claude.read_bytes()), settings)
         self.assertEqual(run_cli("guard", "install", "claude", "--yes")[0], 0)
         del groups["PreToolUse"]["hooks"][0]["onFailure"]
+        for event, group in guard_command.cost_hook_groups("claude").items():
+            settings["hooks"].setdefault(event, []).append(group)
         self.assertEqual(json.loads(claude.read_bytes()), settings)
         self.assertEqual(json.loads(run_cli("guard", "status", "--json", *root)[1])["updates_needed"], [])
         self.assertEqual(self.terminal("uninstall", "claude", answer="n")[0], 1)
@@ -626,5 +791,14 @@ class GuardCommandTests(GuardTestCase):
             b'[{"type":"command","timeout":30,"command":"sk8r-guard-hook codex"}]}]}}\r\n'
         )
         codex.write_bytes(old_codex)
-        self.assertEqual(run_cli("guard", "install", "codex", "--yes")[0], 0)
+        self.assertEqual(run_cli("guard", "install", "codex", "--dry-run")[0], 0)
         self.assertEqual(codex.read_bytes(), old_codex)
+        self.assertEqual(run_cli("guard", "install", "codex", "--yes")[0], 0)
+        updated = codex.read_bytes()
+        hooks = json.loads(updated)["hooks"]
+        for event, group in guard_command.hook_groups("codex").items():
+            self.assertIn(group, hooks[event])
+        for event, group in guard_command.cost_hook_groups("codex").items():
+            self.assertIn(group, hooks[event])
+        self.assertEqual(run_cli("guard", "install", "codex", "--yes")[0], 0)
+        self.assertEqual(codex.read_bytes(), updated)

@@ -2,8 +2,9 @@
 
 from pathlib import Path
 
-from sk8r.config import ProjectSettings
-from sk8r.git import GitError, run_git
+from sk8r.config import Config, ProjectSettings
+from sk8r.git import GitError, run_git, run_git_bytes
+from sk8r.patterns import matches_any
 
 NO_COMMITS = "This repository has no commits yet."
 FIRST_COMMIT_FIX = "Review and commit the generated files to make the repository's first commit."
@@ -36,6 +37,18 @@ def detect_records_branch(root: Path) -> str:
 def resolve_records_branch(root: Path, project: ProjectSettings) -> str:
     """Honor an explicit branch; otherwise infer from local Git refs."""
     return project.records_branch if project.records_branch_explicit else detect_records_branch(root)
+
+
+def checkout_differences(root: Path, config: Config, head: str, revision: str) -> tuple[int, list[str]]:
+    """Count records-only commits and find records that differ in the checkout."""
+    behind = int(run_git(["rev-list", "--count", f"{head}..{revision}"], root)) if head != revision else 0
+    changed = run_git_bytes(
+        ["--no-optional-locks", "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", revision, "--"], root
+    )
+    untracked = run_git_bytes(["ls-files", "--others", "--exclude-standard", "-z"], root)
+    paths = {path.decode("utf-8", errors="replace") for path in (changed + untracked).split(b"\0") if path}
+    patterns = config.records()
+    return behind, sorted(path for path in paths if matches_any(patterns, path))
 
 
 def land_adoption(records: str) -> str:

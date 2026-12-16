@@ -2,6 +2,7 @@
 
 import stat
 import sys
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
@@ -13,8 +14,10 @@ from typing import Literal, TypedDict
 from sk8r.config import CONFIG_FILE, ConfigError
 from sk8r.git import GitError, OutsideGitError, find_root, read_git, run_git
 from sk8r.handoff import HandoffError, clean_line, read_handoff
+from sk8r.handoff_tracking import read_records, remaining_issues
 from sk8r.pulse_startup import PulseSourceError, read_pulse
 from sk8r.records import RecordsBranchError, detect_records_branch
+from sk8r.safewrite import SafeWriteError
 from sk8r.workspace_map import WORKSPACE_MAP, Entry, read_map
 
 _SECONDS = 5
@@ -52,6 +55,17 @@ class PrivateProject(NamedProject):
 ProjectLine = ProjectDetails | UnreadableProject | PrivateProject
 
 
+class HandoffLine(NamedProject):
+    """Progress of a public project's tracked handoff."""
+
+    given: str
+    reason: str
+    total: int
+    left: int | None
+    settled: bool
+    error: str | None
+
+
 class Overview(TypedDict):
     """The JSON-ready workspace view."""
 
@@ -60,6 +74,8 @@ class Overview(TypedDict):
     map: str | None
     projects: list[ProjectLine]
     not_in_map: list[str]
+    handoffs: list[HandoffLine]
+    handoffs_error: str | None
 
 
 def _map_here(folder: Path) -> Path | None:
@@ -248,6 +264,44 @@ def _resolved(path: Path) -> Path:
         return path
 
 
+def _handoffs(folder: Path, entries: list[Entry], active: list[Entry]) -> tuple[list[HandoffLine], str | None]:
+    try:
+        records = read_records(folder)
+    except (OSError, ValueError, SafeWriteError):
+        return [], "Could not read the workspace handoff records."
+    destinations = Counter(entry.path for entry in entries)
+    lines: list[HandoffLine] = []
+    for entry in active:
+        record = records.get(entry.key)
+        if record is None or _private(entry):
+            continue
+        left = None
+        error = None
+        try:
+            project = entry.path.resolve()
+            if project != entry.path or project == folder or not project.is_relative_to(folder):
+                raise HandoffError("project path is outside the workspace or has changed")
+            if destinations[project] > 1:
+                raise HandoffError("project destination is listed more than once")
+            left = remaining_issues(project, record)
+        except HandoffError as exc:
+            error = str(exc)
+        except (OSError, RuntimeError):
+            error = "could not resolve the project folder"
+        lines.append(
+            {
+                "name": clean_line(entry.name, _NAME_LENGTH),
+                "given": record.given.isoformat(),
+                "reason": record.reason.strip(),
+                "total": len(record.issues),
+                "left": left,
+                "settled": left == 0,
+                "error": error,
+            }
+        )
+    return lines, None
+
+
 def _overview(folder: Path, map_file: Path | None) -> Overview:
     if map_file is None:
         entries = active = _children(folder)
@@ -270,12 +324,15 @@ def _overview(folder: Path, map_file: Path | None) -> Overview:
             candidates = [entry for parent in parents for entry in _nearby(parent)]
             extra = pool.map(_read_discovered, (entry for entry in candidates if entry.path not in mapped))
             unlisted = [line["name"] for line in extra if line is not None and "items" in line]
+    handoffs, handoffs_error = _handoffs(folder, entries, active) if map_file else ([], None)
     return {
         "overview_version": 1,
         "folder": str(folder),
         "map": str(map_file) if map_file else None,
         "projects": [line for _, line in shown],
         "not_in_map": unlisted,
+        "handoffs": handoffs,
+        "handoffs_error": handoffs_error,
     }
 
 
@@ -301,12 +358,11 @@ def workspace_status(start: Path) -> Overview | None:
     raise _outside_error(start)
 
 
-def render_overview(data: Overview) -> str:
-    """Show one printable line per project in the overview."""
+def _project_lines(data: Overview) -> list[str]:
     projects = data["projects"]
     folder = clean_line(data["folder"], len(data["folder"]) or 1)
     if not projects:
-        return f"What's next? No projects with a Pulse in {folder}"
+        return [f"What's next? No projects with a Pulse in {folder}"]
     count = len(projects)
     noun = "project" if count == 1 else "projects"
     lines = [f"What's next? {count} {noun} in {folder}", ""]
@@ -327,4 +383,22 @@ def render_overview(data: Overview) -> str:
             )
     if data["not_in_map"]:
         lines.extend(("", f"Not in your map: {', '.join(data['not_in_map'])}"))
+    return lines
+
+
+def render_overview(data: Overview) -> str:
+    """Show the project overview and tracked handoffs."""
+    lines = _project_lines(data)
+    if data["handoffs"] or data["handoffs_error"]:
+        lines.extend(("", "Handoffs"))
+        if data["handoffs_error"]:
+            lines.append(data["handoffs_error"])
+        for handoff in data["handoffs"]:
+            check = "x" if handoff["settled"] else " "
+            left = "?" if handoff["left"] is None else handoff["left"]
+            detail = f" · {handoff['error']}" if handoff["error"] else ""
+            lines.append(
+                f"[{check}] {handoff['name']}  {left} of {handoff['total']} left"
+                f" · {handoff['given']} · {handoff['reason']}{detail}"
+            )
     return "\n".join(lines)

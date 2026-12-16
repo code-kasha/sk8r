@@ -23,7 +23,7 @@ from sk8r.patterns import PatternError, validate_pattern
 CONFIG_FILE = "sk8r.toml"
 CONFIG_PREVIEW_HINT = "Preview briefing setup with `sk8r pack init --dry-run` or app setup with `sk8r run --dry-run`."
 SCHEMA_VERSION = 1
-CONTEXT_TOOLS = ("claude", "codex")
+CONTEXT_TOOLS = ("claude", "codex", "agy")
 
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 _NAME_RULE = "use letters, digits, '-' and '_', starting with a letter or digit"
@@ -37,7 +37,7 @@ _DEFAULT_PACK_RULES = PurePosixPath("docs/context-pack-rules.md")
 PROJECT_KINDS = ("code", "general")
 _MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/@+\[\]-]*")
 _DEFAULT_AGREEMENT = PurePosixPath("AGENTS.md")
-_DEFAULT_ENTRY_FILES = (PurePosixPath("CLAUDE.md"),)  # D27: Codex reads AGENTS.md itself
+_DEFAULT_ENTRY_FILES: tuple[PurePosixPath, ...] = ()
 _LOG_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.md")
 _TEAMMATE_KEYS = (
     "display_name",
@@ -214,6 +214,7 @@ class AgentsSettings:
     never_create: tuple[str, ...] = ()
     checks: tuple[str, ...] = ()
     guard: str = "on"  # "off" stops sk8r-guard here, as soon as the setting is read (Phase 15)
+    entry_files_explicit: bool = False
 
 
 @dataclass(frozen=True)
@@ -282,6 +283,7 @@ class Config:
     compaction_tokens: dict[str, dict[str, int]] = field(default_factory=dict)
     pulse: str | None = None  # [plan] pulse: the title of the root plan file's generated Pulse section (P3)
     warn_at_tokens: int | None = None
+    measure_budget: bool = True
 
     def teammate(self, identifier: str) -> tuple[str, Teammate] | None:
         """The ``(key, teammate)`` whose identifier is ``identifier``, or ``None``."""
@@ -495,6 +497,7 @@ class _Validator:
                 "checkpoints",
                 "share",
                 "context",
+                "budget",
                 "plan",
             ),
             ("schema_version", "project"),
@@ -517,6 +520,16 @@ class _Validator:
         checkpoints_dir = self.checkpoints(data["checkpoints"]) if "checkpoints" in data else None
         share_include = self.share(data["share"]) if "share" in data else ()
         compaction_tokens, warn_at_tokens = self.context(data.get("context", {}))
+        budget = self.table(data.get("budget", {}), "budget")
+        measure_budget = True
+        if budget is not None:
+            self.keys(budget, "budget", ("measure", "enforce"))
+            mode = budget.get("measure", "on")
+            if mode not in ("on", "off"):
+                self.problem("budget.measure", "must be on or off")
+            measure_budget = mode == "on"
+            if budget.get("enforce", "off") != "off":
+                self.problem("budget.enforce", "only off is available")
         pulse = None
         plan_table = self.table(data.get("plan", {}), "plan")
         if plan_table is not None:
@@ -547,6 +560,7 @@ class _Validator:
             compaction_tokens=compaction_tokens,
             pulse=pulse,
             warn_at_tokens=warn_at_tokens,
+            measure_budget=measure_budget,
         )
 
     def context(self, value: Any) -> tuple[dict[str, dict[str, int]], int | None]:
@@ -862,6 +876,7 @@ class _Validator:
                 if path is not None:
                     entries.append(path)
             values["entry_files"] = tuple(entries)
+            values["entry_files_explicit"] = True
         for name in ("records", "never_create"):
             if name in table:
                 values[name] = self.patterns(table[name], f"agents.{name}")

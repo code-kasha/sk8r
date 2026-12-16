@@ -1,5 +1,5 @@
 <!-- sk8r:entry -->
-@AGENTS.md
+@TEAM.md
 
-The team agreement and project rules are in `AGENTS.md` (imported above).
+The team agreement and project rules are in `TEAM.md` (imported above).
 <!-- /sk8r:entry -->

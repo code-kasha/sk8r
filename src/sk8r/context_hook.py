@@ -1,4 +1,4 @@
-"""Fail-open startup and prompt hooks for Claude Code and Codex."""
+"""Fail-open startup and prompt hooks for Claude Code, Codex and Antigravity."""
 
 from __future__ import annotations
 
@@ -18,8 +18,8 @@ from sk8r.paths import resolve_inside
 
 WARNING = 'This chat is getting long. Say "wrap up", then start a new chat.'
 WRAP_UP = (
-    'When the user asks to "wrap up", save the current state, decisions and next step in the project plan and log. '
-    "Then give the user the first message to send in a new chat."
+    "Follow the project's wrap-up rules. If none exist, save the state, decisions and next step in the plan and log. "
+    "Give the user the next chat's first message."
 )
 HOOK_COMMAND = "sk8r-context-hook"
 HOOK_TIMEOUT_SECONDS = 1  # The host enforces this, including startup and blocking I/O.
@@ -114,8 +114,23 @@ def _marker(tool: str, session: str) -> Path:
     return context_cache.state_directory() / "context-warnings" / key
 
 
+def _event_name(event: context.Record) -> str | None:
+    return context.string(event.get("hook_event_name")) or context.string(event.get("hookEventName"))
+
+
+def _is_subagent(tool: str | None, event: context.Record) -> bool:
+    if event.get("agent_id"):
+        return True
+    if tool == "agy":
+        root_id = context.string(event.get("rootConversationId"))
+        conv_id = context.string(event.get("conversationId"))
+        if root_id and conv_id and root_id != conv_id:
+            return True
+    return False
+
+
 def _session(event: context.Record) -> str | None:
-    session = context.string(event.get("session_id"))
+    session = context.string(event.get("session_id")) or context.string(event.get("conversationId"))
     return session if session and len(session) <= 256 and "\0" not in session else None
 
 
@@ -136,8 +151,8 @@ def _pulse_line(root: Path, deadline: float) -> tuple[str, bool]:
     return "", False
 
 
-def _startup(event: context.Record, deadline: float) -> None:
-    if event.get("source") != "startup" or event.get("agent_id") or monotonic() >= deadline:
+def _startup(event: context.Record, deadline: float, *, tool: str | None = None) -> None:
+    if (tool != "agy" and event.get("source") != "startup") or _is_subagent(tool, event) or monotonic() >= deadline:
         return
     cwd = _absolute(event.get("cwd"))
     if cwd is None:
@@ -161,10 +176,22 @@ def _startup(event: context.Record, deadline: float) -> None:
         return
     available = _STARTUP_CHARS - len(handoff) - bool(handoff)
     line = "\n".join(filter(None, (pulse[:available], handoff)))
-    output: context.Record = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": line}}
-    if flatlined:
-        output["systemMessage"] = "The Pulse has flatlined. Update it before starting new work."
+    if tool == "agy":
+        if flatlined:
+            line += "\nThe Pulse has flatlined. Update it before starting new work."
+        output: context.Record = {"injectSteps": [{"systemMessage": {"systemMessage": line}}]}
+        startup_bytes = len(line.encode("utf-8"))
+    else:
+        output = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": line}}
+        if flatlined:
+            output["systemMessage"] = "The Pulse has flatlined. Update it before starting new work."
+        notice = context.string(output.get("systemMessage")) or ""
+        startup_bytes = len(line.encode("utf-8")) + len(notice.encode("utf-8"))
     _emit(output)
+    if tool is not None and monotonic() < deadline:
+        from sk8r.budget_hook import observe
+
+        observe(tool, event, deadline, startup_bytes=startup_bytes)
 
 
 def _path_text(value: object) -> str | None:
@@ -266,12 +293,12 @@ def command(args: list[str]) -> int:
         raw = sys.stdin.buffer.read(_INPUT_BYTES + 1)
         if len(raw) <= _INPUT_BYTES:
             event = context.table(json.loads(raw.decode("utf-8")))
-            if event.get("hook_event_name") == "SessionStart":
-                if event.get("source") == "compact":
+            if _event_name(event) == "SessionStart":
+                if args[0] != "agy" and event.get("source") == "compact":
                     _compact(args[0], event, deadline)
                 else:
-                    _startup(event, deadline)
-            else:
+                    _startup(event, deadline, tool=args[0])
+            elif args[0] != "agy":
                 _warn(args[0], event, deadline)
     except Exception:  # noqa: BLE001 - The hook must fail open without exposing exception or chat text.
         return 0

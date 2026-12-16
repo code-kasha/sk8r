@@ -20,7 +20,8 @@ from sk8r.git import GitError, find_root
 from sk8r.instructions import check_single_name, line_end
 from sk8r.safewrite import SafeWriteError, locked, read_regular, replace_file
 
-_TARGETS = {"claude": ".claude/settings.local.json", "codex": ".codex/hooks.json"}
+_TARGETS = {"claude": ".claude/settings.local.json", "codex": ".codex/hooks.json", "agy": ".agents/hooks.json"}
+_AGY_HOOK_KEY = "sk8r-context"
 _EVENT = "UserPromptSubmit"
 _START = "SessionStart"
 _STARTUP = "^startup$"
@@ -64,9 +65,38 @@ def _directory(path: Path) -> tuple[int, int] | None:
     return status.st_dev, status.st_ino
 
 
+def _agy_spec() -> Record:
+    return {_START: [{"type": "command", "command": f"{HOOK_COMMAND} agy", "timeout": HOOK_TIMEOUT_SECONDS}]}
+
+
+def _agy_owns(spec: object, owned: re.Pattern[str]) -> bool:
+    if not isinstance(spec, dict):
+        return False
+    for event, entries in spec.items():
+        if event == "enabled" or not isinstance(entries, list):
+            continue
+        for item in entries:
+            if not isinstance(item, dict):
+                continue
+            nested = item.get("hooks")
+            handlers = nested if isinstance(nested, list) else [item]
+            if any(
+                isinstance(handler, dict)
+                and isinstance(handler.get("command"), str)
+                and owned.search(handler["command"])
+                for handler in handlers
+            ):
+                return True
+    return False
+
+
 def _check_scope(tool: str, target: Path) -> None:
-    default = Path.home() / f".{tool}"
-    configured = context_cache.home("CLAUDE_CONFIG_DIR" if tool == "claude" else "CODEX_HOME", default)
+    if tool == "agy":
+        default = Path.home() / ".gemini" / "config"
+        configured = default
+    else:
+        default = Path.home() / f".{tool}"
+        configured = context_cache.home("CLAUDE_CONFIG_DIR" if tool == "claude" else "CODEX_HOME", default)
     try:
         overlaps = target.parent.resolve() in (default.resolve(), configured.resolve())
     except RuntimeError as exc:
@@ -121,7 +151,36 @@ def managed_groups(hooks: Record, command: str | None = None) -> list[tuple[str,
     return found
 
 
+def _plan_agy(target: Path, *, install: bool) -> Plan:
+    parent = _directory(target.parent)
+    _check_scope("agy", target)
+    check_single_name(target)
+    old = read_regular(target)
+    data = read_settings(old)
+    expected = _agy_spec()
+    for key, value in data.items():
+        if key != _AGY_HOOK_KEY and _agy_owns(value, _OWNED):
+            raise SettingsError("Found a changed or ambiguous sk8r context hook. Review it in the settings file.")
+    present = _AGY_HOOK_KEY in data
+    if present and data[_AGY_HOOK_KEY] != expected:
+        raise SettingsError("Found a changed or ambiguous sk8r context hook. Review it in the settings file.")
+    status: HookStatus = "current" if present else "missing"
+    if (install and status == "current") or (not install and status == "missing"):
+        return Plan(old, old, parent, status)
+    if install:
+        data[_AGY_HOOK_KEY] = expected
+    else:
+        del data[_AGY_HOOK_KEY]
+    text = json.dumps(data, indent=2, ensure_ascii=True, allow_nan=False) + "\n"
+    new = text.encode("utf-8").replace(b"\n", line_end(old or b""))
+    if old and old.startswith(b"\xef\xbb\xbf"):
+        new = b"\xef\xbb\xbf" + new
+    return Plan(old, new, parent, status)
+
+
 def _plan(tool: str, target: Path, *, install: bool) -> Plan:
+    if tool == "agy":
+        return _plan_agy(target, install=install)
     parent = _directory(target.parent)
     _check_scope(tool, target)
     check_single_name(target)
@@ -235,8 +294,12 @@ def command(args: Namespace) -> int:
         plan = _plan(tool, target, install=install)
         changed = plan.new != plan.old
         if changed:
-            print(f"{action.capitalize()} sk8r's {_EVENT} and {_START} hooks in {relative}.")
-            print(json.dumps({event: _group(tool, event) for event in (_EVENT, _START)}, indent=2))
+            if tool == "agy":
+                print(f"{action.capitalize()} sk8r's {_START} hook in {relative}.")
+                print(json.dumps({_AGY_HOOK_KEY: _agy_spec()}, indent=2))
+            else:
+                print(f"{action.capitalize()} sk8r's {_EVENT} and {_START} hooks in {relative}.")
+                print(json.dumps({event: _group(tool, event) for event in (_EVENT, _START)}, indent=2))
         else:
             print(f"sk8r's context hooks are already {'installed in' if install else 'absent from'} {relative}.")
         if args.dry_run:

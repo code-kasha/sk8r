@@ -1,4 +1,4 @@
-"""The Claude Code and Codex hooks for sk8r-guard."""
+"""The Claude Code, Codex and Antigravity hooks for sk8r-guard."""
 
 from __future__ import annotations
 
@@ -16,9 +16,19 @@ from sk8r.guard_shell import Found, read_command
 from sk8r.safewrite import locked, read_regular, replace_file
 
 HOOK_COMMAND = "sk8r-guard-hook"
-TOOLS = ("claude", "codex")
-FILE_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
-SHELL_TOOLS = ("Bash", "PowerShell", "Monitor")
+TOOLS = ("claude", "codex", "agy")
+FILE_TOOLS = {
+    "Write": "file_path",
+    "Edit": "file_path",
+    "MultiEdit": "file_path",
+    "NotebookEdit": "notebook_path",
+    "write_file": "Path",
+    "edit_file": "Path",
+    "write_to_file": "TargetFile",
+    "replace_file_content": "TargetFile",
+    "multi_replace_file_content": "TargetFile",
+}
+SHELL_TOOLS = ("Bash", "PowerShell", "Monitor", "run_command")
 WARNING = "sk8r-guard could not check this command. It can go ahead."
 _INPUT_BYTES = 64 * 1024 * 1024
 _CHAT_LIFETIME = 30 * 24 * 60 * 60
@@ -35,8 +45,17 @@ def patch_writes(patch: str, cwd: Path) -> list[Write]:
     return writes
 
 
+def _tool_call(tool: str, event: context.Record) -> tuple[str, context.Record]:
+    if tool == "agy":
+        call = context.table(event.get("toolCall"))
+        return context.string(call.get("name")) or "", context.table(call.get("args"))
+    return context.string(event.get("tool_name")) or "", context.table(event.get("tool_input"))
+
+
 def _command(tool_input: context.Record) -> str:
     value = tool_input.get("command")
+    if value is None:
+        value = tool_input.get("CommandLine")
     if isinstance(value, list) and value and all(isinstance(part, str) for part in value):
         return value[-1] if len(value) > 2 else " ".join(value)
     if not isinstance(value, str):
@@ -46,11 +65,10 @@ def _command(tool_input: context.Record) -> str:
 
 def intended(tool: str, event: context.Record, cwd: Path) -> Found:
     """Find explicit targets and standalone passes in the tool call."""
-    name = context.string(event.get("tool_name")) or ""
-    tool_input = context.table(event.get("tool_input"))
+    name, tool_input = _tool_call(tool, event)
     if name in SHELL_TOOLS:
         command = _command(tool_input)
-        powershell = name == "PowerShell" or (tool == "codex" and sys.platform == "win32")
+        powershell = name == "PowerShell" or (tool in ("codex", "agy") and sys.platform == "win32")
         if re.match(r"^\s*apply_patch\b", command) and "*** Begin Patch" in command:
             return Found(patch_writes(command, cwd))
         return read_command(command, cwd, powershell=powershell)
@@ -124,10 +142,10 @@ def _observe(guard: Guard, cwd: Path, found: Found, *, after: bool) -> list[str]
 
 
 def _event(tool: str, event: context.Record) -> context.Record | None:
-    kind = event.get("hook_event_name")
+    kind = event.get("hookEventName") if tool == "agy" else event.get("hook_event_name")
     if kind not in ("PreToolUse", "PostToolUse"):
         return None
-    session = context.string(event.get("session_id"))
+    session = context.string(event.get("conversationId") if tool == "agy" else event.get("session_id"))
     cwd = Path(context.string(event.get("cwd")) or "")
     if not session or not session.strip() or not cwd.is_absolute() or not cwd.is_dir():
         raise GuardError("The hook cannot identify the chat or its folder.")
@@ -142,7 +160,8 @@ def _event(tool: str, event: context.Record) -> context.Record | None:
         state = json.loads(raw) if raw is not None else {"cwd": str(cwd), "passes": []}
         raw = _save_chat(chat, raw, state)
 
-        shell = event.get("tool_name") in SHELL_TOOLS
+        name, _ = _tool_call(tool, event)
+        shell = name in SHELL_TOOLS
         after = kind == "PostToolUse"
         if after and not shell:
             return None
@@ -154,6 +173,8 @@ def _event(tool: str, event: context.Record) -> context.Record | None:
         reason = None if after else guard.check(Path(state["cwd"]), passes, writes)
         if reason:
             reason = f"sk8r-guard stopped this. {reason}"
+            if tool == "agy":
+                return {"decision": "deny", "reason": reason}
             return {
                 "systemMessage": reason,
                 "hookSpecificOutput": {
@@ -177,6 +198,8 @@ def _event(tool: str, event: context.Record) -> context.Record | None:
         if guard.history_changed:
             write_store(store_raw, store)
         if changed:
+            if tool == "agy":
+                return None
             files = ", ".join(changed)
             return {"systemMessage": f"{files} changed during this command. To undo: `sk8r guard restore`."}
     return None
@@ -187,21 +210,24 @@ def respond(tool: str, event: context.Record) -> context.Record | None:
     try:
         return _event(tool, event)
     except Exception:  # noqa: BLE001 - a hook failure must leave the tool call free to proceed.
-        return {"systemMessage": WARNING}
+        return None if tool == "agy" else {"systemMessage": WARNING}
 
 
 def command(args: list[str]) -> int:
-    """Read an event on stdin and emit only fields both tools support."""
+    """Read an event on stdin and emit only fields the host tool supports."""
+    tool = args[0] if len(args) == 1 and args[0] in TOOLS else None
     try:
         raw = sys.stdin.buffer.read(_INPUT_BYTES + 1)
-        if len(args) != 1 or args[0] not in TOOLS or len(raw) > _INPUT_BYTES:
+        if tool is None or len(raw) > _INPUT_BYTES:
             raise GuardError("The hook cannot read this event.")
         event = json.loads(raw.decode("utf-8"))
         if not isinstance(event, dict):
             raise GuardError("The event must be an object.")
-        answer = respond(args[0], event)
+        answer = respond(tool, event)
     except (GuardError, OSError, ValueError, RecursionError):
-        answer = {"systemMessage": WARNING}
+        answer = None if tool == "agy" else {"systemMessage": WARNING}
+    if answer is None and tool == "agy":
+        answer = {}
     if answer is not None:
         try:
             print(json.dumps(answer))

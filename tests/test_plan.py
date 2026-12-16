@@ -116,6 +116,17 @@ class PlanTests(unittest.TestCase):
         )
         self.assertEqual(plan.tasks[0].field("branch"), "shared")
 
+    def test_retired_teammate_warns_only_for_open_tasks(self):
+        settings = config(teammates={"sol": {"display_name": "Sol", "maker": "OpenAI"}})
+        plan = parse_plan(
+            "## Phase 10\n"
+            "- [x] **10.2 Workspace core (M)** · `assigned_to: gpt-6.1-sol`\n"
+            "- [x] **10.3 Projects (M)** · `assigned_to: gpt-6.1-sol`\n"
+            "- [ ] Follow-up · `assigned_to: gpt-6.1-sol`\n",
+            settings,
+        )
+        self.assertEqual([(w.code, w.line) for w in plan.warnings], [("unknown-teammate", 4)])
+
     def test_limits_and_empty_phases(self):
         plan = parse_plan(
             "## Before Phase 1\n## Phase 1\n- [ ] A\n- [ ] B\n- [ ] C · `assigned_to: sol`\n- [ ] D · `assigned_to: sol`",

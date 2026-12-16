@@ -2,6 +2,7 @@ import json
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from support import SAMPLE_CONFIG, TempDirTestCase, init_repo, run_cli, write_config
@@ -29,6 +30,23 @@ class DoctorTests(TempDirTestCase):
         self.assertEqual(run.call_args_list[0].args[0][1:], ["-c", "core.fsmonitor=false", "--version"])
         self.assertEqual(before, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
         self.assertIn("repository-no-commit", [f.code for f in report.findings])
+
+    def test_parent_claude_file_can_hide_project_agents(self):
+        (self.root / "AGENTS.md").write_bytes(b"Project rules.\n")
+        code = "claude-parent-entry"
+        self.assertNotIn(code, {finding.code for finding in diagnose(self.root).findings})
+
+        parent = self.tmp / "CLAUDE.md"
+        original = b"Workspace rules.\n"
+        parent.write_bytes(original)
+        (warning,) = (finding for finding in diagnose(self.root).findings if finding.code == code)
+        self.assertEqual(warning.level, "warn")
+        self.assertIn(str(parent), warning.message)
+        self.assertIn("@AGENTS.md", warning.fix.text)
+        self.assertEqual(parent.read_bytes(), original)
+
+        (self.root / "CLAUDE.md").write_bytes(b"@AGENTS.md\n")
+        self.assertNotIn(code, {finding.code for finding in diagnose(self.root).findings})
 
     def test_chat_length_hook_findings_are_read_only(self):
         target = self.root / ".claude" / "settings.local.json"
@@ -266,3 +284,28 @@ class DoctorTests(TempDirTestCase):
         (self.root / ".git").rename(actual)
         (self.root / ".git").write_text("gitdir: metadata\n", encoding="utf-8")
         self.assertEqual(repository(self.root), (self.root, actual, actual))
+
+    def test_doctor_reports_antigravity_context_hook_states(self):
+        with mock.patch.object(Path, "home", return_value=self.tmp / "home"):
+            report = diagnose(self.root)
+            agy = [f for f in report.findings if f.subject == "Antigravity"]
+            self.assertEqual([(f.code, f.level) for f in agy], [("context-hook-missing", "info")])
+
+            hooks = self.root / ".agents" / "hooks.json"
+            hooks.parent.mkdir()
+            hooks.write_text(
+                json.dumps(
+                    {
+                        "sk8r-context": {
+                            "SessionStart": [{"type": "command", "command": "sk8r-context-hook agy", "timeout": 1}]
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            agy = [f for f in diagnose(self.root).findings if f.subject == "Antigravity"]
+            self.assertEqual([(f.code, f.level) for f in agy], [("context-hook-ready", "ok")])
+
+            hooks.write_text("{broken", encoding="utf-8")
+            agy = [f for f in diagnose(self.root).findings if f.subject == "Antigravity"]
+            self.assertEqual([(f.code, f.level) for f in agy], [("context-hook-unverified", "warn")])

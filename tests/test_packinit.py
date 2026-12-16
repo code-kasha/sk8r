@@ -33,6 +33,25 @@ class AdoptionTests(TempDirTestCase):
             "run", "--project", str(self.root), "--t3", "off", "--no-setup", "--no-env", "--no-verify", *args
         )
 
+    def test_claude_entry_is_opt_in(self):
+        code, _, err = self.cli("--yes")
+        self.assertEqual(code, 0, err)
+        path = self.root / "CLAUDE.md"
+        self.assertFalse(path.exists())
+
+        code, _, err = self.cli("--yes", "--claude-md")
+        self.assertEqual(code, 0, err)
+        self.assertIn(b"@AGENTS.md", path.read_bytes())
+
+    def test_pack_init_honors_configured_claude_entry(self):
+        (self.root / "sk8r.toml").write_text(
+            'schema_version = 1\n[project]\nname = "demo"\n[agents]\nentry_files = ["CLAUDE.md"]\n',
+            encoding="utf-8",
+        )
+        code, _, err = self.cli("--yes")
+        self.assertEqual(code, 0, err)
+        self.assertIn(b"@AGENTS.md", (self.root / "CLAUDE.md").read_bytes())
+
     def test_nested_task_lists(self):
         from sk8r.packinit import detect_plan
 
@@ -430,6 +449,23 @@ class AdoptionTests(TempDirTestCase):
                 self.assertIn("not into a memory of your own", path.read_text(encoding="utf-8"))
                 for name in ("AGENTS.md", "sk8r.toml"):
                     (self.root / name).unlink()
+
+    def test_general_adoption_refreshes_agreement_and_defers_record_updates_to_it(self):
+        (self.root / "sk8r.toml").write_text(
+            'schema_version = 1\n[project]\nname = "demo"\n[agents]\nagreement = "TEAM.md"\n',
+            encoding="utf-8",
+        )
+        team = self.root / "TEAM.md"
+        team.write_text("# Team\n\n<!-- sk8r:agents:start -->\nold\n<!-- sk8r:agents:end -->\n", encoding="utf-8")
+
+        code, _, err = self.cli("--yes", "--general")
+        self.assertEqual(code, 0, err)
+        agents = (self.root / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("Follow the team agreement for record updates and wrap-up.", agents)
+        self.assertNotIn("Record what you did", agents)
+        agreement = team.read_text(encoding="utf-8")
+        self.assertTrue(agreement.startswith("# Team\n"))
+        self.assertIn("**Wrap up** on request in every thread", agreement)
 
     def test_configured_hooks_path_and_refusal(self):
         self.git("config", "core.hooksPath", "custom-hooks")

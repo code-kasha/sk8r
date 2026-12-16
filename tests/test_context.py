@@ -15,7 +15,7 @@ from time import monotonic
 from typing import Any
 from unittest.mock import ANY, patch
 
-from support import source_env
+from support import run_cli, source_env
 
 from sk8r import context, context_cache, context_history, context_hook
 from sk8r.config import ConfigError, load_config
@@ -27,7 +27,10 @@ NOTICE = {
     "systemMessage": 'This chat is getting long. Say "wrap up", then start a new chat.',
     "hookSpecificOutput": {
         "hookEventName": "UserPromptSubmit",
-        "additionalContext": context_hook.WRAP_UP,
+        "additionalContext": (
+            "Follow the project's wrap-up rules. If none exist, save the state, decisions and next step in the plan and log. "
+            "Give the user the next chat's first message."
+        ),
     },
 }
 PRIVATE = "private prompt/session é 41902"
@@ -482,6 +485,11 @@ class ContextTest(unittest.TestCase):
         (self.codex_home / "config.toml").write_text("model_context_window = 272000\n", encoding="utf-8")
         self.assertEqual(context_hook._codex_point(self.project, context.Usage(ASTRA, 1, "0.174.0", ())), 244800)
 
+    def test_wrap_up_warning_in_project_without_an_agreement(self) -> None:
+        self.config("[context]\nwarn_at_tokens = 1000\n")
+        self.write(self.claude, assistant(1000))
+        self.assertEqual(json.loads(self.run_hook("claude", self.payload(self.claude))), NOTICE)
+
     def test_claude_tool_setting_and_project_threshold_at_exact_boundary(self) -> None:
         self.config(f"[context.compaction_tokens.claude]\n{OPUS} = 80000\n")
         settings = self.project / ".claude" / "settings.local.json"
@@ -566,3 +574,62 @@ class ContextTest(unittest.TestCase):
         self.write(self.codex, codex_model(SOL), codex_count(350000))
         self.state.write_bytes(b"state path is a file")
         self.assertEqual(self.run_hook("codex", self.payload(self.codex)), b"")
+
+    def test_agy_session_start_injects_pulse_and_skips_subagents_and_other_events(self) -> None:
+        self.config('[project]\nname = "demo"\nplan = "TODO.md"\n')
+        (self.project / "HANDOFF.md").write_text("# Handoff\n\nNext: Ship 1.9.0\n", encoding="utf-8")
+        event = json.dumps(
+            {
+                "conversationId": "conv-1",
+                "rootConversationId": "conv-1",
+                "cwd": str(self.project),
+                "hookEventName": "SessionStart",
+                "modelName": "gemini-4-neon-medium",
+            }
+        ).encode("utf-8")
+        out = json.loads(self.run_hook("agy", event))
+        self.assertIn("injectSteps", out)
+        self.assertNotIn("hookSpecificOutput", out)
+        self.assertNotIn("systemMessage", out)
+        text = out["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("HANDOFF.md", text)
+
+        # Flatlined Pulse appends notice inside injectSteps (no top-level systemMessage).
+        buf = StringIO()
+        fake_stdin = type("S", (), {"buffer": type("B", (), {"read": lambda _, _n: event})()})()
+        with (
+            patch.object(context_hook, "_pulse_line", return_value=("Pulse: flatlined", True)),
+            patch.object(sys, "stdin", fake_stdin),
+            patch.object(context_hook, "_emit", side_effect=lambda data: buf.write(json.dumps(data))),
+        ):
+            context_hook.command(["agy"])
+        flat = json.loads(buf.getvalue())
+        self.assertNotIn("systemMessage", flat)
+        self.assertIn("flatlined", flat["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+        # Subagent session (rootConversationId != conversationId) is ignored.
+        subagent = json.dumps(
+            {
+                "conversationId": "conv-child",
+                "rootConversationId": "conv-1",
+                "cwd": str(self.project),
+                "hookEventName": "SessionStart",
+            }
+        ).encode("utf-8")
+        self.assertEqual(self.run_hook("agy", subagent), b"")
+
+        # Non-SessionStart events are silent no-ops for agy.
+        other = json.dumps(
+            {
+                "conversationId": "conv-1",
+                "rootConversationId": "conv-1",
+                "cwd": str(self.project),
+                "hookEventName": "PreInvocation",
+            }
+        ).encode("utf-8")
+        self.assertEqual(self.run_hook("agy", other), b"")
+
+        # context observed handles agy cleanly without error.
+        code, stdout, stderr = run_cli("context", "observed", "--tool", "agy", "--json")
+        self.assertEqual((code, stderr), (0, ""))
+        self.assertEqual(json.loads(stdout), [])

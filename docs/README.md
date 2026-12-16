@@ -48,6 +48,7 @@ Earlier versions are in the [changelog](../CHANGELOG.md).
 |---|---|
 | see what's in progress and what comes next in a fresh chat | [The Pulse](pulse.md) |
 | see what's next in all my projects at once | [What's next across your projects?](overview.md) |
+| hand work to a project and see how much is left | [Hand work over from a workspace](workspace-handoffs.md) |
 | keep a project briefing and check what comes next | [The project briefing](briefing.md) |
 | have the briefing refreshed when I commit | [Hooks and reminders](briefing.md#keep-the-briefing-current-when-you-commit) |
 | get a reminder to wrap up a long chat | [Chat length warning](briefing.md#chat-length-warning) |
@@ -95,7 +96,8 @@ Where supported, `--dry-run` previews, `--json` returns machine-readable output 
 
 | Command | What it does | Changes files? | Where to look |
 |---|---|---|---|
-| `sk8r status` | In a project: its progress, next tasks and warnings. In the folder above: what's next in each project | No | [Briefing](briefing.md#reference), [all your projects](overview.md) |
+| `sk8r status` | In a project: its progress, next tasks and warnings. In a workspace: what's next and tracked handoff progress | No | [Briefing](briefing.md#reference), [all your projects](overview.md) |
+| `sk8r handoff track` | Save a project handoff in the workspace's tracking record | `.workspace/handoffs.toml` | [Track a handoff](workspace-handoffs.md#track-it-in-the-workspace) |
 | `sk8r doctor` | Says what is missing and how to fix it | No | [Run](run.md#reference) |
 | `sk8r pack init` | Sets up the briefing, plan, Pulse and instructions for AI chats (`--general` for projects that aren't code) | After your yes | [Briefing](briefing.md#reference) |
 | `sk8r pack` | Refreshes the briefing's generated block and can refresh the Pulse's in-progress list | Generated blocks | [Briefing](briefing.md#reference) |

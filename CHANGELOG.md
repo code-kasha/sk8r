@@ -4,6 +4,36 @@ All notable changes to sk8r are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and sk8r uses
 [semantic versioning](https://semver.org/) from 1.0 onwards.
 
+## [Unreleased]
+
+## [1.9.0] — 2026-12-16
+
+1.9.0: hand work over from a workspace, and see what's left.
+
+**Updating from 1.8.0:** there is nothing to change in your projects. To track a handoff from your workspace,
+[save it with a handoff ID and run `sk8r handoff track`](docs/workspace-handoffs.md). To turn on local chat usage measurement (`sk8r cost`),
+reinstall the guard hooks with `sk8r guard install claude`, `codex` or `agy`.
+
+### Added
+
+- [Track project handoffs in a workspace](docs/workspace-handoffs.md). Save a plan in the project's `HANDOFF.md` and run `sk8r handoff track` from the workspace.
+- Workspace `sk8r status` shows the date, reason and progress for each tracked handoff, even for projects without a Pulse. `--json` gives the same facts.
+  Private, parked and archived projects stay out of the handoff list.
+- [See estimated chat usage](docs/guard.md#see-estimated-chat-usage) with `sk8r cost`, for the current chat, a recorded chat (`--chat`) or recent days (`--since 7d`).
+  With the guard hooks installed, sk8r projects keep local measurements for 30 days. Turn it off with `measure = "off"` under `[budget]`, and delete measurements with `sk8r cost clear`.
+- Antigravity (`agy`) hook support: `sk8r context install agy` adds the `SessionStart` Pulse and handoff hook to `.agents/hooks.json` (checked by `sk8r doctor`), and `sk8r guard install agy` adds the guard and cost hooks to `~/.gemini/config/hooks.json` (with rolling backups and preserving other hooks).
+
+### Changed
+
+- The generated team agreement defines [wrap-up for every thread](docs/agents.md#wrap-up), including who updates the records, what test evidence to include, and how to draft the next chat's first message. The chat-length warning points to the project's wrap-up rules.
+- `pack init` and `team init` create `CLAUDE.md` when requested with `--claude-md` or configured in `[agents] entry_files`. Doctor warns when a parent `CLAUDE.md` can hide the project's `AGENTS.md`.
+- On a branch other than the records branch, `sk8r status` and `sk8r pulse` read the records from the records branch through Git, show how far the branch is behind, and warn when the working tree's records differ.
+- The team agreement size warning uses a 4 KB limit in an entry file and 8 KB when the table lives in its own file (such as `TEAM.md`); finished tasks no longer warn about unknown or retired teammates.
+
+### Fixed
+
+- The pre-commit briefing hook no longer skips its refresh when Git's index only has its file stats refreshed (for example by a background `git status`).
+
 ## [1.8.0] — 2026-12-15
 
 1.8.0: ask "What's next?" once, for all your projects.

@@ -3,6 +3,7 @@
 import os
 import re
 import stat
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from string import punctuation
 from typing import TypedDict
@@ -14,8 +15,11 @@ _FILE = PurePosixPath("HANDOFF.md")
 _MAX_BYTES = 256 * 1024
 _MAX_TITLES = 5
 _TITLE_LENGTH = 100
-_ISSUE = re.compile(r"## Issue [0-9]+:[ \t]*(.*)")
+_ISSUE = re.compile(r"## Issue ([0-9]+):[ \t]*(.*)")
 _SECTION = re.compile(r"##?[ \t]")
+_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}")
+_ID_LABEL = "**Handoff ID:**"
+_ISSUE_FIELDS = ("Description", "Recommended action", "Check first", "Status", "Result")
 
 
 class Handoff(TypedDict):
@@ -29,6 +33,60 @@ class Handoff(TypedDict):
 
 class HandoffError(ValueError):
     """The handoff could not be safely read."""
+
+
+@dataclass(frozen=True)
+class TrackedHandoff:
+    """The identity and settlement of each numbered issue."""
+
+    handoff_id: str
+    issues: dict[int, bool]
+
+
+def valid_handoff_id(value: str) -> bool:
+    """Accept short identifiers that can be copied between Markdown and TOML."""
+    return _ID.fullmatch(value) is not None
+
+
+def parse_tracked_handoff(raw: str) -> TrackedHandoff:
+    """Read the stricter format required to register a handoff."""
+    handoff_id = ""
+    issues: dict[int, dict[str, str]] = {}
+    fields: dict[str, str] | None = None
+    in_issue_section = False
+    for raw_line in raw.split("\n"):
+        line = raw_line.removesuffix("\r")
+        if line.startswith(_ID_LABEL):
+            value = line.removeprefix(_ID_LABEL).strip()
+            if in_issue_section or handoff_id or not valid_handoff_id(value):
+                raise HandoffError("expected one valid **Handoff ID:** before the issues")
+            handoff_id = value
+        elif line.startswith("## Issue "):
+            match = _ISSUE.fullmatch(line)
+            if match is None or not match[2].strip() or len(match[1]) > 9:
+                raise HandoffError("expected a positive issue number and a title")
+            number = int(match[1])
+            if number == 0 or number in issues:
+                raise HandoffError("issue numbers must be positive and unique")
+            fields = issues[number] = {}
+            in_issue_section = True
+        elif _SECTION.match(line):
+            fields = None
+        elif fields is not None:
+            label, sep, value = line.removeprefix("- **").partition(":**")
+            if line.startswith("- **") and sep and label in _ISSUE_FIELDS:
+                if label in fields:
+                    raise HandoffError(f"duplicate issue field: {label}")
+                fields[label] = value.strip()
+    if not handoff_id or not issues:
+        raise HandoffError("expected a **Handoff ID:** and at least one numbered issue")
+    for number, fields in issues.items():
+        missing = [label for label in _ISSUE_FIELDS[:-1] if not fields.get(label)]
+        if missing:
+            raise HandoffError(f"issue {number} needs {', '.join(missing)}")
+    return TrackedHandoff(
+        handoff_id, {number: _settled(fields["Status"], fields.get("Result", "")) for number, fields in issues.items()}
+    )
 
 
 def _settled(status: str, result: str) -> bool:
@@ -71,7 +129,7 @@ def _summarize(raw: str) -> Handoff | None:
         line = raw_line.removesuffix("\r")
         if match := _ISSUE.fullmatch(line):
             count_issue()
-            title = match[1]
+            title = match[2]
             status = result = ""
         elif _SECTION.match(line):  # Another section's Status and Result aren't this issue's.
             count_issue()
@@ -89,16 +147,24 @@ def _summarize(raw: str) -> Handoff | None:
 
 def read_handoff(root: Path) -> Handoff | None:
     """Read a bounded UTF-8 working file, including when Git ignores it."""
+    raw = read_handoff_text(root)
+    return _summarize(raw) if raw is not None else None
+
+
+def read_handoff_text(root: Path, *, strict: bool = False) -> str | None:
+    """Read the working handoff, refusing links entirely when tracking it."""
     try:
-        path = resolve_inside(root, _FILE)
-        info = path.stat()
+        path = root / _FILE if strict else resolve_inside(root, _FILE)
+        info = path.lstat() if strict else path.stat()
     except FileNotFoundError:
         return None
     except PathError as exc:
         raise HandoffError(str(exc)) from exc
     except (OSError, RuntimeError) as exc:
         raise HandoffError("could not resolve or inspect the file") from exc
-    if not stat.S_ISREG(info.st_mode):
+    if not stat.S_ISREG(info.st_mode) or (
+        strict and getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    ):
         raise HandoffError("expected a regular file")
     if info.st_size > _MAX_BYTES:
         raise HandoffError("file is larger than 256 KiB")
@@ -114,7 +180,7 @@ def read_handoff(root: Path) -> Handoff | None:
     if len(data) > _MAX_BYTES:
         raise HandoffError("file is larger than 256 KiB")
     try:
-        return _summarize(data.decode("utf-8-sig"))
+        return data.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise HandoffError("file is not valid UTF-8") from exc
 

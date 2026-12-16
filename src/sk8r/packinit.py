@@ -224,11 +224,17 @@ def path_label(path: Path, root: Path) -> str:
     return path.as_posix()
 
 
-def claude_entry(root: Path, config: Config, notes: list[str]) -> Write | None:
+def claude_entry(root: Path, config: Config, notes: list[str], *, claude_md: bool = False) -> Write | None:
     """The ``CLAUDE.md`` pointer: Claude Code skips ``AGENTS.md`` when any ``CLAUDE.md`` exists (D54)."""
-    if config.agents is not None and "CLAUDE.md" not in map(str, config.agents.entry_files):
-        return None  # the project chose its entry files
-    path = root / "CLAUDE.md"
+    entry = PurePosixPath("CLAUDE.md")
+    agents = config.agents
+    if agents is not None and agents.agreement == entry:
+        return None
+    path = root / str(entry)
+    configured = agents is not None and entry in agents.entry_files
+    implicit = (agents is None or not agents.entry_files_explicit) and (path.exists() or path.is_symlink())
+    if not (claude_md or configured or implicit):
+        return None
     if path.is_symlink():
         try:
             same = path.samefile(root / "AGENTS.md")
@@ -351,6 +357,7 @@ def plan_adoption(
     others: list[Model] | None = None,
     master_hint: str = "--master",
     offer_pulse: bool = False,
+    claude_md: bool = False,
 ) -> AdoptionPlan:
     """Validate all destinations and compute adoption without writes.
 
@@ -467,10 +474,16 @@ def plan_adoption(
             writes.append(Write(log_path, None, general_log(date.today().isoformat())))
     agents = destination(root, "AGENTS.md")
     prior = read_regular(agents)
+    team_records = "Follow the team agreement for record updates and wrap-up.\n"
     body = (
         f"Read `{chosen_pack}` and `{chosen_plan}` first. Check `git status` and recent commits.\n"
-        "Git wins when sources disagree. Commit at task boundaries; after each commit,\n"
-        "update the pack looking forward to the next task.\n" + KEEP_HERE
+        "Git wins when sources disagree. Commit at task boundaries.\n"
+        + (
+            team_records
+            if config.agents is not None
+            else "After each commit, update the pack looking forward to the next task.\n"
+        )
+        + KEEP_HERE
     ).encode()
     if chosen_log is not None:
         body = (
@@ -478,8 +491,13 @@ def plan_adoption(
             "Before changing anything outside this folder (settings, saves, installed files), back up\n"
             "what is there now and check the backup is complete; an incomplete backup is no backup.\n"
             "With folders declared in sk8r.toml, change none of them until `sk8r checkpoint guard` passes.\n"
-            f"Record what you did, decided or found in `{chosen_log}`, and update the pack's current\n"
-            "state and next step. Commit these records at task boundaries.\n" + KEEP_HERE
+            + (
+                team_records
+                if config.agents is not None
+                else f"Record what you did, decided or found in `{chosen_log}`, and update the pack's current\n"
+                "state and next step. Commit these records at task boundaries.\n"
+            )
+            + KEEP_HERE
         ).encode()
     body += (
         b"In a work or client repo, check the team's rules. Until the team agrees, never stage, commit or merge "
@@ -496,7 +514,7 @@ def plan_adoption(
     writes.append(Write(agents, prior, new_agents))
     if agreement is not None and agreement.path != agents:
         writes.append(agreement)
-    entry = claude_entry(root, config, notes)
+    entry = claude_entry(root, config, notes, claude_md=claude_md)
     if entry is not None:
         writes.append(entry)
     if hook:
@@ -725,6 +743,7 @@ def command(args: argparse.Namespace) -> int:
         master=master,
         others=others,
         offer_pulse=not args.no_pulse,
+        claude_md=args.claude_md,
     )
     steps = [write.description for write in adoption.writes]
     if adoption.refresh:

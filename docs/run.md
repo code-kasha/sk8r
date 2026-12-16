@@ -329,7 +329,9 @@ On Linux, sk8r uses `python3` for a command that starts with `python` if `python
 `PATH`. Plans show the chosen program, including for `python -m venv`. `{venv_python}` still
 points to the project's virtual environment. If neither command is available, doctor reports both
 names and gives installation guidance. On Debian and Ubuntu, `sudo apt install python3` supplies
-`python3` and `python-is-python3` supplies the `python` name. Any package installation is up to you.
+`python3`, `python-is-python3` supplies the `python` name, and creating virtual environments with
+`python -m venv` needs the matching `venv` package for `ensurepip` (for example `python3.14-venv`
+on Ubuntu with Python 3.14). Any package installation is up to you.
 
 ```text
 sk8r doctor                 every check, with a summary and problems first

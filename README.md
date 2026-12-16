@@ -28,21 +28,19 @@ your project folder, so a fresh chat, a teammate or a different model can take o
 Pronounced *skat-r*. Made for [T3 Code](https://github.com/pingdotgg/t3code). Works with Claude Code and Codex.
 Website: [akashdamle.in/sk8r](https://akashdamle.in/sk8r).
 
-## What's new in 1.8
+## What's new in 1.9
 
-**Ask "What's next?" once, for all your projects.** Run `sk8r status` in the folder above them. You see each project's next step and how much is open.
+**Several workspaces, and handoffs that report back.** Plan work in a workspace chat, save it as a project's `HANDOFF.md`, track it with `sk8r handoff track`, and check what's left with `sk8r status`. Each workspace keeps its own map and handoff record.
 
 ```text
-What's next? 3 projects in C:\projects
-
-recipes      2 items · Next: Add the search page
-travel-blog  1 item  · Next: Choose the photos · handoff: 2 left
-notes
+Handoffs
+[ ] travel-blog  1 of 2 left · 2026-12-15 · Prepare the photo review
+[x] recipes  0 of 1 left · 2026-12-15 · Check the search copy
 ```
 
-- **[Set it up](https://github.com/code-kasha/sk8r/blob/main/docs/overview.md#set-it-up).** It works without any settings if your projects have a Pulse.
-- **[Choose what you see](https://github.com/code-kasha/sk8r/blob/main/docs/overview.md#choose-what-you-see).** Set the order, and leave out what's parked.
-- **[Keep a project private](https://github.com/code-kasha/sk8r/blob/main/docs/overview.md#keep-a-project-private).** Only its name shows, like `notes` above.
+- **[Save the handoff](https://github.com/code-kasha/sk8r/blob/main/docs/workspace-handoffs.md#save-the-handoff).** Give each handoff an ID and numbered issues in the project's `HANDOFF.md`.
+- **[Track it in the workspace](https://github.com/code-kasha/sk8r/blob/main/docs/workspace-handoffs.md#track-it-in-the-workspace).** `sk8r handoff track` records it in `.workspace/handoffs.toml`, per workspace.
+- **[Check progress from the workspace](https://github.com/code-kasha/sk8r/blob/main/docs/overview.md#follow-tracked-handoffs).** `sk8r status` (and `--json`) shows what's left even without a Pulse; private, parked and archived projects stay out of the list.
 
 [Everything that changed](https://github.com/code-kasha/sk8r/blob/main/CHANGELOG.md)
 
@@ -122,6 +120,7 @@ Using sk8r at work or for a client? [Check the team's rules and keep setup local
 |---|---|
 | **Change the model at any time** | Claude today, GPT tomorrow, a local model for small things: they all read the same files. You choose one **master** that looks after the plan. [Several models on one project](https://github.com/code-kasha/sk8r/blob/main/docs/agents.md) |
 | **See all your projects at once** | In the folder above them, `sk8r status` shows what's next in each. [What's next across your projects?](https://github.com/code-kasha/sk8r/blob/main/docs/overview.md) |
+| **Hand work over from a workspace** | Plan in the workspace, save the plan as the project's `HANDOFF.md`, and track it with `sk8r handoff track`. Then open a chat in the project to do the work. Back in the workspace, `sk8r status` shows how much is left. [Hand work over from a workspace](https://github.com/code-kasha/sk8r/blob/main/docs/workspace-handoffs.md) |
 | **Hand off and review work** | `sk8r brief` prints a handoff with the task, file rules and checks. `sk8r step check` flags new files outside the allowed paths, changes to records and missing commit credit. [Run a team of models](https://github.com/code-kasha/sk8r/blob/main/docs/workflow.md) |
 | **Prevent accidents** | `sk8r guard` stops an AI from changing the wrong project, your team's rules, or deleting a whole project, in Claude Code and Codex. [sk8r-guard](https://github.com/code-kasha/sk8r/blob/main/docs/guard.md) |
 | **Give small jobs to a local model** | sk8r runs the [checks](https://github.com/code-kasha/sk8r/blob/main/docs/checks.md) written into its task, saves its [questions](https://github.com/code-kasha/sk8r/blob/main/docs/questions.md) and records its [result](https://github.com/code-kasha/sk8r/blob/main/docs/finish.md) for review |
@@ -214,7 +213,7 @@ you'd like changed and let them fix it. [When a newer model arrives](https://git
 
 ## Documentation
 
-This guide covers sk8r 1.8.0, a beta release. You can find sk8r on [PyPI](https://pypi.org/project/sk8r/).
+This guide covers sk8r 1.9.0, a beta release. You can find sk8r on [PyPI](https://pypi.org/project/sk8r/).
 
 - [Ask your AI whether sk8r fits your work](https://github.com/code-kasha/sk8r/blob/main/docs/start.md#is-sk8r-for-me)
 - [Start here](https://github.com/code-kasha/sk8r/blob/main/docs/start.md): install, first project, daily habits, problems
@@ -237,11 +236,22 @@ Tell us about a project you run with sk8r, or add a
 [preset](https://github.com/code-kasha/sk8r/blob/main/docs/contributing-presets.md) for software you use. It is a small
 data file with a test. [CONTRIBUTING.md](https://github.com/code-kasha/sk8r/blob/main/CONTRIBUTING.md) explains how.
 
-## Support
+## Support sk8r
 
-Donations help pay for the AI subscriptions used to build sk8r. You can give through
-[GitHub Sponsors](https://github.com/sponsors/code-kasha), or by UPI from India on
-[akashdamle.in/support](https://akashdamle.in/support). Donations are voluntary and come with no perks. Thank you.
+sk8r is free. Always will be.
+
+It started as one idea I couldn't let go of, and I'm genuinely happy it came to life. So give it a spin with an
+open mind. Use it on whatever you're working on, and see if it makes your days with AI a little smoother.
+
+If it earns a spot in your day, you can buy me a coffee. Never expected, always appreciated, as it gives me a
+bit more room to experiment and bring a few more ideas to life.
+
+A star, an honest review or a kind word to a friend means just as much. I like to think that if AI can turn a
+week of work into a few hours, we get a little more time to simply be human again. Day after day of hard work
+wears us all down, and a genuine smile can turn someone's whole day around. The more kindness we spread, the
+more of it finds its way back. Thank you for giving it a try.
+
+You can support sk8r through [GitHub Sponsors](https://github.com/sponsors/code-kasha).
 
 ## License
 

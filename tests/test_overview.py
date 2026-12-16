@@ -8,8 +8,9 @@ from pathlib import Path
 from unittest import mock
 
 from support import TempDirTestCase, init_repo, run_cli, symlink_or_skip, write_config
+from test_handoff_tracking import HANDOFF
 
-from sk8r import pulse
+from sk8r import overview, pulse
 from sk8r.workspace_map import WORKSPACE_MAP
 
 CONFIG = 'schema_version = 1\n[project]\nname = "example"\n[plan]\npulse = "Pulse"\n'
@@ -153,6 +154,158 @@ class OverviewRoutingTests(TempDirTestCase):
         code, out, err = self.status(child, "--json")
         self.assertEqual((code, err), (0, ""))
         self.assertEqual([entry["name"] for entry in json.loads(out)["projects"]], ["real"])
+
+
+class OverviewHandoffTests(TempDirTestCase):
+    def setUp(self):
+        super().setUp()
+        self.root = self.tmp / "workspace"
+        self.map = workspace(self.root, '[projects.travel]\npath = "travel"\nname = "Travel blog"\n')
+        self.record = self.map.with_name("handoffs.toml")
+        self.handoff = self.root / "travel" / "HANDOFF.md"
+        self.handoff.parent.mkdir()
+        self.handoff.write_text(HANDOFF, encoding="utf-8")
+
+    def status(self, *args, root=None):
+        return run_cli("status", "--project", str(root or self.root), *args)
+
+    def report(self):
+        code, out, err = self.status("--json")
+        self.assertEqual((code, err), (0, ""))
+        return json.loads(out)
+
+    def track(self, key="travel", reason="Prepare the photo review", *, root=None):
+        code, _, err = run_cli("handoff", "track", key, "--why", reason, "--project", str(root or self.root))
+        self.assertEqual((code, err), (0, ""))
+
+    def test_reports_original_issues_without_a_pulse_and_updates_after_reopening(self):
+        second = HANDOFF[HANDOFF.index("## Issue") :].replace("Issue 3", "Issue 7")
+        original = HANDOFF + second
+        self.handoff.write_text(original, encoding="utf-8")
+        self.track()
+        recorded = self.record.read_bytes()
+        data = self.report()
+        self.assertEqual(data["projects"], [])
+        self.assertEqual(len(data["handoffs"]), 1)
+        row = data["handoffs"][0]
+        self.assertEqual(
+            row,
+            {
+                "name": "Travel blog",
+                "given": row["given"],
+                "reason": "Prepare the photo review",
+                "total": 2,
+                "left": 2,
+                "settled": False,
+                "error": None,
+            },
+        )
+        self.assertRegex(row["given"], r"^\d{4}-\d{2}-\d{2}$")
+        self.assertIn("[ ] Travel blog  2 of 2 left", self.status()[1])
+        self.handoff.write_text(original.replace("Status:** open", "Status:** done"), encoding="utf-8")
+        self.assertEqual(self.report()["handoffs"][0]["left"], 2)
+        closed = original.replace("Status:** open\n- **Result:**", "Status:** done\n- **Result:** INTERNAL RESULT")
+        newly_added = second.replace("Issue 7", "Issue 9")
+        self.handoff.write_text(closed + newly_added, encoding="utf-8")
+        self.assertEqual(self.report()["handoffs"][0], {**row, "left": 0, "settled": True})
+        text = self.status()[1]
+        self.assertIn("[x] Travel blog  0 of 2 left", text)
+        for internal in ("INTERNAL RESULT", "Check the photos", "Confirm the budget"):
+            self.assertNotIn(internal, text + self.status("--json")[1])
+        reopened = closed.replace("Status:** done", "Status:** open", 1) + newly_added
+        self.handoff.write_text(reopened, encoding="utf-8")
+        self.assertEqual(self.report()["handoffs"][0], {**row, "left": 1})
+        self.assertIn("[ ] Travel blog  1 of 2 left", self.status()[1])
+        self.assertEqual(self.record.read_bytes(), recorded)
+        self.assertEqual(self.handoff.read_text(encoding="utf-8"), reopened)
+
+    def test_reports_unavailable_handoffs_without_ticking_them_off(self):
+        second = HANDOFF[HANDOFF.index("## Issue") :].replace("Issue 3", "Issue 7")
+        self.handoff.write_text(HANDOFF + second, encoding="utf-8")
+        self.track()
+        self.handoff.unlink()
+        for raw, diagnostic in (
+            (None, "HANDOFF.md is missing"),
+            (HANDOFF.replace("travel-1", "replaced-2").encode(), "HANDOFF.md has a different handoff ID"),
+            (HANDOFF.encode(), "HANDOFF.md is missing an original issue"),
+            (b"\xff", "could not read HANDOFF.md"),
+        ):
+            with self.subTest(diagnostic=diagnostic):
+                if raw is not None:
+                    self.handoff.write_bytes(raw)
+                item = self.report()["handoffs"][0]
+                self.assertEqual((item["left"], item["settled"], item["error"]), (None, False, diagnostic))
+                self.assertIn(
+                    f"[ ] Travel blog  ? of 2 left · {item['given']} · Prepare the photo review · {diagnostic}",
+                    self.status()[1],
+                )
+
+    def test_private_aliases_parked_archived_and_unmapped_handoffs_stay_out(self):
+        additions = []
+        for key in ("private", "parked", "archived", "removed"):
+            root = project(self.root / f"{key}-path")
+            (root / "HANDOFF.md").write_text(HANDOFF, encoding="utf-8")
+            additions.append(f'[projects.{key}]\npath = "{key}-path"\n')
+        original = self.map.read_text(encoding="utf-8")
+        self.map.write_text(original + "".join(additions), encoding="utf-8")
+        self.track()
+        for key in ("private", "parked", "archived", "removed"):
+            self.track(key, f"SENSITIVE {key}")
+        self.map.write_text(
+            original
+            + additions[0]
+            + 'note = "private: SENSITIVE NOTE"\n[projects.alias]\npath = "travel/../private-path"\n'
+            + additions[1]
+            + 'state = "parked"\n'
+            + additions[2]
+            + 'state = "archived"\n',
+            encoding="utf-8",
+        )
+        with mock.patch.object(overview, "remaining_issues", wraps=overview.remaining_issues) as read:
+            report = self.report()
+            read.assert_called_once()
+            self.assertEqual(read.call_args.args[0], self.handoff.parent)
+        self.assertEqual(report["projects"], [{"name": "private", "private": True}, {"name": "alias", "private": True}])
+        self.assertEqual([row["name"] for row in report["handoffs"]], ["Travel blog"])
+        output = self.status()[1] + self.status("--json")[1]
+        for private in ("SENSITIVE", "private-path", "parked-path", "archived-path"):
+            self.assertNotIn(private, output)
+
+    def test_nearest_and_explicit_workspace_use_separate_records(self):
+        self.track()
+        inner = self.root / "inner"
+        workspace(inner, self.map.read_text(encoding="utf-8"))
+        handoff = inner / "travel" / "HANDOFF.md"
+        handoff.parent.mkdir()
+        handoff.write_text(HANDOFF.replace("travel-1", "inner-1"), encoding="utf-8")
+        self.track(reason="Review inner photos", root=inner)
+        planning = inner / "planning"
+        planning.mkdir()
+        with mock.patch.object(Path, "cwd", return_value=planning):
+            self.assertEqual(run_cli("status", "--json"), self.status("--json", root=inner))
+            outer = json.loads(self.status("--json")[1])
+        self.assertEqual(outer["handoffs"][0]["reason"], "Prepare the photo review")
+        self.assertEqual(
+            json.loads(self.status("--json", root=inner)[1])["handoffs"][0]["reason"], "Review inner photos"
+        )
+
+    def test_invalid_records_and_redirected_destinations_do_not_leak_details(self):
+        self.track()
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        (outside / "HANDOFF.md").write_text(HANDOFF, encoding="utf-8")
+        self.map.write_text('[projects.travel]\npath = "../outside"\n', encoding="utf-8")
+        with mock.patch("sk8r.overview.remaining_issues") as read:
+            row = self.report()["handoffs"][0]
+            self.assertFalse(row["settled"])
+            self.assertIn("outside the workspace", row["error"])
+            read.assert_not_called()
+        self.record.write_text('schema_version = "PRIVATE RECORD DETAILS"\n', encoding="utf-8")
+        data = self.report()
+        self.assertEqual(data["handoffs"], [])
+        self.assertEqual(data["handoffs_error"], "Could not read the workspace handoff records.")
+        self.assertIn(data["handoffs_error"], self.status()[1])
+        self.assertNotIn("PRIVATE RECORD DETAILS", self.status()[1] + self.status("--json")[1])
 
 
 class OverviewProjectTests(TempDirTestCase):

@@ -273,7 +273,7 @@ def parse_plan(text: str, settings: Config) -> Plan:
         stack.append((indent, line))
         open_notes = line
         assignee, branch = task.field("assigned_to"), task.field("branch")
-        if known and assignee and assignee not in known:
+        if not task.completed and known and assignee and assignee not in known:
             warn("unknown-teammate", line, f"unknown teammate {assignee!r}")
         if branch and not assignee:
             warn("lock-without-assignee", line, f"branch {branch!r} has no assignee")

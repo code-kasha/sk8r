@@ -3,7 +3,7 @@
 > **This is a life jacket, not a lock.** It's here to prevent accidents, like an AI changing the wrong project. It's very
 > easy to get around. Please don't. If you know what you're doing and it's in your way, take it off.
 
-It works in Claude Code and Codex, and it's optional. It only ever stops an AI, never you.
+It works in Claude Code, Codex and Antigravity (`agy`), and it's optional. It only ever stops an AI, never you.
 
 ## What it stops
 
@@ -24,19 +24,56 @@ In a terminal, run the line for the AI you use:
 ```text
 sk8r guard install claude
 sk8r guard install codex
+sk8r guard install agy
 ```
 
 It shows what it will add to that tool's settings and asks first. **Codex needs one more step:** open Codex, type `/hooks`, and
-trust `sk8r-guard-hook`. Until you do, Codex ignores the guard.
+trust `sk8r-guard-hook`. Until you do, Codex ignores the guard. Antigravity stores its hooks in `~/.gemini/config/hooks.json`;
+sk8r backs up the previous file in its local state folder before editing and touches only its own `sk8r-guard` and `sk8r-cost` keys.
 
 That's all. It now covers every project on this computer that has a `sk8r.toml`. Other folders are left alone.
 
 To see it work, open a chat in one project and ask for a new file in another. The AI should stop, then give you a plan and a choice.
 
+## See estimated chat usage
+
+Run `sk8r cost` for the current chat or `sk8r cost --since 7d` for recent averages. Use `sk8r cost --chat <chat-id>`
+to see the report for a specific recorded chat. If the current chat ID is unavailable, the report labels the fallback
+to the latest recorded chat. Run `sk8r cost clear` to delete local measurements.
+
+With the guard hooks installed, measurement is on by default in sk8r projects and workspaces. The recorder keeps local
+metadata for 30 UTC days. Set `measure = "off"` under `[budget]` in `sk8r.toml` to stop recording. The installed recorder
+hook still starts Python on each matched Read or shell call. Measurement is best effort and may skip events when the
+machine is busy.
+
+**Measured**
+
+- Instruction files a new chat loads, estimated from file size. For Claude Code, this includes `CLAUDE.md` files and
+  their `@imports`. When the working directory and its ancestors have no `CLAUDE.md`, Claude Code falls back to
+  `AGENTS.md` in those directories. For Codex, the estimate includes `AGENTS.md` from the Git root to the working directory.
+  For Antigravity (`agy`), it includes `AGENTS.md` and `GEMINI.md` from the Git root to the working directory.
+- The exact byte size of sk8r's own start hook output.
+- The exact line range returned by Claude Code's `Read` tool or Antigravity's `read_file` tool, such as lines 200–250 of `log.md`.
+- Estimated simple shell reads such as `cat log.md`, `type log.md`, `head -n 20 log.md`, `sed -n '20,40p' log.md`,
+  `Get-Content log.md -TotalCount 20`, or `rg -n 'startup' log.md` on one file.
+- The size of sk8r command output, such as `sk8r pulse` or `sk8r brief`, when the shell hook supplies the output.
+
+**Outside measurement coverage**
+
+- The tool's system prompt, tool list, MCP instructions, memory files, and skill lists.
+- Files you @-mention, pasted text, attachments, and images.
+- Web searches and fetched pages. A real chat about headphones used about 95,000 tokens, almost entirely from web
+  results. The recorder captured none of that web usage.
+- Chat history re-sent each turn, model replies, and thinking.
+- Compound shell commands such as `cd docs && cat a.md` or `grep x f | head`.
+- Subagents' reads, other tools, projects outside sk8r, and projects marked private in a workspace map.
+
+All token figures are byte counts divided by four. Check your tool's `/context` for actual context usage.
+
 ## Take it off
 
 - **For one project:** add `guard = "off"` under `[agents]` in its `sk8r.toml`. It counts at once.
-- **Completely:** `sk8r guard uninstall claude` or `sk8r guard uninstall codex`.
+- **Completely:** `sk8r guard uninstall claude`, `sk8r guard uninstall codex` or `sk8r guard uninstall agy`.
 
 ## When it stops something
 
@@ -74,11 +111,13 @@ Do you keep your projects in one folder? Open a chat there when you want an over
 
 It's also the place to plan several things at once. Ask for an edit, and it does the thinking: it looks, makes the plan, and writes it into that
 project's `HANDOFF.md`. That's the one file a planning chat may write in any project. Then open a chat in each project and tell it to start with the
-handoff. If you'd rather have the edit made right there, say so.
+handoff. [Track the handoff](workspace-handoffs.md#track-it-in-the-workspace) to see what is left when you return to the workspace.
+If you'd rather have the edit made right there, say so.
 
 A chat opened without any folder works the same way.
 
-**If your rules changed anyway,** for example through a script the AI ran, you get one line that says so. Nothing is blocked. To look
+**If your rules changed anyway,** for example through a script the AI ran, Claude Code and Codex show one line that says so
+(Antigravity records the change silently without a notice). Nothing is blocked. To look
 at the change and undo it, run this in a terminal:
 
 ```text
@@ -95,9 +134,9 @@ yourself are simply accepted.
 - **Scripts and builds.** The guard reads the command, not what the script will do. `python tidy.py` can write anywhere.
 - **Paths that only the shell knows.** It follows simple variables, but not a path that a loop or another command works out.
 - **Git commands in another project,** such as `git reset --hard`.
-- **Other AI tools.** It only works in Claude Code and Codex.
+- **Other AI tools.** It only works in Claude Code, Codex and Antigravity (`agy`).
 - **An AI that allows itself** without your yes. The command is in the chat, so you can see it, but nothing prevents it.
-- **Its own failures.** If the guard breaks, the write goes ahead with a warning.
+- **Its own failures.** If the guard breaks, the write goes ahead — with a warning in Claude Code and Codex, and silently in Antigravity.
 
 It isn't security. The AI runs as you, with your rights on the computer. If you need a real wall, give the AI its own user account, or
 let it work in a separate copy. Either way, keep a backup.
@@ -159,8 +198,8 @@ that out. Codex needs nothing. Your approved rules are kept as the first saved v
 | Command | What it does |
 |---|---|
 | `sk8r guard status` | Shows whether the guard is on, and where. `--json` for facts |
-| `sk8r guard install claude\|codex` | Puts it on. `--dry-run` only shows the change, `--yes` skips the question |
-| `sk8r guard uninstall claude\|codex` | Takes it off |
+| `sk8r guard install claude\|codex\|agy` | Puts it on. `--dry-run` only shows the change, `--yes` skips the question |
+| `sk8r guard uninstall claude\|codex\|agy` | Takes it off |
 | `sk8r guard restore` | Shows what changed in your rules, asks, and puts an earlier version back. The replaced files are kept. Run it yourself, in a terminal |
 | `sk8r guard allow rules` | For the AI: you asked it to change the rules. Counts for this chat |
 | `sk8r guard allow <folder>` | For the AI: you told it to do the work in this chat. Counts for this chat, and doesn't cover that project's rules |

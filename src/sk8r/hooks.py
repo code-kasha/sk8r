@@ -60,28 +60,33 @@ def _source(branch: str, config: Config) -> dict[str, str]:
     }
 
 
+def _staged_entries(root: Path) -> dict[tuple[bytes, bytes], tuple[bytes, bytes]]:
+    raw = run_git_bytes(["ls-files", "--stage", "-z"], root)
+    entries = {}
+    for entry in raw.split(b"\0"):
+        if entry:
+            metadata, label = entry.split(b"\t", 1)
+            mode, blob, stage = metadata.split(b" ")
+            entries[label, stage] = mode, blob
+    return entries
+
+
 @dataclass(frozen=True)
 class _Index:
     root: Path
     branch: str
-    path: Path
-    original: bytes
+    entries: dict[tuple[bytes, bytes], tuple[bytes, bytes]]
 
-    def verify(self) -> None:
+    def verify(self, message: str = "inputs changed concurrently; refresh skipped") -> None:
         if (
-            self.path.read_bytes() != self.original
+            _staged_entries(self.root) != self.entries
             or run_git(["symbolic-ref", "--quiet", "--short", "HEAD"], self.root).strip() != self.branch
         ):
-            raise ValueError("inputs changed concurrently; refresh skipped")
+            raise ValueError(message)
 
-    def entries(self, labels: list[str]) -> dict[str, bytes]:
-        raw = run_git_bytes(["--literal-pathspecs", "ls-files", "--stage", "-z", "--", *labels], self.root)
-        entries = {}
-        for entry in raw.split(b"\0"):
-            if entry:
-                metadata, label = entry.split(b"\t", 1)
-                entries[label.decode("utf-8")] = metadata.split(b" ", 1)[0]
-        return entries
+    def mode(self, label: str) -> bytes | None:
+        entry = self.entries.get((label.encode("utf-8"), b"0"))
+        return entry[0] if entry is not None else None
 
 
 def _checked_out(staged: bytes, working: bytes | None) -> tuple[bytes | None, bool]:
@@ -101,7 +106,7 @@ def _checked_out(staged: bytes, working: bytes | None) -> tuple[bytes | None, bo
 
 def _stage(
     index: _Index, path: PurePosixPath, new: bytes, working_old: bytes, working_new: bytes, *, is_pulse: bool = False
-) -> None:
+) -> _Index:
     root, label = index.root, str(path)
     # Git owns index locking, including GIT_INDEX_FILE during a real commit.
     # No filters or working-tree reads enter the blob being staged.
@@ -116,7 +121,7 @@ def _stage(
         .stdout.decode("ascii")
         .strip()
     )
-    mode = index.entries([label]).get(label)
+    mode = index.mode(label)
     if mode is None or mode not in _REGULAR:
         raise ValueError(f"{label} index entry is not a regular file")
     index.verify()
@@ -129,14 +134,17 @@ def _stage(
         pulse.write_plan(root, target, working_old, working_new, "sk8r pack --hook")
     else:
         replace_file(target, working_old, working_new)
-    if index.path.read_bytes() != index.original or read_regular(target) != working_new:
-        raise ValueError(f"inputs changed before staging; {label} left unstaged")
+    message = f"inputs changed before staging; {label} left unstaged"
+    if read_regular(target) != working_new:
+        raise ValueError(message)
+    index.verify(message)
     subprocess.run(
         [tool("git"), "-c", "core.fsmonitor=false", "update-index", "--cacheinfo", f"{mode.decode()},{blob},{label}"],
         cwd=root,
         capture_output=True,
         check=True,
     )
+    return replace(index, entries={**index.entries, (label.encode("utf-8"), b"0"): (mode, blob.encode("ascii"))})
 
 
 def _records_changed(index: _Index, config: Config, staged_settings: dict[str, Any]) -> bool:
@@ -159,10 +167,9 @@ def _records_changed(index: _Index, config: Config, staged_settings: dict[str, A
 
 def _staged_pulse(index: _Index, config: Config) -> Snapshot:
     labels = [str(path) for path in config.project.plans]
-    entries = index.entries(labels)
     parts = []
     for label in labels:
-        mode = entries.get(label)
+        mode = index.mode(label)
         if mode is None and label == labels[0]:
             text = ""  # deleting the root plan removes the Pulse and its Next line
         elif mode not in _REGULAR:
@@ -173,7 +180,7 @@ def _staged_pulse(index: _Index, config: Config) -> Snapshot:
     plan = join_plans([(label, parse_plan(text, config)) for label, text in parts])
     data = facts_of(plan, config)
     data["source"] = _source(index.branch, config)
-    data["task_list"] = {"available": labels[0] in entries}
+    data["task_list"] = {"available": index.mode(labels[0]) is not None}
     return Snapshot(index.root, config, data, parts[0][1], plan)
 
 
@@ -208,8 +215,7 @@ def _check_pulse(index: _Index, snapshot: Snapshot, staged_settings: dict[str, A
                 refreshed = pulse.read_section(new, title)
                 assert refreshed is not None
                 working_new = pulse.revived(working.decode(), title, refreshed.in_progress)
-                _stage(index, path, new.encode(), working, working_new.encode(), is_pulse=True)
-                return replace(index, original=index.path.read_bytes())
+                return _stage(index, path, new.encode(), working, working_new.encode(), is_pulse=True)
     elif current.section and current.section.edited:
         print(f"sk8r: warning: {path} has a hand-edited Pulse; review it and run sk8r pulse adopt", file=sys.stderr)
     return index
@@ -221,14 +227,13 @@ def _refresh(project: Path) -> None:
         branch = run_git(["symbolic-ref", "--quiet", "--short", "HEAD"], root).strip()
     except GitError:
         branch = "HEAD"
-    path = root / run_git(["rev-parse", "--git-path", "index"], root).strip()
-    index = _Index(root, branch, path, path.read_bytes())
+    index = _Index(root, branch, _staged_entries(root))
     raw = run_git_bytes(["show", ":sk8r.toml"], root)
     settings = tomllib.loads(raw.decode("utf-8"))
     config = parse_config(settings, source=root / "sk8r.toml", root=root)
     if branch != resolve_records_branch(root, config.project):
         return
-    if run_git_bytes(["ls-files", "--unmerged", "-z"], root):
+    if any(stage != b"0" for _, stage in index.entries):
         raise ValueError("conflicted index; refresh skipped")
     snapshot = None
     if config.pulse:

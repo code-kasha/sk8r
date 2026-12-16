@@ -97,7 +97,8 @@ Notes:
 - On Linux, a command that starts with `python` uses `python3` when only `python3` is on `PATH`.
   This covers `python-server` with `python=plain`, the Django presets and `python -m venv` during setup.
   Run and setup previews show the selected program. If both names are missing, `sk8r doctor` explains
-  how to install Python 3, for example with `sudo apt install python3` on Debian and Ubuntu.
+  how to install Python 3, for example with `sudo apt install python3` on Debian and Ubuntu; on Ubuntu,
+  `python -m venv` also needs the matching `python3.<minor>-venv` package (such as `python3.14-venv`) for `ensurepip`.
 - `powershell-gui` is for a PowerShell 7 desktop app whose script builds its window with
   WinForms or WPF. Both ship with PowerShell 7 on Windows and load with `Add-Type`, and `pwsh`
   starts in the single-threaded apartment WPF needs, so `pwsh -NoProfile -File <script>`

@@ -66,10 +66,12 @@ def _candidates(tool: str, now: float, deadline: float) -> list[Path]:
 
     if tool == "claude":
         folders = entries(context_cache.home("CLAUDE_CONFIG_DIR", home / ".claude") / "projects")
-    else:
+    elif tool == "codex":
         sessions = context_cache.home("CODEX_HOME", home / ".codex") / "sessions"
         today = date.fromtimestamp(now)
         folders = (sessions / f"{today - timedelta(days=age):%Y/%m/%d}" for age in range(31))
+    else:
+        return []
     for folder in folders:
         # For Codex the month/year ancestors can also be links.
         if tool == "codex":
@@ -131,6 +133,8 @@ def refresh(tool: str) -> list[Observed]:
 
 
 def _refresh(tool: str, deadline: float) -> list[Observed]:
+    if tool not in ("claude", "codex"):
+        return []
     now = time()
     checked = datetime.fromtimestamp(now, UTC).date().isoformat()
     profiles: dict[str, set[tuple[float, int]]] = defaultdict(set)

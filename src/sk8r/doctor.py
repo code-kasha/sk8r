@@ -696,7 +696,7 @@ def diagnose(
         return Report(tuple(findings))
     add("config-ready", "ok", "repository", str(config.source), "No action needed.")
     for tool in CONTEXT_TOOLS:
-        name = {"claude": "Claude Code", "codex": "Codex"}[tool]
+        name = {"claude": "Claude Code", "codex": "Codex", "agy": "Antigravity"}[tool]
         command = ("sk8r", "context", "install", tool, "--dry-run")
         preview = f"Run `{' '.join(command)}` to preview the change."
         try:
@@ -751,6 +751,18 @@ def diagnose(
                 missing_records_config(records),
                 missing_records_config_fix(records),
             )
+    if (root / "AGENTS.md").is_file() and not (root / "CLAUDE.md").is_file():
+        for parent in root.parents:
+            claude = parent / "CLAUDE.md"
+            if claude.is_file():
+                add(
+                    "claude-parent-entry",
+                    "warn",
+                    "repository",
+                    f"{claude} can hide this project's AGENTS.md from Claude Code.",
+                    "Add @AGENTS.md to that CLAUDE.md or remove it.",
+                )
+                break
     if config.agents is not None:
         agents_findings(root, shared, reftable, config, add)
     if len(config.project.plans) > 1:

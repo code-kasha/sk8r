@@ -35,7 +35,7 @@ When you've chosen what to work on, open a chat in that project and ask "What's 
 | Where you are | What `sk8r status` shows |
 |---|---|
 | In a project that uses sk8r | That project, as always |
-| In a folder with a map, or anywhere below it that isn't a Git project | The projects in the map |
+| In a folder with a map, or anywhere below it that isn't a Git project | The projects in the nearest map and that workspace's tracked handoffs |
 | In a folder without a map | The projects directly inside it |
 | Anywhere else | "You haven't sk8'd this project, so this doesn't make sense here.", where you are, and the nearest project or workspace above, if there is one |
 
@@ -48,6 +48,22 @@ To ask from somewhere else, add `--project` and the folder: `sk8r status --proje
 - Each open one-off job counts as one.
 
 What's left in a project's `HANDOFF.md` is shown beside the number, but not counted. `handoff: read it` means the handoff isn't a list.
+
+## Follow tracked handoffs
+
+After you [track a handoff](workspace-handoffs.md#track-it-in-the-workspace), run `sk8r status` from that workspace. A tracked handoff can show up even if its project has no Pulse.
+
+```text
+Handoffs
+[ ] travel-blog  1 of 2 left · 2026-12-15 · Prepare the photo review
+[x] recipes  0 of 1 left · 2026-12-15 · Check the search copy
+```
+
+The checkmark means every original issue has a `done` or `dropped` status and a result. Reopening an issue clears the checkmark.
+If `HANDOFF.md` is missing, has a different ID, can't be read or has lost an original issue, you'll see `?` for the number left and a short explanation.
+
+Private projects and their aliases are left out of Handoffs. So are parked and archived projects and projects removed from the map.
+Run `sk8r status --project C:\projects` from elsewhere to read that workspace's handoffs.
 
 ## Choose what you see
 
@@ -82,7 +98,7 @@ A project that has a Pulse and sits right beside a listed one, but isn't in the 
 
 Start its `note` with `private:`. The list then shows its name and nothing else, because an AI may be the one reading.
 
-This hides the project in this list only. An AI that can open the folder can still read the files in it. If even the name is too much, use
+This limits what workspace status shows. An AI that can open the folder can still read the files in it. If even the name is too much, use
 `state = "archived"`.
 
 ## If something looks wrong
@@ -111,6 +127,11 @@ A folder with a map can be a Git repository itself, with the map at its root. If
 | `folder`, `map` | The folder, and the path of the map or `null` |
 | `projects` | One entry per project: `name`, `path`, `items`, `next`, `handoff`. `next` and `handoff` can be `null` |
 | `not_in_map` | Names of projects that aren't in the map |
+| `handoffs` | One entry per visible tracked handoff. An empty list means there are none to show |
+| `handoffs_error` | A message if the workspace handoff record couldn't be read, or `null` |
+
+Each `handoffs` entry has `name`, `given` (the date in `YYYY-MM-DD` form), `reason`, `total` (the original issue count), `left`, `settled` and `error`.
+`left` is `null` when progress is unavailable. Then `settled` is `false` and `error` explains why. Otherwise `error` is `null`.
 
 A project that can't be read has `name`, `path` and `error`. A private one has only `name` and `"private": true`. Inside a project, `--json` gives
 [that project's status](briefing.md#project-status), as before.

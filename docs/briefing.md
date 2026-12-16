@@ -33,10 +33,11 @@ review the change and commit it. Run this from the records branch, usually `main
 
 ## Chat length warning
 
-sk8r warns once per chat until it is compacted. When the warning appears, say “wrap up”.
-Your AI saves the current state, decisions and next step
-in the project plan and log. It gives you the first message for your new chat. Review the updates and start that
-chat in the same folder.
+sk8r warns once per chat until it is compacted. You can say “wrap up” at any point.
+The AI follows the project's wrap-up rules. On a team, every thread saves its work, updates links,
+and provides a change note with the commit, test results and open questions. Builders and managers
+propose task-list updates for the lead to write. Review the proposed first message for your next
+chat and choose which topics to carry forward. [Team wrap-up rules](agents.md#wrap-up).
 
 If the chat is compacted first, the hook asks your AI to re-read the Pulse, the plan and the last log entries.
 It includes the Pulse line when available and the transcript path when the tool supplies a usable one. The
@@ -63,6 +64,8 @@ sk8r context install claude --yes
 
 Restart your chat app if it was open when you installed sk8r, so it can find `sk8r-context-hook` on PATH. Open a
 new chat after adding the hook. Claude Code uses `.claude/settings.local.json`. Codex uses `.codex/hooks.json`.
+Antigravity (`agy`) uses `.agents/hooks.json` (key `sk8r-context`) for the `SessionStart` Pulse and handoff hook;
+Antigravity chat-length warnings are planned for after 1.9.0.
 Installation also adds a [chat-start hook](pulse.md#chat-start-hook) for the Pulse. If you installed the hooks
 with sk8r 1.7.0, run the same preview and apply commands to add the compaction reminder. `sk8r doctor` can tell
 you whether the project has the current hooks.
@@ -146,7 +149,7 @@ When enabled, the Pulse comes first. See the [Pulse warnings and JSON fields](pu
 Status also checks `HANDOFF.md` in the working folder at the top of the project. It names up to five
 issues left and says how many more there are. A `done` or `dropped` issue needs a result to count as
 settled. If the `Reconciled` line is empty, compare the handoff with the plan first. If the file
-holds a plain handoff, status asks you to read it. See [how a planning chat writes it](guard.md#a-chat-above-your-projects).
+holds a plain handoff, status asks you to read it. To follow progress from the workspace, [track the handoff](workspace-handoffs.md#track-it-in-the-workspace).
 
 An unreadable handoff gives a `handoff-unread` warning. An empty or missing file adds nothing.
 JSON includes `handoff` for a readable, nonempty file, with `total`, `left`, `titles` and `new`.
@@ -187,8 +190,9 @@ or with `sk8r pack init --yes`; a noninteractive run requires approval.
 
 `--plan PATH` and `--pack PATH` select paths unless already configured. Adoption detects `TODO.md` or
 `todo.md` or creates a minimal phased plan. It preserves the existing plan and handwritten briefing, extends
-`sk8r.toml`, adds the start-here block in `AGENTS.md` and creates or extends `CLAUDE.md`. The default
-10 KB briefing includes rules, next task, open questions and trimming guidance.
+`sk8r.toml` and adds the start-here block in `AGENTS.md`. It creates `CLAUDE.md` when you pass
+`--claude-md` or list it in `[agents] entry_files`. The default 10 KB briefing includes rules, next task,
+open questions and trimming guidance.
 Setup also adds a [Pulse](pulse.md#set-up-a-pulse) by default. Use `sk8r pack init --no-pulse` to skip it.
 
 Adoption refreshes without staging on the records branch. Elsewhere the preview names the branch where
@@ -239,9 +243,16 @@ sk8r pack init --master claude-opus-5-5 --model gpt-6.2-sol --model qwen3:8b --y
   models; it replaces the master lines in the start-here block.
 
 Codex, Grok, OpenCode, Antigravity and Kiro read `AGENTS.md` according to their December 2026 docs.
-A local model depends on its host. Claude Code looks for `CLAUDE.md`, so `pack init` adds `@AGENTS.md`.
-It skips existing imports or `entry_files = []`. Code or comments do not count as imports, and ambiguous
-markers stop the write. Symlinked `CLAUDE.md` stays untouched. `pack init`, `pack`, `team init` and
+A local model depends on its host. Claude Code reads `AGENTS.md` when there is no `CLAUDE.md` in the
+project folder or above it. If the project has only `AGENTS.md` and a parent folder has `CLAUDE.md`,
+Claude Code can miss the project's rules and the workspace's `AGENTS.md`. `sk8r doctor` names the parent
+file and suggests adding `@AGENTS.md` there or removing it.
+
+For older Claude Code versions, use `sk8r pack init --claude-md` to add the `@AGENTS.md` pointer.
+`pack init` preserves handwritten content in an existing `CLAUDE.md` and keeps an existing import.
+An explicit `[agents] entry_files = []` leaves `CLAUDE.md` alone unless you pass `--claude-md`.
+Code or comments do not count as imports, and ambiguous markers stop the write. Symlinked `CLAUDE.md`
+stays untouched. `pack init`, `pack`, `team init` and
 `team refresh` refuse hard-linked destinations before writing, except that `pack init` can finish and
 skip only the final pack refresh with a message. Windows line endings are preserved.
 
@@ -309,10 +320,11 @@ before the current commit.
 
 ### Chat length settings
 
-`sk8r context install claude|codex` and `sk8r context remove claude|codex` take
+`sk8r context install claude|codex|agy` and `sk8r context remove claude|codex|agy` take
 `--project <directory>`, `--dry-run` and `--yes`. sk8r records changes for `sk8r undo`. Both synchronous
-hooks have a one-second host timeout. `UserPromptSubmit` gives the person a warning and tells the AI what
-to do when asked to wrap up. `SessionStart` adds context [at chat start and after compaction](pulse.md#chat-start-hook).
+hooks have a one-second host timeout. For Claude Code and Codex, `UserPromptSubmit` gives the person a warning and reminds the AI
+to follow the project's wrap-up rules, and `SessionStart` adds context [at chat start and after compaction](pulse.md#chat-start-hook).
+For Antigravity (`agy`), `SessionStart` adds the Pulse and handoff at chat start.
 See [Codex hook approval](#approve-the-codex-hook).
 
 Set `context.warn_at_tokens` in `sk8r.toml` to choose the warning point for both tools. Your value takes

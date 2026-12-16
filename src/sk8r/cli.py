@@ -111,6 +111,13 @@ def build_parser() -> argparse.ArgumentParser:
     observed = context_actions.add_parser("observed", help="summarize recent local automatic compactions")
     observed.add_argument("--tool", choices=CONTEXT_TOOLS, help="report only this tool (defaults to both)")
     observed.add_argument("--json", action="store_true", help="print aggregate observations as JSON")
+    from sk8r.budget import days
+
+    cost = command("cost", help="report local chat usage and estimated start cost")
+    scope = cost.add_mutually_exclusive_group()
+    scope.add_argument("--since", type=days, help="aggregate a period such as 7d")
+    scope.add_argument("--chat", help="report a specific recorded chat ID")
+    cost.add_argument("cost_action", nargs="?", choices=["clear"], help="delete the local usage measurements")
     guard = command(
         "guard",
         help="prevent accidental AI writes and project removal",
@@ -161,16 +168,36 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("variant", nargs="?")
     doctor.add_argument("--json", action="store_true")
     doctor.add_argument("--project", type=Path, metavar="PATH")
+    records_help = (
+        "Off the records branch, reads use its committed plan, report how many commits the checkout is behind, "
+        "and warn if local records differ."
+    )
     status = command(
         "status",
         help="read checkout and plan status",
         description="Read checkout and plan status without changing the repository.",
+        epilog=records_help,
     )
     status.add_argument("--json", action="store_true", help="print status as JSON")
     status.add_argument(
         "--project", type=Path, metavar="PATH", help="a folder inside the repository (default: the current folder)"
     )
-    pulse = command("pulse", help="read or update the project's Pulse")
+    handoff = command("handoff", help="track a project handoff in its workspace")
+    handoff_actions = handoff.add_subparsers(dest="handoff_action", required=True)
+    track = handoff_actions.add_parser(
+        "track",
+        help="record a saved HANDOFF.md",
+        description="Track a saved HANDOFF.md with a Handoff ID and numbered issues.",
+        epilog="Use **Handoff ID:** with a unique ID before the issues. For each ## Issue N: Title, "
+        "add Description, Recommended action, Check first, Status and Result as Markdown list fields, "
+        "for example - **Status:** open. A result can be left blank until the issue is settled.",
+    )
+    track.add_argument("project_key", help="the project key in .workspace/workspace.toml")
+    track.add_argument("--why", required=True, help="a short reason for the handoff")
+    track.add_argument("--project", type=Path, metavar="PATH", help="the workspace folder")
+    track.add_argument("--replace", action="store_true", help="replace the record with a different handoff")
+
+    pulse = command("pulse", help="read or update the project's Pulse", epilog=records_help)
     pulse.add_argument("--json", action="store_true", help="print the Pulse as JSON")
     pulse.add_argument("--project", type=Path, metavar="PATH", help="a folder inside the repository")
     pulse_actions = pulse.add_subparsers(dest="pulse_action", metavar="<action>")
@@ -202,6 +229,7 @@ def build_parser() -> argparse.ArgumentParser:
     team_options = (
         team.add_argument("--json", action="store_true", help="print the team (or init's plan) as JSON"),
         team.add_argument("--lead", metavar="IDENTIFIER", help="init: set [agents] lead to this teammate"),
+        team.add_argument("--claude-md", action="store_true", help="init: add a CLAUDE.md entry file"),
         team.add_argument("--dry-run", action="store_true", help="init: show the plan; write nothing"),
         team.add_argument("--yes", action="store_true", help="init: carry out the plan without asking"),
         team.add_argument("--check", action="store_true", help="refresh: write nothing; exit 3 when stale"),
@@ -216,7 +244,7 @@ def build_parser() -> argparse.ArgumentParser:
         {
             "init": (
                 "Add the team agreement to AGENTS.md and the entry files after one approval.",
-                {"--help", "--lead", "--dry-run", "--yes", "--json", "--project"},
+                {"--help", "--lead", "--claude-md", "--dry-run", "--yes", "--json", "--project"},
             ),
             "refresh": (
                 (
@@ -350,6 +378,7 @@ def build_parser() -> argparse.ArgumentParser:
     pack_options = (
         pack.add_argument("--plan", help="with init: the plan's path when the project has none configured"),
         pack.add_argument("--pack", dest="pack_path", help="with init: the briefing's path when none is configured"),
+        pack.add_argument("--claude-md", action="store_true", help="with init: add a CLAUDE.md entry file"),
         pack.add_argument("--no-pulse", action="store_true", help="with init: skip setting up a Pulse"),
         pack.add_argument("--remind", choices=["claude"], help="with init: add the optional Claude Code reminder"),
         pack.add_argument(
@@ -409,6 +438,7 @@ def build_parser() -> argparse.ArgumentParser:
                     "--plan",
                     "--pack",
                     "--no-pulse",
+                    "--claude-md",
                     "--remind",
                     "--general",
                     "--log",
@@ -625,7 +655,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 COMMAND_GROUPS: dict[str, tuple[str, ...]] = {
-    "Handoff": ("pack", "status", "pulse", "checkpoint", "share", "remind", "context", "hook"),
+    "Handoff": ("pack", "status", "handoff", "pulse", "checkpoint", "share", "remind", "context", "cost", "hook"),
     "Team": ("team", "guard", "step", "brief", "check", "finish", "ask", "answer"),
     "App setup and run": (
         "run",
@@ -705,6 +735,10 @@ def main(argv: list[str] | None = None) -> int:
         argv: Arguments without the program name; ``None`` reads ``sys.argv``.
     """
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:2] == ["cost", "hook"]:
+        from sk8r.budget_hook import command
+
+        return command(argv[2:])
     if argv[:2] == ["context", "hook"]:
         from sk8r.context_hook import command
 
@@ -749,6 +783,12 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     if args.command is None:
         parser.print_help(sys.stderr)
         return EXIT_USAGE
+    if args.command == "cost":
+        from sk8r.budget import command
+
+        if args.cost_action == "clear" and (args.since is not None or args.chat is not None):
+            parser.error("cost clear does not take --since or --chat")
+        return command(args)
     if args.command == "context":
         from sk8r.context_install import command
 
@@ -806,6 +846,22 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         except (GitError, ConfigError, PathError, OSError, ValueError) as exc:
             print(f"sk8r: {exc}", file=sys.stderr)
             return EXIT_ERROR
+    if args.command == "handoff":
+        from sk8r.handoff_tracking import track
+
+        try:
+            changed = track(
+                args.project or Path.cwd(),
+                args.project_key,
+                args.why,
+                explicit=args.project is not None,
+                replace=args.replace,
+            )
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(f"sk8r: {exc}", file=sys.stderr)
+            return EXIT_ERROR
+        print("Handoff tracked." if changed else "Handoff already tracked.")
+        return EXIT_OK
     if args.command == "pulse":
         if args.pulse_action and args.json:
             parser.error("--json applies to reading the Pulse")
@@ -834,6 +890,8 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         from sk8r.questions import answer_command, ask_command
 
         return ask_command(args) if args.command == "ask" else answer_command(args)
+    if args.command == "team" and args.team_action != "init" and args.claude_md:
+        parser.error("--claude-md applies only to sk8r team init")
     if args.command == "team" and args.team_action is None and (args.lead or args.dry_run or args.yes or args.check):
         parser.error("--lead, --dry-run, --yes and --check belong to sk8r team init or sk8r team refresh")
     if args.command == "team" and args.team_action == "init":
@@ -878,6 +936,8 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         else:
             remind_claude()
         return 0
+    if args.command == "pack" and args.pack_action != "init" and args.claude_md:
+        parser.error("--claude-md applies only to sk8r pack init")
     if args.command == "pack" and args.pack_action != "init" and args.no_pulse:
         parser.error("--no-pulse applies only to sk8r pack init")
     if args.command == "pack" and args.pack_action != "init" and args.hook and (args.check or args.dry_run):
@@ -963,7 +1023,12 @@ def dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
                 check_setup_paths(config, args.profile)
                 if not trust.ensure(config, how="sk8r setup"):
                     return EXIT_ERROR
-            return setup_profile(config, args.profile, dry_run=args.dry_run, yes=args.yes)
+            result = setup_profile(config, args.profile, dry_run=args.dry_run, yes=args.yes)
+            if result == EXIT_OK and not args.dry_run and config.measure_budget:
+                print(
+                    'Install the guard hooks to enable local cost measurement. Set [budget] measure = "off" to opt out.'
+                )
+            return result
         except (GitError, ConfigError, PlanError, PathError, OSError, ValueError) as exc:
             print(f"sk8r: {exc}", file=sys.stderr)
             return EXIT_ERROR
@@ -1308,7 +1373,7 @@ def pulse_command(args: argparse.Namespace) -> int:
     import json
 
     from sk8r.pulse import display, judge, write
-    from sk8r.status import gather_snapshot
+    from sk8r.status import check_records_checkout, gather_snapshot, source_line
 
     project = args.project or Path.cwd()
     try:
@@ -1317,14 +1382,24 @@ def pulse_command(args: argparse.Namespace) -> int:
             print(write(project, args.pulse_action, value, getattr(args, "to", None)))
         else:
             snapshot = gather_snapshot(project)
-            found = judge(
-                snapshot.root, snapshot.config, snapshot.joined(), snapshot.plan_text, snapshot.data["source"]["branch"]
-            )
-            if found is None:
-                print("null" if args.json else "This project has no Pulse.")
-            else:
-                text, facts = display(found)
-                print(json.dumps(facts, ensure_ascii=False) if args.json else text)
+            check_records_checkout(snapshot)
+            source = snapshot.data["source"]
+            found = judge(snapshot.root, snapshot.config, snapshot.joined(), snapshot.plan_text, source["branch"])
+            text, facts = display(found) if found is not None else ("This project has no Pulse.", None)
+            if "behind" in source:
+                warnings = [
+                    warning
+                    for warning in snapshot.data["warnings"]
+                    if warning["code"] in ("records-differ", "config-disagreement")
+                ]
+                if args.json and facts is not None:
+                    facts.update(source=source, warnings=warnings)
+                else:
+                    output = sys.stderr if args.json else sys.stdout
+                    print(source_line(source), file=output)
+                    for warning in warnings:
+                        print(f"Warning: {warning['message']}", file=output)
+            print(json.dumps(facts, ensure_ascii=False) if args.json else text)
         return EXIT_OK
     except (GitError, ConfigError, SafeWriteError, OSError, ValueError) as exc:
         print(f"sk8r: {exc}", file=sys.stderr)

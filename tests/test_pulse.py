@@ -97,6 +97,61 @@ class PulseTests(TempDirTestCase):
         self.assertTrue(out.startswith("Pulse: beating  1 in progress · Next: ship M1\n"), out)
         self.assertNotIn("💓", out)
 
+    def test_step_and_detached_read_the_configured_records_branch(self):
+        self.git("branch", "-m", "records")
+        write_config(
+            self.root,
+            CONFIG.replace('name = "sample"', 'name = "sample"\nrecords_branch = "records"')
+            + '\n[agents]\nlead = "lead"\nlog = "log.md"\nrecords = ["notes/**"]\n',
+        )
+        (self.root / "AGENTS.md").write_text("Old instructions", encoding="utf-8")
+        (self.root / "log.md").write_text("Old log", encoding="utf-8")
+        self.with_pulse((), nxt="old next")
+        self.git("add", ".")
+        self.git("commit", "-qm", "records setup")
+        self.git("branch", "step")
+        self.with_pulse((LINE.replace("{state}", "not started"),), nxt="recorded next")
+        (self.root / "AGENTS.md").write_text("Current instructions", encoding="utf-8")
+        self.git("commit", "-qam", "update plan and instructions")
+        revision = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "step")
+        (self.root / "implementation.py").touch()
+        self.git("add", "implementation.py")
+        self.git("commit", "-qm", "step work")
+        (self.root / "log.md").unlink()
+        (self.root / "notes").mkdir()
+        (self.root / "notes" / "new.md").touch()
+        expected = ["AGENTS.md", "TODO.md", "log.md", "notes/new.md"]
+        for checkout in ("step", "detached"):
+            if checkout == "detached":
+                self.git("checkout", "-q", "--detach")
+            for command in ("status", "pulse"):
+                with self.subTest(checkout=checkout, command=command):
+                    args = (command, "--project", str(self.root))
+                    code, out, err = run_cli(*args)
+                    self.assertEqual((code, err), (0, ""))
+                    self.assertIn("recorded next", out)
+                    self.assertNotIn("old next", out)
+                    self.assertIn(f"Source: records@{revision[:7]} (committed) · checkout 1 commit behind", out)
+                    self.assertIn("Working tree records differ", out)
+                    code, out, err = run_cli(*args, "--json")
+                    self.assertEqual((code, err), (0, ""))
+                    data = json.loads(out)
+                    self.assertEqual(data["source"]["revision"], revision)
+                    self.assertEqual(data["source"]["behind"], 1)
+                    self.assertEqual(
+                        next(w for w in data["warnings"] if w["code"] == "records-differ")["paths"], expected
+                    )
+
+    def test_off_branch_without_pulse_preserves_json_null(self):
+        write_config(self.root, CONFIG.replace('[plan]\npulse = "Pulse"\n', ""))
+        self.git("commit", "-qam", "turn off Pulse")
+        self.git("checkout", "-qb", "step")
+        code, out, err = self.cli("--json")
+        self.assertEqual((code, out), (0, "null\n"))
+        self.assertIn("checkout 0 commits behind", err)
+        self.assertNotIn("Working tree records differ", err)
+
     def test_one_offs_are_not_plan_tasks(self):
         self.with_pulse((LINE.replace("{state}", "not started"),), one_offs=(("o1", "Release 1.0", False),))
         data = gather_status(self.root)

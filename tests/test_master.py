@@ -99,7 +99,10 @@ class MasterTests(TempDirTestCase):
 
     def test_flags_never_ask_and_undo_reverses(self):
         with mock.patch("builtins.input", side_effect=AssertionError("asked")):
-            for args in (("--dry-run",), ("--json", "--yes", "--master", "Claude Opus 5.5", "--model", "qwen3:8b")):
+            for args in (
+                ("--dry-run",),
+                ("--json", "--yes", "--claude-md", "--master", "Claude Opus 5.5", "--model", "qwen3:8b"),
+            ):
                 code, out, err = self.cli(*args)
                 self.assertEqual(code, 0, err)
                 if args == ("--dry-run",):
@@ -192,6 +195,20 @@ class MasterTests(TempDirTestCase):
         write_config(self.root, 'schema_version = 1\n[project]\nname = "x"\n[agents]\nentry_files = []\n')
         self.assertEqual(self.cli("--yes")[0], 0)
         self.assertFalse((self.root / "CLAUDE.md").exists())
+
+    def test_explicit_empty_entry_files_leaves_existing_claude_file_alone(self):
+        write_config(self.root, 'schema_version = 1\n[project]\nname = "x"\n[agents]\nentry_files = []\n')
+        path = self.root / "CLAUDE.md"
+        original = b"My own Claude notes.\r\n"
+        path.write_bytes(original)
+
+        code, _, err = run_cli("team", "init", "--yes", "--project", str(self.root))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(path.read_bytes(), original)
+        code, _, err = self.cli("--yes")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(path.read_bytes(), original)
+        self.assertNotIn("entry-file-missing", self.codes())
 
     def test_linked_claude_file_is_left_alone(self):
         (self.root / "AGENTS.md").write_bytes(b"Mine.\n")
@@ -391,7 +408,7 @@ class MasterTests(TempDirTestCase):
     def test_an_agreement_elsewhere_keeps_its_import(self):
         write_config(self.root, 'schema_version = 1\n[project]\nname = "x"\n[agents]\nagreement = "docs/team.md"\n')
         self.assertEqual(self.cli("--yes", "--master", "claude-opus-5-5", "--model", "other")[0], 0)
-        self.assertEqual(run_cli("team", "init", "--yes", "--project", str(self.root))[0], 0)
+        self.assertEqual(run_cli("team", "init", "--yes", "--claude-md", "--project", str(self.root))[0], 0)
         claude = self.text("CLAUDE.md")
         self.assertIn("@docs/team.md", claude)
         config = self.root / "sk8r.toml"

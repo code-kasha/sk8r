@@ -4,7 +4,6 @@ import json
 import subprocess
 import tomllib
 import unittest
-from hashlib import sha256
 from pathlib import Path
 from unittest.mock import patch
 
@@ -42,7 +41,7 @@ class RenderTests(unittest.TestCase):
     def test_block_from_the_registry(self):
         config = parse(
             BASE
-            + '[agents]\nlead = "claude-opus-5-5"\nnever_create = [".env"]\nchecks = ["uv run ruff check"]\n'
+            + '[agents]\nlead = "claude-opus-5-5"\nentry_files = ["CLAUDE.md"]\nnever_create = [".env"]\nchecks = ["uv run ruff check"]\n'
             + TEAM
         )
         text = render_agreement(config, "main").decode()
@@ -71,13 +70,9 @@ class RenderTests(unittest.TestCase):
         self.assertIn("change only on `trunk`", text)
 
     def test_pulse_rule_is_scoped_to_projects_that_enable_it(self):
-        settings = BASE + "[agents]\n"
+        settings = BASE + '[agents]\nentry_files = ["CLAUDE.md"]\n'
         disabled = render_agreement(parse(settings), "trunk")
         self.assertNotIn(b"**Pulse:**", disabled)
-        # Exact bytes rendered for this config at 74ac324, before P5.
-        self.assertEqual(
-            sha256(disabled).hexdigest(), "6d50a2d33d375f58d28839d99b635cb54121276a0fe41a1e4f59fb78ca6e2bc2"
-        )
 
         enabled = render_agreement(parse(settings + '\n[plan]\npulse = "Current work"\n'), "trunk")
         rule = (
@@ -86,6 +81,19 @@ class RenderTests(unittest.TestCase):
             b"  Leave the generated block to sk8r.\n"
         )
         self.assertEqual(enabled, disabled.replace(b"- **Steps:**", rule + b"- **Steps:**", 1))
+
+    def test_wrap_up_applies_to_every_thread_and_respects_record_ownership(self):
+        text = render_agreement(parse(BASE + "[agents]\n"), "trunk").decode()
+        self.assertIn("Records** change only on `trunk`", text)
+        self.assertIn("Builders and managers propose.", text)
+        self.assertIn("The lead writes, as may a temporary lead within a user-approved lead grant.", text)
+        self.assertIn("on request in every thread", text)
+        self.assertIn("Commit work or list exactly what's uncommitted", text)
+        self.assertIn("Update links", text)
+        self.assertIn("Follow record rules for task edits", text)
+        self.assertIn("date, changes, commit, commands run, platforms, results, gaps and open questions", text)
+        self.assertIn("next-chat menu from log headings and user topics", text)
+        self.assertIn("Ask how much context to load", text)
 
     def test_placement(self):
         body = b"BODY\n"
@@ -141,13 +149,13 @@ class TeamInitTests(TempDirTestCase):
         return data
 
     def test_dry_run_then_yes(self):
-        code, out, _ = self.team("init", "--lead", "claude-opus-5-5", "--dry-run")
+        code, out, _ = self.team("init", "--lead", "claude-opus-5-5", "--claude-md", "--dry-run")
         self.assertEqual(code, 0)
         self.assertIn("1. Add an [agents] table to sk8r.toml", out)
         self.assertIn("2. Create AGENTS.md with the team agreement block", out)
         self.assertIn("3. Create CLAUDE.md pointing to AGENTS.md", out)
         self.assertIsNone(self.read("AGENTS.md"))
-        code, out, err = self.team("init", "--lead", "claude-opus-5-5", "--yes")
+        code, out, err = self.team("init", "--lead", "claude-opus-5-5", "--claude-md", "--yes")
         self.assertEqual(code, 0, err)
         config = tomllib.loads(self.content("sk8r.toml").decode())
         self.assertEqual(config["agents"], {"agreement": "AGENTS.md", "lead": "claude-opus-5-5"})
@@ -160,6 +168,11 @@ class TeamInitTests(TempDirTestCase):
         self.assertIn("Undo with `sk8r undo`.", out)
         code, out, _ = self.team("init", "--yes")
         self.assertEqual((code, out.strip()), (0, "Nothing to change."))
+
+    def test_init_defaults_to_no_claude_file(self):
+        code, _, err = self.team("init", "--yes")
+        self.assertEqual(code, 0, err)
+        self.assertIsNone(self.read("CLAUDE.md"))
 
     def test_existing_files_are_kept(self):
         agents = b"# Project rules\r\n\r\nHandwritten.\r\n<!-- sk8r:start-here -->\r\nread\r\n<!-- /sk8r:start-here -->\r\nTail.\r\n"
@@ -193,7 +206,7 @@ class TeamInitTests(TempDirTestCase):
         self.assertEqual(code, 0, err)
         self.assertIsNone(self.read("CLAUDE.md"))
         self.assertIn(b"Read `AGENTS.md` first", self.content("GEMINI.md"))
-        write_config(self.root, BASE + '[agents]\nagreement = "CLAUDE.md"\n' + TEAM)
+        write_config(self.root, BASE + '[agents]\nagreement = "CLAUDE.md"\nentry_files = ["CLAUDE.md"]\n' + TEAM)
         code, _, err = self.team("init", "--yes")
         self.assertEqual(code, 1)
         self.assertIn("same file", err)
@@ -218,7 +231,7 @@ class TeamInitTests(TempDirTestCase):
         self.assertEqual(code, 0)
         data = json.loads(out)
         self.assertEqual(data["team_init_version"], 1)
-        self.assertEqual(len(data["plan"]), 3)
+        self.assertEqual(len(data["plan"]), 2)
 
     def test_undo_reverses_init_and_refresh(self):
         before = {name: self.read(name) for name in ("sk8r.toml", "AGENTS.md", "CLAUDE.md")}
@@ -277,12 +290,36 @@ class TeamInitTests(TempDirTestCase):
         _, out, _ = self.team("init", "--dry-run")
         self.assertIn("agents-block-large", out)
 
+        config = BASE + '[agents]\nagreement = "TEAM.md"\n'
+        write_config(self.root, config + roles)
+        code, out, _ = self.team("init", "--yes")
+        self.assertEqual(code, 0)
+        self.assertNotIn("agents-block-large", out)
+        larger_roles = roles.replace("long role " * 20, "long role " * 70)
+        write_config(self.root, config + larger_roles)
+        _, out, _ = self.team("init", "--dry-run")
+        self.assertIn("over 8000", out)
+        code, _, err = self.team("refresh")
+        self.assertEqual(code, 0)
+        self.assertIn("over 8000", err)
+        write_config(self.root, config + roles)
+        code, _, err = self.team("refresh")
+        self.assertEqual(code, 0)
+        self.assertNotIn("agents-block-large", err)
+
+        write_config(self.root, BASE)
+        self.assertEqual(self.team("init", "--yes")[0], 0)
+        write_config(self.root, BASE + "[agents]\n" + roles)
+        code, _, err = self.team("refresh")
+        self.assertEqual(code, 0)
+        self.assertIn("over 4000", err)
+
     def test_doctor_findings(self):
         def codes():
             _, out, _ = run_cli("doctor", "--json", "--project", str(self.root))
             return {f["code"] for f in json.loads(out)["findings"]}
 
-        write_config(self.root, BASE + '[agents]\nlead = "claude-opus-5-5"\n' + TEAM)
+        write_config(self.root, BASE + '[agents]\nlead = "claude-opus-5-5"\nentry_files = ["CLAUDE.md"]\n' + TEAM)
         self.assertTrue({"agents-block-stale", "entry-file-missing"} <= codes())
         self.assertEqual(self.team("init", "--yes")[0], 0)
         self.assertFalse({"agents-block-stale", "entry-file-missing"} & codes())
