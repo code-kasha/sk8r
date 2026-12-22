@@ -56,12 +56,17 @@ jobs:
           assert len(wheels) == 1, f"Expected 1 wheel, found {wheels}"
           with zipfile.ZipFile(wheels[0]) as zf:
               names = set(zf.namelist())
+              ep_name = next(n for n in names if n.endswith("entry_points.txt"))
+              entry_points = zf.read(ep_name).decode("utf-8")
           required = {
               "sk8r/py.typed",
               "sk8r/docs/INDEX.md",
+              "sk8r/docs/code/cli.md",
               "sk8r/core/messages.toml",
           }
           missing = sorted(required - names)
           assert not missing, f"Missing required package data in wheel: {missing}"
+          assert any(n.endswith("licenses/LICENSE") for n in names), "Missing LICENSE in wheel"
+          assert "sk8r = sk8r.cli:main" in entry_points, f"Missing CLI script in {entry_points!r}"
           print(f"Verified {wheels[0].name}: {len(names)} entries")
           PY
