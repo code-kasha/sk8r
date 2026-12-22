@@ -7,11 +7,13 @@
 [![Docs](https://img.shields.io/badge/docs-sk8r--docs-0A7EA4)](https://github.com/code-kasha/sk8r-docs)
 
 > [!NOTE]
-> **Under active development.** `sk8r` 2.0 is being built here (`v0.3.0` ships the foundational `sk8r.core` library, offline companion docs in `sk8r.docs`, and the zero-dependency stdlib CLI `sk8r.cli` with fail-closed confirmation, digest pinning, and local-mode isolation). While the full 2.0 build is in progress, [**sk8r 1.x is live — try it out here**](https://github.com/code-kasha/sk8r-1.x).
+> **Under active development.** `sk8r` 2.0 is being built here. `v0.3.1` includes the foundational `sk8r.core` library, offline companion docs in `sk8r.docs`, and the zero-dependency stdlib CLI `sk8r.cli`. While the full 2.0 build is in progress, [**sk8r 1.x is live — try it out here**](https://github.com/code-kasha/sk8r-1.x).
 
 Keep a project moving between people and AI chats without losing context or silently corrupting files.
 
 **What ships here today:** a zero-dependency Python 3.11+ **core library** (`sk8r.core`), its offline companion docs (`sk8r.docs`), and a thin stdlib **CLI** (`sk8r.cli`, via `sk8r` or `python -m sk8r` — see [`code/cli.md`](src/sk8r/docs/code/cli.md)). There is **no AI-client adapter ("truck")** in this repo yet — those sit outside the core so every AI tool can share the same safety engine.
+
+In `v0.3.1`, use `sk8r commit` to make safe local commits. Use `sk8r ext list` to discover installed extensions, `--ext` to opt in to loading one, and `sk8r ext run` to run a command from a loaded extension.
 
 ## The three project records
 
