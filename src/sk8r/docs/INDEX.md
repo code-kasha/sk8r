@@ -2,7 +2,7 @@
 
 These companion docs ship inside the `sk8r.docs` Python package (`src/sk8r/docs/`). They explain how `sk8r`'s core library is built, how it works, and where its honest limits are.
 
-**Scope of this repo:** `sk8r.core` is a zero-dependency Python 3.11+ library (no CLI entry point yet). Python files stay comment-free and free of inner docstrings so the code reads cleanly; the conscious choices, ruled-out alternatives, Git/OS quirks, and test gaps live here instead — locked to the exact same commit as the code.
+**Scope of this repo:** `sk8r` is a zero-dependency Python 3.11+ library (`sk8r.core`) with a thin stdlib CLI (`sk8r.cli`). Python files stay comment-free and free of inner docstrings so the code reads cleanly; the conscious choices, ruled-out alternatives, Git/OS quirks, and test gaps live here instead — locked to the exact same commit as the code.
 
 See the [licensing decision](licensing.md) for the MIT and Apache-2.0 release boundary.
 Use the [paired release checklist](releasing.md) to keep the code and public docs aligned.
@@ -26,6 +26,12 @@ print(sk8r.docs.read("code/core/git.md"))
 - **New to the codebase?** Start with [`code/core/safewrite.md`](code/core/safewrite.md) or [`code/core/git.md`](code/core/git.md).
 - **For AI agents and contributors:** Every `.py` file's opening `Docs:` header points directly to its local companion doc (`src/sk8r/docs/code/core/git.md` -> `sk8r.docs.read("code/core/git.md")`). Decision IDs (`GIT-D3`, `SW-D1`, `UNDO-D4`) are permanent identifiers independent of section order. Each module has its own short companion doc so readers and agents only load what they need.
 
+## CLI entry point (shipped today)
+
+| Module | Code | Companion doc | Decision IDs | Status |
+| --- | --- | --- | --- | --- |
+| CLI entry point | `src/sk8r/cli/` | [`code/cli.md`](code/cli.md) | `CLI-D#` | Ready |
+
 ## Core modules (shipped today)
 
 | Module | Code | Companion doc | Decision IDs | Status |
@@ -43,9 +49,9 @@ print(sk8r.docs.read("code/core/git.md"))
 | Domain exception hierarchy | `src/sk8r/core/errors.py` | [`code/core/errors.md`](code/core/errors.md) | `ERR-D#` | Ready |
 | Message catalogue & overrides | `src/sk8r/core/messages.py` | [`code/core/messages.md`](code/core/messages.md) | `MSG-D#` | Ready |
 
-## End-user task guides (core library + planned chat/CLI workflows)
+## End-user task guides (core library + planned interactive workflows)
 
-*These walkthroughs show the user-facing flows powered by `sk8r.core`. Interactive chat prompts and CLI wrappers described in them are planned separately from this core library.*
+*These walkthroughs show the user-facing flows powered by `sk8r.core`. Interactive chat prompts and AI-client truck wrappers described in them remain separate from `sk8r.core` and the thin non-interactive `sk8r.cli`.*
 
 | Guide | Topic |
 | --- | --- |

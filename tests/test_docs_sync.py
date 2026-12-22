@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Date: 2026-12-23
 Docs: src/sk8r/docs/INDEX.md
 """
 
@@ -16,8 +16,9 @@ import sk8r
 from sk8r import docs as sk8r_docs
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SRC_CORE = REPO_ROOT / "src" / "sk8r" / "core"
-DOCS_ROOT = REPO_ROOT / "src" / "sk8r" / "docs"
+SRC_PKG = REPO_ROOT / "src" / "sk8r"
+SRC_CORE = SRC_PKG / "core"
+DOCS_ROOT = SRC_PKG / "docs"
 DECISION_HEADING_RE = re.compile(r"^###\s+([A-Z]+-D\d+):", re.MULTILINE)
 DECISION_REF_RE = re.compile(r"\b([A-Z]+-D\d+)\b")
 QUIRK_ROW_RE = re.compile(r"^\|\s*(Q\d+)\s*\|", re.MULTILINE)
@@ -111,14 +112,16 @@ def _parse_symbol_map(md_text: str) -> list[tuple[str, str, str]]:
 DOCS_LOCAL_PREFIX = "src/sk8r/docs/"
 
 
-def _source_files_for_core_doc(doc_stem: str) -> tuple[Path, list[Path]]:
-    folder = SRC_CORE / doc_stem
+def _source_files_for_code_doc(doc_path: Path) -> tuple[Path, list[Path]]:
+    rel = doc_path.relative_to(DOCS_ROOT / "code")
+    base = SRC_CORE if rel.parts[0] == "core" else SRC_PKG
+    folder = base / doc_path.stem
     if folder.is_dir():
         return folder, sorted(p for p in folder.glob("*.py") if p.name != "__init__.py")
-    single = SRC_CORE / f"{doc_stem}.py"
+    single = base / f"{doc_path.stem}.py"
     if single.is_file():
-        return SRC_CORE, [single]
-    return SRC_CORE, []
+        return base, [single]
+    return base, []
 
 
 def _all_test_names() -> set[str]:
@@ -137,6 +140,7 @@ class DocsSyncTests(unittest.TestCase):
         topics = sk8r_docs.list_topics()
         for expected in (
             "INDEX.md",
+            "code/cli.md",
             "code/core/connection.md",
             "code/core/doctor.md",
             "code/core/errors.md",
@@ -207,17 +211,17 @@ class DocsSyncTests(unittest.TestCase):
                     f"Doc {topic} cites unknown test [Tested: {cited_test}]",
                 )
 
-    def test_core_docs_symbol_maps_stay_bidirectionally_in_sync(self) -> None:
-        core_docs = sorted((DOCS_ROOT / "code" / "core").glob("*.md"))
-        self.assertGreater(len(core_docs), 0)
-        for doc_path in core_docs:
+    def test_code_docs_symbol_maps_stay_bidirectionally_in_sync(self) -> None:
+        code_docs = sorted((DOCS_ROOT / "code").rglob("*.md"))
+        self.assertGreater(len(code_docs), 0)
+        for doc_path in code_docs:
             text = doc_path.read_text(encoding="utf-8")
             decisions = set(DECISION_HEADING_RE.findall(text))
             quirks = set(QUIRK_ROW_RE.findall(text))
             rows = _parse_symbol_map(text)
             self.assertGreater(len(rows), 0, f"Empty Symbol map in {doc_path.name}")
 
-            base_dir, source_files = _source_files_for_core_doc(doc_path.stem)
+            base_dir, source_files = _source_files_for_code_doc(doc_path)
             symbols_by_file = {p.name: _collect_symbols(p) for p in source_files}
             mapped_by_file: dict[str, set[str]] = {}
 
