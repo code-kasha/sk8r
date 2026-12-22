@@ -88,9 +88,7 @@ def _flag_allowed(subcommand: str, token: str) -> bool:
     prefixes = _SUBCOMMAND_PREFIXES.get(subcommand, ())
     if prefixes and token.startswith(prefixes):
         return True
-    if subcommand in ("log", "rev-list") and _COUNT_FLAG_RE.match(token):
-        return True
-    return False
+    return subcommand in ("log", "rev-list") and _COUNT_FLAG_RE.match(token) is not None
 
 
 def check_command_allowed(args: tuple[str, ...]) -> None:

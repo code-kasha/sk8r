@@ -87,9 +87,9 @@ def is_sanitized_template_path(relative_path: str) -> bool:
         if token in markers:
             return True
         for marker in markers:
-            if token.endswith(f"-{marker}") or token.endswith(f"_{marker}"):
+            if token.endswith((f"-{marker}", f"_{marker}")):
                 return True
-            if token.startswith(f"{marker}-") or token.startswith(f"{marker}_"):
+            if token.startswith((f"{marker}-", f"{marker}_")):
                 return True
     return False
 
@@ -128,9 +128,7 @@ def is_private_file_path(
     tokens = [part for part in name.lstrip(".").split(".") if part]
     if "local" in tokens and len(tokens) >= 2:
         return True
-    if "secrets" in tokens or "secret" in tokens:
-        return True
-    return False
+    return "secrets" in tokens or "secret" in tokens
 
 
 def check_staged_private_files(
