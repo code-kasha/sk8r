@@ -69,7 +69,7 @@ print(connection.run_command("pending", tasks))
   - `dispatch_before_action()` implements a fail-closed contract (`MomentDecision`): any handler exception, `False`, `{"allowed": False}`, or `MomentDecision(allowed=False)` blocks the action. `[Intent]` `[Tested: test_extension_api_version_and_fail_closed_before_action]`
   - Failures during `load_factory()`, `register()`, `dispatch_moment()`, `dispatch_before_action()`, or wired `SetupEngine` step planning are recorded as `ExtensionFailure(name, stage, reason)` and formatted via `failure_messages()` (`core.23a`). `[Intent]` `[Tested: test_all_seven_extension_points_and_broken_extension_isolation]` `[Tested: test_all_seven_core_parts_work_together_in_isolated_worktree]`
 - **Ruled out:** Implicit plugin auto-discovery at import time, or mutating registries eagerly before validation completes.
-- **Limits & failure modes:** Pre-validation is not transactional against downstream exceptions; `dispatch_moment()` shallow-copies `payload`; `run_command()` lets command handler exceptions propagate. `[Untested]`
+- **Limits & failure modes:** Pre-validation is not transactional against downstream exceptions; `dispatch_moment()` shallow-copies `payload` and `run_command()` lets command handler exceptions propagate. `[Tested: test_external_adapter_fixture_contract]`
 
 ## Subtle invariants & quirks
 

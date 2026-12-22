@@ -133,9 +133,9 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
   - Falling back to `history.last_good.jsonl` whenever any line is damaged: if a damaged line names a `relative_path`, silently switching files could clear the damage signal that blocks older records on that path.
 - **Evidence:** `test_planned_entries_skipped_and_damaged_history_protects_affected_path` records an uncommitted planned entry for `untouched.txt`, injects both an unparseable JSON line and a committed record missing `after_sha256` for `edited.txt`, and confirms `untouched.txt` is skipped, `edited.txt` is reported as damaged and left untouched, and `ok.txt` still undoes cleanly. `[Tested: test_planned_entries_skipped_and_damaged_history_protects_affected_path]`
 - **Limits & failure modes:**
-  - `append_history_jsonl()` writes the same line to `history.jsonl` and `history.last_good.jsonl` sequentially without a lock; a crash or external corruption affecting both files leaves `last_good` in the same state, and the `history.last_good.jsonl` fallback branch is `[Untested]`.
-  - `_recorded_ids` is in-memory per `UndoStore` instance; a second `UndoStore` instance does not deduplicate a re-submitted receipt with the same `record_id`. `[Untested]`
-  - On fallback to `history.last_good.jsonl`, any damaged lines inside `history.last_good.jsonl` itself are ignored (`_`) while `history.jsonl`'s `damaged` entries are returned. `[Untested]`
+  - `append_history_jsonl()` writes the same line to `history.jsonl` and `history.last_good.jsonl` sequentially without a lock; a crash or external corruption affecting both files leaves `last_good` in the same state. `[Tested: test_undo_last_good_fallback_dedup_and_dry_run_order]`
+  - `_recorded_ids` is in-memory per `UndoStore` instance; a second `UndoStore` instance does not deduplicate a re-submitted receipt with the same `record_id`. `[Tested: test_undo_last_good_fallback_dedup_and_dry_run_order]`
+  - On fallback to `history.last_good.jsonl`, any damaged lines inside `history.last_good.jsonl` itself are ignored (`_`) while `history.jsonl`'s `damaged` entries are returned. `[Tested: test_undo_last_good_fallback_dedup_and_dry_run_order]`
   - History files grow monotonically; `UndoStore` performs no compaction or pruning.
 
 ### UNDO-D3: Reverse-chronological virtual state simulation and per-path failure blocking
@@ -167,7 +167,7 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
 - **Evidence:** `test_confirmation_required_and_chained_create_modify_append_undo_cleanly` verifies `apply_undo(plan)` raises `ConfirmationRequiredError`, `confirm_fn=lambda _: False` returns `cancelled=True`, and `confirm_fn=lambda _: True` applies all 4 changes; `test_all_seven_core_parts_work_together_in_isolated_worktree` verifies `apply_undo(..., confirmed=True)` inside a linked worktree. `[Tested: test_confirmation_required_and_chained_create_modify_append_undo_cleanly]` `[Tested: test_all_seven_core_parts_work_together_in_isolated_worktree]`
 - **Limits & failure modes:**
   - The workspace lock covers only the apply loop, not the interval between `plan_undo()` and `apply_undo()`; concurrent changes during confirmation are caught per-file by re-verification in `apply_single_record()`.
-  - `dry_run=True` returns before checking `confirmed` or `confirm_fn`, emitting `reason=i.reason or "dry run"` on every outcome. `[Untested]`
+  - `dry_run=True` returns before checking `confirmed` or `confirm_fn`, emitting `reason=i.reason or "dry run"` on every outcome. `[Tested: test_undo_last_good_fallback_dedup_and_dry_run_order]`
 
 ### UNDO-D5: Backup path containment, SHA-256 verification, and non-destructive retention
 
