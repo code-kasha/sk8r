@@ -19,6 +19,7 @@ ALLOWED_ROOT_ENTRIES = frozenset(
     {
         ".git",
         ".gitattributes",
+        ".github",
         ".gitignore",
         ".pytest_cache",
         ".ruff_cache",
