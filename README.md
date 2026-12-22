@@ -1,7 +1,7 @@
 # sk8r 2.0
 
 > [!NOTE]
-> **Under active development.** `sk8r` 2.0 is being built here (`v0.1.0` ships the foundational `sk8r.core` library).
+> **Under active development.** `sk8r` 2.0 is being built here (`v0.1.1` ships the foundational `sk8r.core` library with CI checks, the MIT → Apache-2.0 decision record, and the paired release checklist).
 
 Keep a project moving between people and AI chats without losing context or silently corrupting files.
 
