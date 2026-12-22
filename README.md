@@ -1,7 +1,7 @@
 # sk8r 2.0
 
 > [!NOTE]
-> **Under active development.** `sk8r` 2.0 is being built here (`v0.1.0` ships the foundational `sk8r.core` library). While the full 2.0 build is in progress, [**sk8r 1.x is live — try it out here**](https://github.com/code-kasha/sk8r-1.x).
+> **Under active development.** `sk8r` 2.0 is being built here (`v0.1.1` ships the foundational `sk8r.core` library with CI checks, the MIT → Apache-2.0 decision record, and the paired release checklist). While the full 2.0 build is in progress, [**sk8r 1.x is live — try it out here**](https://github.com/code-kasha/sk8r-1.x).
 
 Keep a project moving between people and AI chats without losing context or silently corrupting files.
 
