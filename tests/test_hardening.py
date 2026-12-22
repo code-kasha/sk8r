@@ -57,7 +57,11 @@ class CoreHardeningTests(unittest.TestCase):
             calls = 0
             real_open = os.open
 
-            def flaky_open(path: object, flags: int, mode: int = 0o777) -> int:
+            def flaky_open(
+                path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
+                flags: int,
+                mode: int = 0o777,
+            ) -> int:
                 nonlocal calls
                 calls += 1
                 if calls == 1:
