@@ -64,9 +64,8 @@ class CoreHardeningTests(unittest.TestCase):
                     raise PermissionError("busy")
                 return real_open(path, flags, mode)
 
-            with mock.patch("os.name", "nt"), mock.patch("os.open", side_effect=flaky_open):
-                with lock:
-                    self.assertEqual(calls, 2)
+            with mock.patch("os.name", "nt"), mock.patch("os.open", side_effect=flaky_open), lock:
+                self.assertEqual(calls, 2)
 
             writer = SafeFileWriter(root, state_dir=state)
             seen: list[str] = []

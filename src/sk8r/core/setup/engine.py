@@ -54,11 +54,12 @@ class SetupEngine:
         self.project_root = Path(project_root).resolve(strict=False)
         self._explicit_state_dir = Path(state_dir).resolve(strict=False) if state_dir is not None else None
         self.state_dir = resolve_state_dir(self.project_root, state_dir=self._explicit_state_dir)
-        if writer is not None:
-            if writer.project_root != self.project_root or writer.state_dir != self.state_dir:
-                raise SetupError(
-                    f"sk8r: injected writer belongs to `{writer.project_root}` (state `{writer.state_dir}`), not `{self.project_root}` (state `{self.state_dir}`)."
-                )
+        if writer is not None and (
+            writer.project_root != self.project_root or writer.state_dir != self.state_dir
+        ):
+            raise SetupError(
+                f"sk8r: injected writer belongs to `{writer.project_root}` (state `{writer.state_dir}`), not `{self.project_root}` (state `{self.state_dir}`)."
+            )
         self.writer = writer or SafeFileWriter(self.project_root, state_dir=self.state_dir)
         self.undo = undo or UndoStore(self.project_root, state_dir=self.state_dir, writer=self.writer)
         self.settings = settings or SettingsStore()
