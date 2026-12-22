@@ -10,10 +10,10 @@ Use this checklist for each code and public docs release until sk8r 2.0 has a de
 
 ## Verified baseline
 
-`v0.1.0` at `0102b08` pairs with [public docs at `3879ffe`](https://github.com/code-kasha/sk8r-docs/tree/3879ffe8dd0c356f919505383c5fadbf8e26da21).
-The core suite passed 42 tests, and eight public Python examples passed on Windows with Python 3.14.5.
+`v0.2.0` at `c09b10e` pairs with [public docs at `fb03e7c`](https://github.com/code-kasha/sk8r-docs/tree/fb03e7c15cb709c9e530e17d70161ed099632843).
+The core suite passed 44 tests across Python 3.11–3.13 CI with `ruff`, `pyright`, and wheel build green.
 
-## Proposed v0.2.0 scope
+## Proposed v0.3.0 scope
 
-Exercise extension API version 1 with an external adapter fixture that covers registration, version handling, and fail-closed dispatch. Choose regression tests for selected `[Untested]` boundaries from integration evidence and update the companion docs with the results. Client prompts, events, and SDK dependencies belong in trucks.
-[CoreConnection reference](code/core/connection.md) · [Paired release and scope issue](https://github.com/code-kasha/sk8r/issues/7)
+Add a thin, zero-dependency stdlib CLI entry point (`sk8r.cli`, `[project.scripts] sk8r = "sk8r.cli:main"`, and `python -m sk8r`) wrapping `Project` and `sk8r.docs`, leaving `sk8r.core` untouched and independent of AI clients.
+[CLI reference](code/cli.md) · [Issue #16](https://github.com/code-kasha/sk8r/issues/16) · [Issue #17](https://github.com/code-kasha/sk8r/issues/17)

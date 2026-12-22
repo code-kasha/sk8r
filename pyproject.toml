@@ -29,6 +29,9 @@ Repository = "https://github.com/code-kasha/sk8r"
 Documentation = "https://github.com/code-kasha/sk8r-docs"
 Issues = "https://github.com/code-kasha/sk8r/issues"
 
+[project.scripts]
+sk8r = "sk8r.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
