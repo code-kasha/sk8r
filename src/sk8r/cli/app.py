@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: GPT-6.3 Astra, Gemini 4 Helium, Claude Opus 5.5
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/cli.md
 """
@@ -10,7 +10,10 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 
+from sk8r.cli.ext_cmds import cmd_ext_list, cmd_ext_run
+from sk8r.cli.ext_loader import load_requested_extensions
 from sk8r.cli.format import emit_error
+from sk8r.cli.git_cmds import cmd_commit
 from sk8r.cli.inspect_cmds import cmd_docs_list, cmd_docs_read, cmd_doctor, cmd_status
 from sk8r.cli.models import EXIT_ERROR, EXIT_USAGE, CliUsageError
 from sk8r.cli.parser import build_parser
@@ -30,15 +33,25 @@ def build_project(args: argparse.Namespace) -> Project:
     if not args.project.is_dir():
         raise CliUsageError(f"Project path is not an existing directory: {args.project}")
     local_mode = resolve_setup_mode(args) == "local" if args.command == "setup" else bool(args.local)
-    return Project(
+    project = Project(
         args.project,
         state_dir=args.state_dir,
         local_mode=local_mode,
     )
+    strict_ext = not (args.command == "ext" and getattr(args, "ext_action", None) == "list")
+    load_requested_extensions(
+        project,
+        args.ext or (),
+        strict=strict_ext,
+        json_mode=bool(args.json),
+    )
+    return project
 
 
 def dispatch(args: argparse.Namespace) -> int:
     if args.command == "docs":
+        if args.ext:
+            raise CliUsageError("Cannot use --ext with offline `docs` commands.")
         if args.docs_action == "list":
             return cmd_docs_list(args)
         return cmd_docs_read(args)
@@ -54,6 +67,12 @@ def dispatch(args: argparse.Namespace) -> int:
         return cmd_doctor(project, args)
     if args.command == "status":
         return cmd_status(project, args)
+    if args.command == "commit":
+        return cmd_commit(project, args)
+    if args.command == "ext":
+        if args.ext_action == "list":
+            return cmd_ext_list(project, args)
+        return cmd_ext_run(project, args)
     if args.command == "pulse":
         if args.pulse_action == "read":
             return cmd_pulse_read(project, args)
