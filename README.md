@@ -1,7 +1,7 @@
 # sk8r 2.0
 
 > [!NOTE]
-> **Under active development.** `sk8r` 2.0 is being built here (`v0.1.1` ships the foundational `sk8r.core` library with CI checks, the MIT → Apache-2.0 decision record, and the paired release checklist).
+> **Under active development.** `sk8r` 2.0 is being built here (`v0.2.0` ships the foundational `sk8r.core` library, CI checks, the MIT → Apache-2.0 decision record, the paired release checklist, an external `EXTENSION_API_VERSION = 1` adapter fixture, and expanded boundary tests).
 
 Keep a project moving between people and AI chats without losing context or silently corrupting files.
 
