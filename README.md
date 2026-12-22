@@ -1,16 +1,92 @@
-# sk8r
+# sk8r 2.0
 
 > [!NOTE]
-> **Under active development.** `sk8r` 2.0 is being built here from the ground up. While 2.0 is in progress, [**sk8r 1.x is live here**](https://github.com/code-kasha/sk8r-1.x).
+> **Under active development.** `sk8r` 2.0 is being built here (`v0.1.0` ships the foundational `sk8r.core` library). While the full 2.0 build is in progress, [**sk8r 1.x is live — try it out here**](https://github.com/code-kasha/sk8r-1.x).
 
-Foundational Python core for safe file I/O, undo recovery, local Git safety, and project continuity across AI chats.
+Keep a project moving between people and AI chats without losing context or silently corrupting files.
 
-## Links
+**What ships here today:** a zero-dependency Python 3.11+ **core library** (`sk8r.core`) and its offline companion docs (`sk8r.docs`). There is **no CLI entry point** or AI-client adapter ("truck") in this repo yet — those sit outside the core so every AI tool can share the same safety engine.
 
-- **Live release (1.x):** https://github.com/code-kasha/sk8r-1.x
-- **Documentation:** https://github.com/code-kasha/sk8r-docs
-- **License:** [Apache-2.0](LICENSE)
+## The three project records
 
-## Contributing
+- **`TODO.md` (with a top `Pulse` section)** — where the work stands right now and what the next chat should do first.
+- **`log.md`** — an append-only record of *why* decisions changed, so the next chat does not undo them.
+- **`sk8r.toml`** — project settings (validated against defaults; a project can tighten safety rules, never loosen personal ones).
 
-Read [AGENTS.md](AGENTS.md) for repository working rules.
+## How the pieces connect
+
+```text
+SetupEngine + SettingsStore  ──►  RecordsStore (Pulse & log.md)
+                                          │
+                                          ▼
+         CoreGit (safe local commits) ◄── SafeFileWriter (locks, backups, atomic swap) ──► UndoStore
+                                          ▲
+                         CoreConnection (seam for extensions & AI-client adapters)
+```
+
+Start at [`src/sk8r/docs/INDEX.md`](src/sk8r/docs/INDEX.md) for the full map (or open [`code/core/safewrite.md`](src/sk8r/docs/code/core/safewrite.md) or [`code/core/git.md`](src/sk8r/docs/code/core/git.md) first).
+
+## Try it in 10 seconds
+
+Run from this folder with `PYTHONPATH=src` (uses a temporary folder only):
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from sk8r.core.errors import ConcurrentChangeError
+from sk8r.core.safewrite import SafeFileWriter, snapshot_file
+
+with TemporaryDirectory() as tmp:
+    root = Path(tmp) / "day-trip"
+    root.mkdir()
+    writer = SafeFileWriter(root, state_dir=Path(tmp) / "state")
+    writer.write_text("trip.txt", "Saturday")
+    snap = snapshot_file(root / "trip.txt")
+    saved = writer.write_text("trip.txt", "Sunday", expected_snapshot=snap)
+    assert saved.backup_path and saved.backup_path.read_bytes() == b"Saturday"
+    try:
+        writer.write_text("trip.txt", "Monday", expected_snapshot=snap)
+    except ConcurrentChangeError:
+        print("Stale edit blocked; Sunday survived.")
+```
+
+## Build on `sk8r.core` in your own package
+
+Use `Project` as the single composition root wiring settings, safe file I/O, undo, records, setup, doctor, and `CoreConnection` (`EXTENSION_API_VERSION = 1`):
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from sk8r.core import Extension, Project
+
+with TemporaryDirectory() as tmp:
+    root = Path(tmp) / "my-app"
+    root.mkdir()
+    project = Project(root, state_dir=Path(tmp) / "state")
+    project.connection.register(Extension(name="my-pkg", messages={"my.01": "Ready: {name}"}))
+    plan = project.setup.plan_setup(mode="project", guard_choice="strict", project_name="my-app")
+    project.setup.apply_setup(plan, confirmed=True)
+    project.records().append_log("Initialized workspace")
+    print(project.catalogue.render("my.01", name="my-app"))
+```
+
+## What is here
+
+- `src/sk8r/` — the package code, split into small comment-free files with one job each.
+- `src/sk8r/docs/` — companion docs shipped inside the package (`import sk8r; sk8r.docs.read("INDEX.md")`), carrying the design decisions, ruled-out alternatives, and honest limits locked to the same commit as the code.
+- `tests/` — fast checks guarding safety boundaries, doc-to-code sync, and real regressions.
+- `AGENTS.md` — short working rules for AI assistants.
+
+
+## Run checks locally
+
+Use Python 3.11 or newer and Git. From this folder in PowerShell:
+
+```powershell
+$env:PYTHONPATH = "$PWD/src"
+python -B -m unittest discover -s tests
+```
+
+The core has no third-party runtime dependencies.

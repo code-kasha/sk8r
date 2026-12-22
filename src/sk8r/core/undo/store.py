@@ -1,0 +1,219 @@
+"""
+Written by: Gemini 4 Neon
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
+Date: 2026-12-22
+Docs: src/sk8r/docs/code/core/undo.md
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from sk8r.core.errors import ConfirmationRequiredError, UndoError
+from sk8r.core.paths import resolve_state_dir
+from sk8r.core.safewrite import SafeFileWriter, WriteReceipt
+from sk8r.core.undo.apply import apply_single_record
+from sk8r.core.undo.history import append_history_jsonl, history_digest, load_active_history
+from sk8r.core.undo.models import (
+    DamagedRecord,
+    UndoOutcome,
+    UndoPlan,
+    UndoRecord,
+    UndoResult,
+)
+from sk8r.core.undo.plan import build_undo_plan
+
+
+class UndoStore:
+    def __init__(
+        self,
+        project_root: Path,
+        *,
+        state_dir: Path | None = None,
+        writer: SafeFileWriter | None = None,
+        before_replace_hook: Callable[[Path], object] | None = None,
+    ) -> None:
+        self.project_root = Path(project_root).resolve(strict=False)
+        self.state_dir = resolve_state_dir(self.project_root, state_dir=state_dir)
+        self.undo_dir = self.state_dir / "undo"
+        self.history_file = self.undo_dir / "history.jsonl"
+        self.last_good_file = self.undo_dir / "history.last_good.jsonl"
+        self.backups_dir = self.state_dir / "backups"
+        self.writer = writer or SafeFileWriter(self.project_root, state_dir=self.state_dir)
+        self._before_replace_hook = before_replace_hook
+        self._recorded_ids: set[str] = set()
+
+    def set_before_replace_hook(self, hook: Callable[[Path], object] | None) -> None:
+        self._before_replace_hook = hook
+
+    def record_receipt(self, receipt: WriteReceipt, *, command: str = "sk8r") -> UndoRecord | None:
+        if receipt.local_only or not receipt.committed or receipt.record_id in self._recorded_ids:
+            return None
+        backup_name = receipt.backup_path.name if receipt.backup_path is not None else None
+        record = UndoRecord(
+            record_id=receipt.record_id,
+            sequence_ns=time.time_ns(),
+            relative_path=receipt.relative_path,
+            kind=receipt.kind,
+            before_sha256=receipt.before_snapshot.sha256,
+            after_sha256=receipt.after_snapshot.sha256,
+            backup_name=backup_name,
+            command=command,
+            committed=True,
+            append_offset=receipt.append_offset,
+            append_length=receipt.append_length,
+            append_sha256=receipt.append_sha256,
+        )
+        entry: dict[str, Any] = {
+            "type": "change",
+            "record_id": record.record_id,
+            "sequence_ns": record.sequence_ns,
+            "relative_path": record.relative_path,
+            "kind": record.kind,
+            "before_sha256": record.before_sha256,
+            "after_sha256": record.after_sha256,
+            "backup_name": record.backup_name,
+            "command": record.command,
+            "committed": True,
+        }
+        if record.append_offset is not None:
+            entry["append_offset"] = record.append_offset
+        if record.append_length is not None:
+            entry["append_length"] = record.append_length
+        if record.append_sha256 is not None:
+            entry["append_sha256"] = record.append_sha256
+        append_history_jsonl(self.undo_dir, self.history_file, self.last_good_file, entry)
+        self._recorded_ids.add(record.record_id)
+        return record
+
+    def record_planned(
+        self,
+        *,
+        record_id: str,
+        relative_path: str,
+        kind: str,
+        command: str = "sk8r",
+    ) -> None:
+        append_history_jsonl(
+            self.undo_dir,
+            self.history_file,
+            self.last_good_file,
+            {
+                "type": "change",
+                "record_id": record_id,
+                "sequence_ns": time.time_ns(),
+                "relative_path": relative_path,
+                "kind": kind,
+                "before_sha256": None,
+                "after_sha256": None,
+                "backup_name": None,
+                "command": command,
+                "committed": False,
+            },
+        )
+
+    def load_active_records(self) -> tuple[tuple[UndoRecord, ...], tuple[DamagedRecord, ...]]:
+        return load_active_history(self.history_file, self.last_good_file)
+
+    def plan_undo(self) -> UndoPlan:
+        digest = history_digest(self.history_file, self.last_good_file)
+        active, damaged = self.load_active_records()
+        return build_undo_plan(
+            self.project_root,
+            self.backups_dir,
+            active,
+            damaged,
+            state_dir=self.state_dir,
+            digest=digest,
+        )
+
+    def _verify_plan_binding(self, plan: UndoPlan) -> None:
+        if plan.project_root is not None and Path(plan.project_root).resolve(strict=False) != self.project_root:
+            raise UndoError(
+                f"sk8r: this undo plan belongs to `{plan.project_root}`, not `{self.project_root}`. Create a new undo plan.",
+                message_id="core.20k",
+            )
+        if plan.state_dir is not None and Path(plan.state_dir).resolve(strict=False) != self.state_dir:
+            raise UndoError(
+                f"sk8r: this undo plan belongs to state folder `{plan.state_dir}`, not `{self.state_dir}`. Create a new undo plan.",
+                message_id="core.20k",
+            )
+
+    def apply_undo(
+        self,
+        plan: UndoPlan | None = None,
+        *,
+        confirmed: bool = False,
+        confirm_fn: Callable[[UndoPlan], bool] | None = None,
+        dry_run: bool = False,
+    ) -> UndoResult:
+        current_plan = plan if plan is not None else self.plan_undo()
+        self._verify_plan_binding(current_plan)
+        if current_plan.is_empty:
+            return UndoResult(outcomes=(), damaged=current_plan.damaged, cancelled=False, message="Nothing to undo.")
+        if dry_run:
+            return UndoResult(
+                outcomes=tuple(
+                    UndoOutcome(record=i.record, undone=False, reason=i.reason or "dry run", backup_path=i.backup_path)
+                    for i in current_plan.items
+                ),
+                damaged=current_plan.damaged,
+                cancelled=False,
+                message="Dry run: nothing was written.",
+            )
+        if not confirmed:
+            if confirm_fn is not None:
+                if not confirm_fn(current_plan):
+                    return UndoResult(outcomes=(), damaged=current_plan.damaged, cancelled=True, message="Nothing changed.")
+            else:
+                raise ConfirmationRequiredError(
+                    "sk8r: nothing changed. Check the preview above, then confirm before applying.",
+                    message_id="core.08b",
+                )
+
+        outcomes: list[UndoOutcome] = []
+        blocked_paths = {d.relative_path for d in current_plan.damaged if d.relative_path}
+        with self.writer.lock("write"):
+            if current_plan.history_digest and history_digest(self.history_file, self.last_good_file) != current_plan.history_digest:
+                raise UndoError(
+                    "sk8r: undo history changed after you reviewed the plan. Run undo again to review the updated list.",
+                    message_id="core.20k",
+                )
+            for item in current_plan.items:
+                rec = item.record
+                if not item.will_undo:
+                    blocked_paths.add(rec.relative_path)
+                    outcomes.append(
+                        UndoOutcome(record=rec, undone=False, reason=item.reason, backup_path=item.backup_path)
+                    )
+                    continue
+                outcome = apply_single_record(
+                    self.project_root,
+                    self.backups_dir,
+                    rec,
+                    blocked_paths,
+                    before_replace_hook=self._before_replace_hook,
+                )
+                outcomes.append(outcome)
+                if outcome.undone:
+                    append_history_jsonl(
+                        self.undo_dir,
+                        self.history_file,
+                        self.last_good_file,
+                        {"type": "reversed", "reverses": rec.record_id, "reversed_at_ns": time.time_ns()},
+                    )
+                else:
+                    blocked_paths.add(rec.relative_path)
+
+        undone = sum(1 for o in outcomes if o.undone)
+        total = len(outcomes)
+        left = total - undone
+        msg = (
+            f"Undid all {total} changes."
+            if left == 0
+            else f"Undid {undone} of {total} changes; {left} left as they are."
+        )
+        return UndoResult(outcomes=tuple(outcomes), damaged=current_plan.damaged, cancelled=False, message=msg)

@@ -1,0 +1,146 @@
+"""
+Written by: Gemini 4 Neon
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
+Date: 2026-12-22
+Docs: src/sk8r/docs/code/core/undo.md
+"""
+
+from __future__ import annotations
+
+import os
+import stat
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+
+from sk8r.core.errors import Sk8rError
+from sk8r.core.paths import assert_no_links_within
+from sk8r.core.safewrite.snapshot import FileSnapshot, clear_readonly, sha256_bytes, snapshot_file
+from sk8r.core.undo.models import UndoOutcome, UndoRecord, is_valid_sha256
+from sk8r.core.undo.verify import read_slice
+
+
+def fail_outcome(rec: UndoRecord, reason: str | None, backup_path: Path | None = None) -> UndoOutcome:
+    return UndoOutcome(record=rec, undone=False, reason=reason, backup_path=backup_path)
+
+
+def atomic_restore_bytes(
+    project_root: Path,
+    rec: UndoRecord,
+    target: Path,
+    data: bytes,
+    backup_path: Path | None,
+    *,
+    expected_snapshot: FileSnapshot,
+    before_replace_hook: Callable[[Path], object] | None,
+) -> UndoOutcome:
+    stage = target.parent / f".sk8r-undo-{rec.record_id}-{uuid.uuid4().hex[:8]}.tmp"
+    created_stage = False
+    try:
+        fd = os.open(stage, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        created_stage = True
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if before_replace_hook is not None:
+            before_replace_hook(target)
+        try:
+            assert_no_links_within(project_root, target, check_target=True)
+            recheck = snapshot_file(target, include_hash=True)
+        except Sk8rError:
+            stage.unlink(missing_ok=True)
+            return fail_outcome(rec, "it changed while sk8r was working", backup_path)
+        if not recheck.matches_exact(expected_snapshot):
+            stage.unlink(missing_ok=True)
+            return fail_outcome(rec, "it changed while sk8r was working", backup_path)
+        if target.exists():
+            if os.name != "nt":
+                try:
+                    os.chmod(stage, stat.S_IMODE(os.lstat(target).st_mode))
+                except OSError:
+                    pass
+            clear_readonly(target)
+        os.replace(stage, target)
+        return UndoOutcome(record=rec, undone=True, backup_path=backup_path)
+    except OSError as exc:
+        if created_stage:
+            stage.unlink(missing_ok=True)
+        return fail_outcome(rec, f"couldn't restore backup ({exc})", backup_path)
+
+
+def apply_created_undo(
+    project_root: Path,
+    rec: UndoRecord,
+    target: Path,
+    before_replace_hook: Callable[[Path], object] | None,
+) -> UndoOutcome:
+    try:
+        assert_no_links_within(project_root, target, check_target=True)
+        snap = snapshot_file(target, include_hash=True)
+    except Sk8rError:
+        return fail_outcome(rec, "it changed while sk8r was working")
+    if not snap.exists or not is_valid_sha256(rec.after_sha256) or snap.sha256 != rec.after_sha256:
+        return fail_outcome(rec, "it has changed since")
+    if before_replace_hook is not None:
+        before_replace_hook(target)
+    try:
+        assert_no_links_within(project_root, target, check_target=True)
+        recheck = snapshot_file(target, include_hash=True)
+    except Sk8rError:
+        return fail_outcome(rec, "it changed while sk8r was working")
+    if not recheck.matches_exact(snap):
+        return fail_outcome(rec, "it changed while sk8r was working")
+    clear_readonly(target)
+    try:
+        target.unlink()
+    except OSError as exc:
+        return fail_outcome(rec, f"couldn't remove it ({exc})")
+    return UndoOutcome(record=rec, undone=True)
+
+
+def apply_bounded_append_undo(
+    project_root: Path,
+    rec: UndoRecord,
+    target: Path,
+    backup_path: Path | None,
+    before_replace_hook: Callable[[Path], object] | None,
+) -> UndoOutcome:
+    assert (
+        rec.append_offset is not None
+        and rec.append_length is not None
+        and rec.append_sha256 is not None
+    )
+    try:
+        assert_no_links_within(project_root, target, check_target=True)
+        snap = snapshot_file(target, include_hash=False)
+    except Sk8rError:
+        return fail_outcome(rec, "it changed while sk8r was working", backup_path)
+    if not snap.exists or snap.size != rec.append_offset + rec.append_length:
+        return fail_outcome(rec, "it has changed since", backup_path)
+    tail_bytes = read_slice(target, rec.append_offset, rec.append_length)
+    if len(tail_bytes) != rec.append_length or sha256_bytes(tail_bytes) != rec.append_sha256:
+        return fail_outcome(rec, "it has changed since", backup_path)
+    if before_replace_hook is not None:
+        before_replace_hook(target)
+    try:
+        assert_no_links_within(project_root, target, check_target=True)
+        recheck = snapshot_file(target, include_hash=False)
+    except Sk8rError:
+        return fail_outcome(rec, "it changed while sk8r was working", backup_path)
+    recheck_tail = (
+        read_slice(target, rec.append_offset, rec.append_length)
+        if recheck.matches_metadata(snap)
+        else b""
+    )
+    if len(recheck_tail) != rec.append_length or sha256_bytes(recheck_tail) != rec.append_sha256:
+        return fail_outcome(rec, "it changed while sk8r was working", backup_path)
+    clear_readonly(target)
+    try:
+        with target.open("r+b") as handle:
+            handle.truncate(rec.append_offset)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except OSError as exc:
+        return fail_outcome(rec, f"couldn't truncate appended bytes ({exc})", backup_path)
+    return UndoOutcome(record=rec, undone=True, backup_path=backup_path)

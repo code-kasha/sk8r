@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sk8r"
+version = "0.1.0"
+description = "Keep your momentum: foundational Python core for safe file I/O, undo, local Git, and project continuity across AI chats."
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "Akash" }]
+requires-python = ">=3.11"
+dependencies = []
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://github.com/code-kasha/sk8r"
+Repository = "https://github.com/code-kasha/sk8r"
+Documentation = "https://github.com/code-kasha/sk8r-docs"
+Issues = "https://github.com/code-kasha/sk8r/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"sk8r" = ["py.typed"]
+"sk8r.docs" = ["*.md", "**/*.md"]
+"sk8r.core" = ["messages.toml"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint.per-file-ignores]
+"src/sk8r/core/connection/registry.py" = ["BLE001"]
+"src/sk8r/core/doctor/engine.py" = ["BLE001"]
+"src/sk8r/core/setup/engine.py" = ["BLE001"]
+
+[tool.pyright]
+typeCheckingMode = "standard"
+pythonVersion = "3.11"
+include = ["src", "tests"]
+extraPaths = ["src"]
