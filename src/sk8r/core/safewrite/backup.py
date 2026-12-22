@@ -1,0 +1,111 @@
+"""
+Written by: Gemini 4 Neon
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
+Date: 2026-12-22
+Docs: src/sk8r/docs/code/core/safewrite.md
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable
+from pathlib import Path
+
+from sk8r.core.errors import BackupError, BackupVerificationError, ConcurrentChangeError
+from sk8r.core.safewrite.snapshot import FileSnapshot, fsync_directory, sha256_bytes
+
+
+def verify_backup_file(backup_path: Path, expected_bytes: bytes, expected_digest: str) -> None:
+    try:
+        verified_bytes = backup_path.read_bytes()
+    except OSError as exc:
+        raise BackupVerificationError(
+            f"sk8r: backup verification failed for `{backup_path}`: {exc}.",
+            message_id="core.09c",
+        ) from exc
+    if len(verified_bytes) != len(expected_bytes) or sha256_bytes(verified_bytes) != expected_digest:
+        raise BackupVerificationError(
+            f"sk8r: backup verification failed for `{backup_path}`; original file was left untouched.",
+            message_id="core.09d",
+        )
+
+
+def write_verified_backup(
+    backups_dir: Path,
+    record_id: str,
+    suffix: str,
+    payload: bytes,
+    expected_digest: str,
+    verifier: Callable[[Path, bytes, str], object] | None = None,
+) -> Path:
+    try:
+        backups_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise BackupError(
+            f"sk8r: can't prepare backup folder `{backups_dir}`: {exc}.",
+            message_id="core.09d",
+        ) from exc
+
+    backup_path = backups_dir / f"{record_id}{suffix}"
+    temp_backup = backups_dir / f".{record_id}{suffix}.tmp"
+    try:
+        with temp_backup.open("wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_backup, backup_path)
+        fsync_directory(backups_dir)
+    except OSError as exc:
+        temp_backup.unlink(missing_ok=True)
+        raise BackupError(
+            f"sk8r: can't write backup `{backup_path}`: {exc}.",
+            message_id="core.09d",
+        ) from exc
+
+    (verifier or verify_backup_file)(backup_path, payload, expected_digest)
+    return backup_path
+
+
+def backup_existing_file(
+    backups_dir: Path,
+    source_path: Path,
+    record_id: str,
+    before_snapshot: FileSnapshot,
+    verifier: Callable[[Path, bytes, str], object] | None = None,
+) -> Path:
+    try:
+        original_bytes = source_path.read_bytes()
+    except OSError as exc:
+        raise BackupError(
+            f"sk8r: can't read `{source_path}` to create a backup: {exc}.",
+            message_id="core.09c",
+        ) from exc
+    actual_digest = sha256_bytes(original_bytes)
+    if len(original_bytes) != before_snapshot.size or (
+        before_snapshot.sha256 is not None and actual_digest != before_snapshot.sha256
+    ):
+        raise ConcurrentChangeError(
+            f"sk8r: `{source_path}` changed while sk8r was working; nothing was written. Run the command again.",
+            message_id="core.09e",
+        )
+    return write_verified_backup(
+        backups_dir,
+        record_id,
+        ".bak",
+        original_bytes,
+        actual_digest,
+        verifier,
+    )
+
+
+def preserve_unfinished_bytes(unfinished_dir: Path, record_id: str, content: bytes) -> Path | None:
+    try:
+        unfinished_dir.mkdir(parents=True, exist_ok=True)
+        preserved = unfinished_dir / f"{record_id}.part"
+        with preserved.open("wb") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        return preserved
+    except OSError:
+        return None

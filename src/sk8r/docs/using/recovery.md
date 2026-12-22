@@ -1,0 +1,52 @@
+# Save a change and undo it safely
+
+*Scope: this walkthrough shows the end-user flow powered by `sk8r.core`. `SafeFileWriter` and `UndoStore` ship today (see [`code/core/safewrite.md`](../code/core/safewrite.md) and [`code/core/undo.md`](../code/core/undo.md)); interactive chat/CLI prompts and non-code checkpoint folders below are planned separately.*
+
+If an undo entry lacks a required checksum, sk8r reports damaged history and skips that file,
+including earlier changes to it. Other files can still be restored. If you save during a restore,
+sk8r rechecks the file immediately before replacement and skips it if the contents have changed.
+
+When sk8r replaces a file, it first saves a copy of the old contents and verifies the copy.
+Just before replacement it checks whether the original changed. A newly created file has no earlier copy.
+
+## Two people edit the itinerary
+
+Suppose your assistant reads “Saturday” and prepares to change it to “Sunday”. While it works, you add
+“Meet at the station” to the same file. If sk8r detects that edit, it stops the replacement.
+
+1. Open the current itinerary and check that the meeting point is there.
+2. Compare it with the proposed change. If sk8r reports a saved draft, use that copy.
+3. Apply the day change to the current text. Check both the day and the meeting point.
+
+If the backup could not be written or verified, the replacement stops. Check the reported location and
+available space before retrying. Keep the original until you have verified the result.
+
+## Undo a completed change
+
+Ask sk8r for an undo preview. It can include several changes across different files. Read every
+path and the reasons for any skipped changes. If anything looks unexpected, decline. A preview
+or a declined request leaves the files untouched.
+
+| What happened since the save? | What to expect |
+| --- | --- |
+| The itinerary still contains exactly what sk8r saved. | The earlier version can be restored after approval. |
+| sk8r created a new packing list and nobody changed it. | Undo can remove the new file. Check the preview before agreeing. |
+| sk8r created the list, revised it and added another item. | One undo can reverse all three changes, including creation. Save a separate copy first if you want to keep the list. |
+| A backup fails verification. | The current file stays in place. Do not rely on the damaged copy to restore it. |
+| You added a train time later. | sk8r leaves your edit in place and points you to the backup. Compare the copies yourself. |
+| sk8r saved the itinerary twice before you added the train time. | The newer change blocks the older one too. Your train time stays in the file. |
+| Another entry in the history is damaged. | sk8r reports the gap and can still undo changes supported by intact records. |
+| A proposed replacement never happened. | There is no completed change to undo. |
+
+For example, if the preview lists the itinerary and the packing list, undo can leave your train time
+alone and still remove the unchanged packing list. Check the result for each file. Then read the
+itinerary and the Pulse together. Restoring an older file does not decide which day you now want to travel.
+
+The [undo module doc](../code/core/undo.md) shows how to preview a partial recovery in a temporary folder.
+
+## If your project contains photos or documents
+
+For a non-code project, the plan and records can live in Git while the actual files stay outside it.
+Before AI edits or deletes those files, the design calls for a separate checkpoint folder with a list
+of checksums. You can open the copies without sk8r. For moves or renames alone, a reversible list can suffice.
+These checkpoints serve a different purpose from saving a chat's progress.

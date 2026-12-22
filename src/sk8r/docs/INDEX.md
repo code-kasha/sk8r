@@ -1,0 +1,51 @@
+# sk8r Docs Index
+
+These companion docs ship inside the `sk8r.docs` Python package (`src/sk8r/docs/`). They explain how `sk8r`'s core library is built, how it works, and where its honest limits are.
+
+**Scope of this repo:** `sk8r.core` is a zero-dependency Python 3.11+ library (no CLI entry point yet). Python files stay comment-free and free of inner docstrings so the code reads cleanly; the conscious choices, ruled-out alternatives, Git/OS quirks, and test gaps live here instead — locked to the exact same commit as the code.
+
+## Offline discovery (wheel or checkout)
+
+Whether you are reading from a source checkout or an installed wheel, `sk8r.docs` is exposed directly on `sk8r` with zero network access required:
+
+```python
+import sk8r
+
+sk8r.docs.list_topics()
+print(sk8r.docs.read("INDEX.md"))
+print(sk8r.docs.read("code/core/git.md"))
+```
+
+## How the pieces connect (where to start)
+
+`SetupEngine` + `SettingsStore` configure a project -> `RecordsStore` maintains `TODO.md` (with its top `Pulse`) and append-only `log.md` -> `SafeFileWriter` protects every write with locks, backups, and atomic swaps -> `UndoStore` previews and restores earlier versions, `CoreGit` makes safe local-only commits, and `CoreConnection` plugs in external extensions and AI-client adapters.
+
+- **New to the codebase?** Start with [`code/core/safewrite.md`](code/core/safewrite.md) or [`code/core/git.md`](code/core/git.md).
+- **For AI agents and contributors:** Every `.py` file's opening `Docs:` header points directly to its local companion doc (`src/sk8r/docs/code/core/git.md` -> `sk8r.docs.read("code/core/git.md")`). Decision IDs (`GIT-D3`, `SW-D1`, `UNDO-D4`) are permanent identifiers independent of section order. Each module has its own short companion doc so readers and agents only load what they need.
+
+## Core modules (shipped today)
+
+| Module | Code | Companion doc | Decision IDs | Status |
+| --- | --- | --- | --- | --- |
+| Project composition facade | `src/sk8r/core/project.py` | [`code/core/project.md`](code/core/project.md) | `PROJ-D#` | Ready |
+| Git safety & local commits | `src/sk8r/core/git/` | [`code/core/git.md`](code/core/git.md) | `GIT-D#` | Ready |
+| Safe file writes & backups | `src/sk8r/core/safewrite/` | [`code/core/safewrite.md`](code/core/safewrite.md) | `SW-D#` | Ready |
+| Settings & TOML patching | `src/sk8r/core/settings/` | [`code/core/settings.md`](code/core/settings.md) | `SET-D#` | Ready |
+| One-go setup & drift checks | `src/sk8r/core/setup/` | [`code/core/setup.md`](code/core/setup.md) | `SETUP-D#` | Ready |
+| Read-only health & leak checks | `src/sk8r/core/doctor/` | [`code/core/doctor.md`](code/core/doctor.md) | `DOC-D#` | Ready |
+| Undo history & safe restore | `src/sk8r/core/undo/` | [`code/core/undo.md`](code/core/undo.md) | `UNDO-D#` | Ready |
+| Extension connection & dispatch | `src/sk8r/core/connection/` | [`code/core/connection.md`](code/core/connection.md) | `CONN-D#` | Ready |
+| Plan Pulse & append-only logs | `src/sk8r/core/records/` | [`code/core/records.md`](code/core/records.md) | `REC-D#` | Ready |
+| Path validation & link safety | `src/sk8r/core/paths.py` | [`code/core/paths.md`](code/core/paths.md) | `PATH-D#` | Ready |
+| Domain exception hierarchy | `src/sk8r/core/errors.py` | [`code/core/errors.md`](code/core/errors.md) | `ERR-D#` | Ready |
+| Message catalogue & overrides | `src/sk8r/core/messages.py` | [`code/core/messages.md`](code/core/messages.md) | `MSG-D#` | Ready |
+
+## End-user task guides (core library + planned chat/CLI workflows)
+
+*These walkthroughs show the user-facing flows powered by `sk8r.core`. Interactive chat prompts and CLI wrappers described in them are planned separately from this core library.*
+
+| Guide | Topic |
+| --- | --- |
+| [`using/setup.md`](using/setup.md) | Set up a project, choose local vs. shared mode, and understand Git safety |
+| [`using/records.md`](using/records.md) | Carry a decision into the next chat via Pulse and `log.md` |
+| [`using/recovery.md`](using/recovery.md) | Save changes, handle conflicts, and undo safely |
