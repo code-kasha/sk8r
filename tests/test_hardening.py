@@ -57,16 +57,19 @@ class CoreHardeningTests(unittest.TestCase):
             calls = 0
             real_open = os.open
 
-            def flaky_open(path: object, flags: int, mode: int = 0o777) -> int:
+            def flaky_open(
+                path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
+                flags: int,
+                mode: int = 0o777,
+            ) -> int:
                 nonlocal calls
                 calls += 1
                 if calls == 1:
                     raise PermissionError("busy")
                 return real_open(path, flags, mode)
 
-            with mock.patch("os.name", "nt"), mock.patch("os.open", side_effect=flaky_open):
-                with lock:
-                    self.assertEqual(calls, 2)
+            with mock.patch("os.name", "nt"), mock.patch("os.open", side_effect=flaky_open), lock:
+                self.assertEqual(calls, 2)
 
             writer = SafeFileWriter(root, state_dir=state)
             seen: list[str] = []
