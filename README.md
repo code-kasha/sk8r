@@ -1,5 +1,11 @@
 # sk8r 2.0
 
+[![CI](https://github.com/code-kasha/sk8r/actions/workflows/ci.yml/badge.svg)](https://github.com/code-kasha/sk8r/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/code-kasha/sk8r?label=release)](https://github.com/code-kasha/sk8r/releases)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB)](https://github.com/code-kasha/sk8r/blob/main/pyproject.toml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![Docs](https://img.shields.io/badge/docs-sk8r--docs-0A7EA4)](https://github.com/code-kasha/sk8r-docs)
+
 > [!NOTE]
 > **Under active development.** `sk8r` 2.0 is being built here (`v0.2.0` ships the foundational `sk8r.core` library, CI checks, the MIT → Apache-2.0 decision record, the paired release checklist, an external `EXTENSION_API_VERSION = 1` adapter fixture, and expanded boundary tests). While the full 2.0 build is in progress, [**sk8r 1.x is live — try it out here**](https://github.com/code-kasha/sk8r-1.x).
 
