@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: GPT-6.3 Astra, Gemini 4 Helium, Claude Opus 5.5
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/cli.md
 """
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 
+from sk8r.cli.ext_loader import dispatch_after_action, enforce_before_action
 from sk8r.cli.format import (
     damaged_record_to_dict,
     emit_output,
@@ -73,7 +74,20 @@ def cmd_undo_restore(project: Project, args: argparse.Namespace) -> int:
             "sk8r: undo plan changed since preview. Run `sk8r undo preview` again to review.",
             message_id="core.20k",
         )
+    action_payload = {
+        "action": "undo.restore",
+        "project_root": str(project.project_root),
+        "plan_digest": undo_plan_digest(plan),
+        "actionable_count": plan.actionable_count,
+    }
+    if args.yes and not args.dry_run and not plan.is_empty:
+        enforce_before_action(project, "undo restore", action_payload)
     result = project.undo.apply_undo(plan, confirmed=args.yes, dry_run=args.dry_run)
+    after_failures = (
+        dispatch_after_action(project, action_payload)
+        if not args.dry_run and not result.cancelled and result.undone_count > 0
+        else ()
+    )
     lines = [result.message]
     for outcome in result.outcomes:
         tag = "undone" if outcome.undone else "skipped"
@@ -81,5 +95,12 @@ def cmd_undo_restore(project: Project, args: argparse.Namespace) -> int:
         lines.append(f"[{tag}] {outcome.record.record_id} {outcome.record.relative_path}{reason}")
     for damaged in result.damaged:
         lines.append(f"[damaged] line {damaged.line_number}: {damaged.reason}")
-    emit_output(lines, undo_result_to_dict(result, dry_run=args.dry_run), as_json=args.json)
+    for failure in after_failures:
+        lines.append(f"[warn] {failure.name} ({failure.stage}): {failure.reason}")
+    payload = undo_result_to_dict(result, dry_run=args.dry_run)
+    if after_failures:
+        payload["extension_failures"] = [
+            {"name": f.name, "stage": f.stage, "reason": f.reason} for f in after_failures
+        ]
+    emit_output(lines, payload, as_json=args.json)
     return EXIT_OK
