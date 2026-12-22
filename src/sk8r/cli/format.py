@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: GPT-6.3 Astra, Gemini 4 Helium, Claude Opus 5.5
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/cli.md
 """
@@ -39,7 +39,10 @@ def emit_output(
 ) -> None:
     target = sys.stdout if stream is None else stream
     if as_json:
-        _write_text(target, json.dumps(payload, indent=2, ensure_ascii=True) + "\n")
+        _write_text(
+            target,
+            json.dumps(payload, indent=2, ensure_ascii=True, allow_nan=False) + "\n",
+        )
     else:
         out_lines = sanitize_lines(lines) if sanitize else lines
         for line in out_lines:
@@ -60,7 +63,10 @@ def emit_error(
         payload: dict[str, Any] = {"ok": False, "error": code, "message": safe}
         if message_id is not None:
             payload["message_id"] = message_id
-        _write_text(target, json.dumps(payload, indent=2, ensure_ascii=True) + "\n")
+        _write_text(
+            target,
+            json.dumps(payload, indent=2, ensure_ascii=True, allow_nan=False) + "\n",
+        )
     else:
         _write_text(target, safe + "\n")
 
