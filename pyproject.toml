@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sk8r"
-version = "0.2.0"
-description = "Keep your momentum: foundational Python core for safe file I/O, undo, local Git, and project continuity across AI chats."
+version = "0.3.0"
+description = "Keep your momentum: zero-dependency Python core and CLI for safe file I/O, undo, local Git, and project continuity across AI chats."
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [{ name = "Akash" }]
