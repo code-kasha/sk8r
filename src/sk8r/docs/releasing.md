@@ -10,10 +10,10 @@ Use this checklist for each code and public docs release until sk8r 2.0 has a de
 
 ## Verified baseline
 
-`v0.2.0` at `c09b10e` pairs with [public docs at `fb03e7c`](https://github.com/code-kasha/sk8r-docs/tree/fb03e7c15cb709c9e530e17d70161ed099632843).
-The core suite passed 44 tests across Python 3.11–3.13 CI with `ruff`, `pyright`, and wheel build green.
+`v0.3.0` at `c547b4a` pairs with [public docs at `3bd2ec7`](https://github.com/code-kasha/sk8r-docs/tree/3bd2ec75ed9834ff229f70a4c2699cfe4df2197b).
+The suite passed 49 tests across Python 3.11–3.13 CI with `ruff`, `pyright`, and wheel build green, and all 9 public examples passed on Windows with Python 3.14.5.
 
-## Proposed v0.3.0 scope
+## Proposed v0.3.1 scope
 
-Add a thin, zero-dependency stdlib CLI entry point (`sk8r.cli`, `[project.scripts] sk8r = "sk8r.cli:main"`, and `python -m sk8r`) wrapping `Project` and `sk8r.docs`, leaving `sk8r.core` untouched and independent of AI clients.
-[CLI reference](code/cli.md) · [Issue #16](https://github.com/code-kasha/sk8r/issues/16) · [Issue #17](https://github.com/code-kasha/sk8r/issues/17)
+Complete the stdlib CLI with safe local commits (`sk8r commit` over `CoreGit`) and explicit opt-in extension loading (`--ext` / `sk8r ext list|run` via `CoreConnection`), keeping `sk8r.core` untouched and independent of AI clients ahead of `v0.4.x` AI-client trucks.
+[CLI reference](code/cli.md) · [CoreConnection reference](code/core/connection.md) · [Git reference](code/core/git.md)
