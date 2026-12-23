@@ -11,7 +11,7 @@ import io
 import os
 import site
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 from typing import Any, cast
@@ -62,7 +62,7 @@ def trusted_search_paths(project_root: Path | None = None) -> list[str]:
 @contextmanager
 def scoped_trusted_sys_path(
     trusted_paths: list[str], *, json_mode: bool = False
-) -> Iterator[None]:
+) -> Generator[None, None, None]:
     original = list(sys.path)
     sys.path[:] = trusted_paths
     try:

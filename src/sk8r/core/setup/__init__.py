@@ -5,7 +5,7 @@ Date: 2026-12-22
 Docs: src/sk8r/docs/code/core/setup.md
 """
 
-from sk8r.core.settings.toml_patch import patch_toml_preserving_comments
+from sk8r.core.settings.toml import patch_toml_preserving_comments
 from sk8r.core.setup.engine import SetupEngine
 from sk8r.core.setup.models import (
     VALID_GUARD_CHOICES,
