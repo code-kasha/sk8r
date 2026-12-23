@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Carbon (High)
+Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Carbon (High), Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/trucks/agy.md
 """
@@ -79,6 +79,16 @@ def resolve_hook_project_root(payload: dict[str, Any]) -> Path | None:
     return cwd_path
 
 
+def _is_internal_loop_alias(candidate: Path, resolved_root: Path) -> bool:
+    if candidate == resolved_root:
+        return False
+    try:
+        candidate.relative_to(resolved_root)
+    except ValueError:
+        return False
+    return True
+
+
 def collect_raw_root_aliases(payload: dict[str, Any], project_root: Path) -> tuple[Path, ...]:
     resolved_root = project_root.resolve(strict=False)
     aliases: list[Path] = []
@@ -87,14 +97,33 @@ def collect_raw_root_aliases(payload: dict[str, Any], project_root: Path) -> tup
         for item in raw_ws:
             if isinstance(item, str) and item.strip():
                 candidate = Path(item)
-                if candidate.resolve(strict=False) == resolved_root and candidate not in aliases:
+                if (
+                    candidate.resolve(strict=False) == resolved_root
+                    and not _is_internal_loop_alias(candidate, resolved_root)
+                    and candidate not in aliases
+                ):
                     aliases.append(candidate)
     raw_cwd = payload.get("cwd")
     if isinstance(raw_cwd, str) and raw_cwd.strip():
         candidate = Path(raw_cwd)
-        if candidate.resolve(strict=False) == resolved_root and candidate not in aliases:
+        if (
+            candidate.resolve(strict=False) == resolved_root
+            and not _is_internal_loop_alias(candidate, resolved_root)
+            and candidate not in aliases
+        ):
             aliases.append(candidate)
     return tuple(aliases)
+
+
+def _rebase_cwd_onto_resolved_root(cwd: Path, resolved_root: Path) -> Path:
+    for ancestor in (cwd, *cwd.parents):
+        if ancestor.resolve(strict=False) == resolved_root and not _is_internal_loop_alias(
+            ancestor, resolved_root
+        ):
+            return resolved_root / cwd.relative_to(ancestor)
+    raise UnsafePathError(
+        "Relative target path cannot be verified when cwd does not share a safe root with the project."
+    )
 
 
 def _normalize_single_target(
@@ -114,7 +143,7 @@ def _normalize_single_target(
             raise UnsafePathError(
                 "Relative target path cannot be verified when cwd is outside the project root."
             )
-        base = cwd if cwd is not None else resolved_root
+        base = _rebase_cwd_onto_resolved_root(cwd, resolved_root) if cwd is not None else resolved_root
         raw_target = base / Path(raw_value.replace("\\", "/"))
 
     try:

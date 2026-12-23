@@ -97,7 +97,9 @@ class SafeFileWriterTests(unittest.TestCase):
             mock.patch(
                 "sk8r.core.safewrite.atomic.os.replace",
                 side_effect=lambda s, d: (
-                    (_ for _ in ()).throw(PermissionError("busy")) if Path(d) == target else real_replace(s, d)
+                    (_ for _ in ()).throw(PermissionError("busy"))
+                    if Path(d).resolve(strict=False) == target.resolve(strict=False)
+                    else real_replace(s, d)
                 ),
             ),
             self.assertRaises(Sk8rError) as err_ctx,

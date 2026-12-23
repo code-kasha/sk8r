@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (High)
+Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/records.md
 """
 
@@ -91,9 +91,20 @@ def parse_pulse_block(text: str) -> tuple[bool, tuple[str, ...], str | None, tup
 
 def extract_preserved_pulse_lines(section_lines: list[str]) -> tuple[str, ...]:
     preserved: list[str] = []
+    in_html_comment = False
     for raw_line in section_lines:
         stripped = raw_line.strip()
+        if in_html_comment:
+            preserved.append(raw_line.rstrip("\r\n"))
+            if "-->" in stripped:
+                in_html_comment = False
+            continue
         if not stripped:
+            continue
+        if stripped.startswith("<!--"):
+            preserved.append(raw_line.rstrip("\r\n"))
+            if "-->" not in stripped:
+                in_html_comment = True
             continue
         lowered = stripped.lower()
         if lowered.startswith(("- next:", "next:", "- in progress:", "in progress:")):
