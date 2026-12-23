@@ -1,5 +1,6 @@
 # Working on sk8r
 
+- Never read `README.md`; it is for people. Read `src/sk8r/docs/agents.md` instead. Only exception: your task is to edit the README.
 - Read the task and acceptance criteria before editing. Do not edit files without Akash's go-ahead.
 - Keep the core independent of AI clients; put client behaviour in trucks.
 - Keep every code and test file focused on one job and under 300 lines.
