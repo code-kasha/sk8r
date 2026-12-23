@@ -1,8 +1,8 @@
 # Set up sk8r for Antigravity
 
 Use the `agy` extension to add sk8r’s file-edit checks and session-start summary to a project.
-Run these commands from the project directory with a sk8r build that includes the `agy` extension.
-The Python on Antigravity’s hook `PATH` must be able to import that build.
+Run these commands from the project directory with an installed sk8r build that includes the
+`agy` extension. The `sk8r-agy-hook` executable must be on Antigravity’s hook `PATH`.
 
 ## Preview and install
 
@@ -23,7 +23,7 @@ sk8r --ext agy ext run agy-info
 ```
 
 Doctor compares the installed files with the versions shipped in your sk8r build and verifies
-that `python` on the command’s `PATH` can import the hook. If files differ, review a fresh
+that `sk8r-agy-hook --check` succeeds on `PATH`. If files differ, review a fresh
 setup plan before applying updates. Confirm that Antigravity has loaded the plugin and can
 run its hook in the client’s environment before relying on it.
 

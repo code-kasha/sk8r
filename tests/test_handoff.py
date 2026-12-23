@@ -17,7 +17,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from sk8r.cli import EXIT_ERROR, EXIT_OK, EXIT_USAGE, main
-from sk8r.core.errors import HandoffError, HandoffNotFoundError, SymlinkRefusedError
+from sk8r.core.errors import (
+    ConcurrentChangeError,
+    HandoffError,
+    HandoffNotFoundError,
+    SymlinkRefusedError,
+)
 from sk8r.handoff import (
     Handoff,
     HandoffService,
@@ -237,6 +242,38 @@ class HandoffTests(unittest.TestCase):
 
             code, _, _ = _run_cli([*base, "handoff", "read", "20261223T000000Z-deadbeef"])
             self.assertEqual(code, EXIT_ERROR)
+
+    def test_handoff_ignores_non_handoff_md_wraps_utf8_preserves_notes_and_checks_snapshot(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp) / "proj"
+            state = Path(tmp) / "state"
+            root.mkdir()
+            storage = MarkdownHandoffStorage(root, state_dir=state)
+            service = HandoffService(storage)
+
+            created = service.create(
+                from_actor="gemini-4-neon",
+                summary="Roundtrip notes",
+                next_steps=("step1",),
+                notes="Context:\n## Next Steps\n- not a real step\n## Refs\n- not a ref",
+            )
+            reloaded = service.read(created.handoff_id)
+            self.assertEqual(reloaded.next_steps, ("step1",))
+            self.assertIn("## Next Steps", reloaded.notes)
+            self.assertEqual(reloaded.refs, ())
+
+            handoffs_dir = root / ".sk8r" / "handoffs"
+            (handoffs_dir / "README.md").write_text("# Handoffs folder\n", encoding="utf-8")
+            self.assertEqual(service.count_open(), 1)
+            self.assertEqual(len(service.list_summaries()), 1)
+
+            with self.assertRaises(ConcurrentChangeError):
+                storage.write(created)
+
+            bad_utf8 = handoffs_dir / "20261223T090000Z-deadbeef.md"
+            bad_utf8.write_bytes(b"\xff\xfe\xfd")
+            with self.assertRaises(HandoffError):
+                service.count_open()
 
 
 if __name__ == "__main__":

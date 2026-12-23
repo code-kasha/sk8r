@@ -32,6 +32,7 @@ Issues = "https://github.com/code-kasha/sk8r/issues"
 
 [project.scripts]
 sk8r = "sk8r.cli:main"
+sk8r-agy-hook = "sk8r.trucks.agy.hook:main"
 
 [project.entry-points."sk8r.extensions"]
 agy = "sk8r.trucks.agy:build_agy_extension"

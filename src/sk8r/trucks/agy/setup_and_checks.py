@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: GPT-6.3 Astra, Claude Opus 5.5
+Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Carbon (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/trucks/agy.md
 """
@@ -147,18 +147,18 @@ def check_agy_plugin(context: dict[str, Any]) -> dict[str, Any]:
                 "fix_hint": _FIX_SETUP_HINT,
             }
 
-    python_exe = shutil.which("python")
-    if python_exe is None:
+    hook_exe = shutil.which(HOOK_COMMAND)
+    if hook_exe is None:
         return {
             "status": "broken",
             "group": "broken",
-            "summary": "No `python` executable found on PATH for Antigravity hooks.json.",
+            "summary": f"No `{HOOK_COMMAND}` executable found on PATH for Antigravity hooks.json.",
             "path": PLUGIN_HOOKS_REL,
-            "fix_hint": "Ensure `python` on PATH points to an environment where `sk8r` is installed.",
+            "fix_hint": f"Install `sk8r` (e.g. `uv tool install sk8r` or `pip install sk8r`) so `{HOOK_COMMAND}` is on PATH.",
         }
     try:
         probe = subprocess.run(
-            [python_exe, "-P", "-B", "-c", "import sk8r.trucks.agy.hook"],
+            [hook_exe, "--check"],
             capture_output=True,
             text=True,
             timeout=5,
@@ -168,17 +168,17 @@ def check_agy_plugin(context: dict[str, Any]) -> dict[str, Any]:
         return {
             "status": "broken",
             "group": "broken",
-            "summary": f"Failed to launch `python` for Antigravity hooks.json: {exc}",
+            "summary": f"Failed to launch `{HOOK_COMMAND}` for Antigravity hooks.json: {exc}",
             "path": PLUGIN_HOOKS_REL,
-            "fix_hint": "Ensure `python` on PATH can launch and import `sk8r.trucks.agy.hook`.",
+            "fix_hint": f"Reinstall `sk8r` so `{HOOK_COMMAND} --check` succeeds.",
         }
     if probe.returncode != 0:
         return {
             "status": "broken",
             "group": "broken",
-            "summary": "`python` on PATH cannot import `sk8r.trucks.agy.hook` (hooks would fail open).",
+            "summary": f"`{HOOK_COMMAND} --check` failed (hooks would fail open).",
             "path": PLUGIN_HOOKS_REL,
-            "fix_hint": "Install `sk8r` into the `python` environment on PATH.",
+            "fix_hint": f"Reinstall `sk8r` so `{HOOK_COMMAND} --check` exits 0.",
         }
 
     return {"status": "ok"}

@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Neon
+Reviewed by: Gemini Carbon (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/handoff.md
 """
@@ -16,14 +16,16 @@ from sk8r.core.errors import (
     NonRegularFileError,
     SymlinkRefusedError,
 )
-from sk8r.core.paths import resolve_project_path, resolve_state_dir
+from sk8r.core.paths import inspect_link_state, resolve_project_path, resolve_state_dir
 from sk8r.core.safewrite import SafeFileWriter
+from sk8r.core.safewrite.snapshot import FileSnapshot, snapshot_file
 from sk8r.handoff.adapters.markdown.codec import (
     parse_handoff_markdown,
     parse_handoff_summary,
     render_handoff_markdown,
 )
 from sk8r.handoff.models import (
+    HANDOFF_ID_RE,
     Handoff,
     HandoffSummary,
     validate_handoff,
@@ -38,37 +40,49 @@ _MAX_HANDOFF_BYTES = 131072
 
 
 def _read_header_block(path: Path) -> str:
-    st = path.lstat()
-    if stat.S_ISLNK(st.st_mode):
+    if inspect_link_state(path):
         raise SymlinkRefusedError(f"Refused symlink handoff file: {path}")
+    try:
+        st = path.lstat()
+    except OSError as exc:
+        raise HandoffError(f"Could not stat handoff file `{path.name}`: {exc}") from exc
     if not stat.S_ISREG(st.st_mode):
         raise NonRegularFileError(f"Refused non-regular handoff file: {path}")
     chunks: list[str] = []
     seen_bytes = 0
     delim_count = 0
-    with path.open("rb") as fh:
-        for raw_line in fh:
-            seen_bytes += len(raw_line)
-            if seen_bytes > _MAX_HEADER_BYTES:
-                raise HandoffError(f"Handoff header exceeds {_MAX_HEADER_BYTES} bytes: {path.name}")
-            line = raw_line.decode("utf-8")
-            chunks.append(line)
-            if line.strip() == "---":
-                delim_count += 1
-                if delim_count == 2:
-                    break
+    try:
+        with path.open("rb") as fh:
+            for raw_line in fh:
+                seen_bytes += len(raw_line)
+                if seen_bytes > _MAX_HEADER_BYTES:
+                    raise HandoffError(f"Handoff header exceeds {_MAX_HEADER_BYTES} bytes: {path.name}")
+                line = raw_line.decode("utf-8")
+                chunks.append(line)
+                if line.strip() == "---":
+                    delim_count += 1
+                    if delim_count == 2:
+                        break
+    except (OSError, UnicodeDecodeError) as exc:
+        raise HandoffError(f"Could not read handoff header `{path.name}`: {exc}") from exc
     return "".join(chunks)
 
 
 def _read_full_text(path: Path) -> str:
-    st = path.lstat()
-    if stat.S_ISLNK(st.st_mode):
+    if inspect_link_state(path):
         raise SymlinkRefusedError(f"Refused symlink handoff file: {path}")
+    try:
+        st = path.lstat()
+    except OSError as exc:
+        raise HandoffError(f"Could not stat handoff file `{path.name}`: {exc}") from exc
     if not stat.S_ISREG(st.st_mode):
         raise NonRegularFileError(f"Refused non-regular handoff file: {path}")
     if st.st_size > _MAX_HANDOFF_BYTES:
         raise HandoffError(f"Handoff file exceeds {_MAX_HANDOFF_BYTES} bytes: {path.name}")
-    return path.read_text(encoding="utf-8")
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise HandoffError(f"Could not read handoff file `{path.name}`: {exc}") from exc
 
 
 class MarkdownHandoffStorage:
@@ -122,14 +136,21 @@ class MarkdownHandoffStorage:
 
     def _iter_handoff_files(self) -> list[Path]:
         folder = self._handoffs_dir()
+        if inspect_link_state(folder):
+            raise SymlinkRefusedError(f"Refused symlink handoffs directory: {folder}")
         if not folder.exists():
             return []
-        st = folder.lstat()
-        if stat.S_ISLNK(st.st_mode):
-            raise SymlinkRefusedError(f"Refused symlink handoffs directory: {folder}")
+        try:
+            st = folder.lstat()
+        except OSError as exc:
+            raise HandoffError(f"Could not inspect handoffs directory: {exc}") from exc
         if not stat.S_ISDIR(st.st_mode):
             raise NonRegularFileError(f"Handoffs path is not a directory: {folder}")
-        files = [p for p in folder.iterdir() if p.suffix == ".md"]
+        try:
+            entries = list(folder.iterdir())
+        except OSError as exc:
+            raise HandoffError(f"Could not list handoffs directory: {exc}") from exc
+        files = [p for p in entries if p.suffix == ".md" and HANDOFF_ID_RE.match(p.stem)]
         files.sort(key=lambda p: p.stem, reverse=True)
         return files
 
@@ -140,6 +161,7 @@ class MarkdownHandoffStorage:
         self.writer.write_text(
             rel,
             rendered,
+            expected_snapshot=FileSnapshot(exists=False),
             local_state=self.local_mode,
         )
         return clean
@@ -196,7 +218,11 @@ class MarkdownHandoffStorage:
     def update_status(self, handoff_id: str, status: str) -> Handoff:
         hid = validate_handoff_id(handoff_id)
         new_status = validate_handoff_status(status)
-        existing = self.read(hid)
+        target = self._handoff_file(hid)
+        snap = snapshot_file(target)
+        if not snap.exists:
+            raise HandoffNotFoundError(f"Handoff not found: {hid}")
+        existing = parse_handoff_markdown(_read_full_text(target), expected_id=hid)
         updated = Handoff(
             handoff_id=existing.handoff_id,
             created_at=existing.created_at,
@@ -214,6 +240,7 @@ class MarkdownHandoffStorage:
         self.writer.write_text(
             rel,
             render_handoff_markdown(updated),
+            expected_snapshot=snap,
             local_state=self.local_mode,
         )
         return updated
