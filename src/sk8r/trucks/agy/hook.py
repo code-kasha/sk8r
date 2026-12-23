@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: GPT-6.3 Astra, Claude Opus 5.5
+Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Carbon (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/trucks/agy.md
 """
@@ -21,7 +21,11 @@ from sk8r.core.records.pulse_format import parse_pulse_block
 from sk8r.guard import GuardDecision, check_guard
 from sk8r.handoff import open_handoff_service
 from sk8r.trucks.agy.assets import PLUGIN_REL_DIR
-from sk8r.trucks.agy.hook_paths import extract_target_path, resolve_hook_project_root
+from sk8r.trucks.agy.hook_paths import (
+    collect_raw_root_aliases,
+    extract_target_path,
+    resolve_hook_project_root,
+)
 
 _MAX_PLAN_BYTES = 262144
 _MAX_PULSE_LINE_CHARS = 160
@@ -68,8 +72,9 @@ def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
             "reason": "sk8r: write tool call is missing structured arguments; refusing unverified write.",
         }
 
+    raw_roots = collect_raw_root_aliases(payload, project_root)
     try:
-        target_path = extract_target_path(tool_args, project_root, cwd=cwd_path)
+        target_path = extract_target_path(tool_args, project_root, cwd=cwd_path, raw_roots=raw_roots)
     except UnsafePathError as exc:
         return {"decision": "deny", "reason": f"sk8r: unsafe write target: {exc}"}
 
@@ -145,18 +150,26 @@ def handle_session_start(payload: dict[str, Any]) -> dict[str, Any]:
     lines: list[str] = []
     try:
         project = Project(project_root)
+    except (Sk8rError, OSError, ValueError):
+        return {}
+
+    try:
         in_progress, next_step = _read_pulse_summary(project)
         if in_progress:
             safe_items = ", ".join(_clip_line(item) for item in in_progress[:3])
             lines.append(_clip_line(f"sk8r Pulse (in progress): {safe_items}"))
         if next_step:
             lines.append(_clip_line(f"sk8r Pulse (next): {next_step}"))
+    except (Sk8rError, OSError, ValueError):
+        pass
+
+    try:
         open_count = open_handoff_service(project).count_open()
         if open_count > 0:
             noun = "handoff" if open_count == 1 else "handoffs"
             lines.append(f"sk8r: {open_count} open {noun} available (`sk8r handoff list`).")
     except (Sk8rError, OSError, ValueError):
-        return {}
+        pass
 
     if not lines:
         return {}
@@ -172,9 +185,18 @@ def dispatch_hook_payload(payload: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
-def main(stdin: TextIO | None = None, stdout: TextIO | None = None) -> int:
+def main(
+    stdin: TextIO | None = None,
+    stdout: TextIO | None = None,
+    argv: list[str] | None = None,
+) -> int:
     in_stream = sys.stdin if stdin is None else stdin
     out_stream = sys.stdout if stdout is None else stdout
+    cli_args = sys.argv[1:] if argv is None else argv
+    if "--check" in cli_args:
+        out_stream.write("ok\n")
+        out_stream.flush()
+        return 0
     response: dict[str, Any]
     event_name: object = None
     try:

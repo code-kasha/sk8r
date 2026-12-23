@@ -112,9 +112,21 @@ class AgyTruckTests(unittest.TestCase):
             self.assertIn("PreToolUse", hooks["sk8r"])
             self.assertIn("SessionStart", hooks["sk8r"])
 
+            real_run = subprocess.run
+
+            def _fake_probe(cmd: Any, *a: Any, **kw: Any) -> Any:
+                if isinstance(cmd, list) and cmd and cmd[0] == "sk8r-agy-hook":
+                    return subprocess.CompletedProcess(args=cmd, returncode=probe_rc, stdout="ok\n", stderr="")
+                return real_run(cmd, *a, **kw)
+
+            probe_rc = 0
             second_plan = project.setup.plan_setup(mode="project")
             self.assertEqual([a for a in second_plan.actions if a.owner == "agy"], [])
-            self.assertEqual([f for f in project.doctor.run(quick=False).findings if f.code == "agy.plugin"], [])
+            with (
+                mock.patch("sk8r.trucks.agy.setup_and_checks.shutil.which", return_value="sk8r-agy-hook"),
+                mock.patch("sk8r.trucks.agy.setup_and_checks.subprocess.run", side_effect=_fake_probe),
+            ):
+                self.assertEqual([f for f in project.doctor.run(quick=False).findings if f.code == "agy.plugin"], [])
 
             hooks["sk8r"]["enabled"] = False
             hooks_file.write_text(json.dumps(hooks), encoding="utf-8")
@@ -129,11 +141,14 @@ class AgyTruckTests(unittest.TestCase):
 
             plan_repair = project.setup.plan_setup(mode="project")
             project.setup.apply_setup(plan_repair, confirmed=True)
-            failed_probe = subprocess.CompletedProcess(args=["python"], returncode=1, stdout="", stderr="err")
-            with mock.patch("sk8r.trucks.agy.setup_and_checks.subprocess.run", return_value=failed_probe):
+            probe_rc = 1
+            with (
+                mock.patch("sk8r.trucks.agy.setup_and_checks.shutil.which", return_value="sk8r-agy-hook"),
+                mock.patch("sk8r.trucks.agy.setup_and_checks.subprocess.run", side_effect=_fake_probe),
+            ):
                 py_agy = [f for f in project.doctor.run(quick=False).broken if f.code == "agy.plugin"]
             self.assertEqual(len(py_agy), 1)
-            self.assertIn("cannot import", py_agy[0].summary)
+            self.assertIn("--check", py_agy[0].summary)
 
     def test_agy_pre_tool_use_enforces_listed_unlisted_and_forbidden_paths(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -225,6 +240,10 @@ class AgyTruckTests(unittest.TestCase):
             state_after = sorted(p.relative_to(project.state_dir).as_posix() for p in project.state_dir.rglob("*"))
             self.assertEqual(state_before, state_after)
 
+            with mock.patch("sk8r.trucks.agy.hook.open_handoff_service", side_effect=OSError("bad handoffs")):
+                partial = handle_session_start({"hookEventName": "SessionStart", "cwd": str(root)})
+            self.assertIn("Build agy truck", partial["injectSteps"][0]["systemMessage"]["systemMessage"])
+
         with tempfile.TemporaryDirectory() as empty_tmp:
             self.assertEqual(handle_session_start({"hookEventName": "SessionStart", "cwd": empty_tmp}), {})
 
@@ -232,6 +251,10 @@ class AgyTruckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _init_policy_repo(root)
+
+            check_out = io.StringIO()
+            self.assertEqual(hook_main(stdin=io.StringIO(""), stdout=check_out, argv=["--check"]), 0)
+            self.assertEqual(check_out.getvalue().strip(), "ok")
 
             payload = json.dumps(_pre_tool(root, "gemini-4-neon", {"TargetFile": "src/ok.py"}))
             out_buf = io.StringIO()

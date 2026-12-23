@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: GPT-6.3 Astra, Claude Opus 5.5
+Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Carbon (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/trucks/agy.md
 """
@@ -79,7 +79,30 @@ def resolve_hook_project_root(payload: dict[str, Any]) -> Path | None:
     return cwd_path
 
 
-def _normalize_single_target(raw_value: str, project_root: Path, cwd: Path | None) -> str:
+def collect_raw_root_aliases(payload: dict[str, Any], project_root: Path) -> tuple[Path, ...]:
+    resolved_root = project_root.resolve(strict=False)
+    aliases: list[Path] = []
+    raw_ws = payload.get("workspacePaths")
+    if isinstance(raw_ws, list):
+        for item in raw_ws:
+            if isinstance(item, str) and item.strip():
+                candidate = Path(item)
+                if candidate.resolve(strict=False) == resolved_root and candidate not in aliases:
+                    aliases.append(candidate)
+    raw_cwd = payload.get("cwd")
+    if isinstance(raw_cwd, str) and raw_cwd.strip():
+        candidate = Path(raw_cwd)
+        if candidate.resolve(strict=False) == resolved_root and candidate not in aliases:
+            aliases.append(candidate)
+    return tuple(aliases)
+
+
+def _normalize_single_target(
+    raw_value: str,
+    project_root: Path,
+    cwd: Path | None,
+    raw_roots: tuple[Path, ...] = (),
+) -> str:
     if "\x00" in raw_value:
         raise UnsafePathError("Target path contains a NUL byte.")
     resolved_root = project_root.resolve(strict=False)
@@ -103,7 +126,7 @@ def _normalize_single_target(raw_value: str, project_root: Path, cwd: Path | Non
         assert_no_links_within(resolved_root, raw_target, check_target=True)
     else:
         lexical_rel: Path | None = None
-        for root_option in (resolved_root, project_root):
+        for root_option in (resolved_root, project_root, *raw_roots):
             try:
                 lexical_rel = candidate.relative_to(root_option)
                 break
@@ -123,6 +146,7 @@ def extract_target_path(
     project_root: Path,
     *,
     cwd: Path | None = None,
+    raw_roots: tuple[Path, ...] = (),
 ) -> str | None:
     raw_values: list[str] = []
     for key in _PATH_ARG_KEYS:
@@ -136,7 +160,7 @@ def extract_target_path(
     if not raw_values:
         return None
 
-    normalized = {_normalize_single_target(val, project_root, cwd) for val in raw_values}
+    normalized = {_normalize_single_target(val, project_root, cwd, raw_roots) for val in raw_values}
     if len(normalized) > 1:
         raise UnsafePathError("Conflicting target paths in tool arguments.")
     return next(iter(normalized))
