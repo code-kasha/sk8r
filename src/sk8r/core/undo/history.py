@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Claude Opus 5.6
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/undo.md
@@ -190,6 +190,10 @@ def _append_single_jsonl(state_dir: Path, target_file: Path, line: bytes) -> Non
         os.fsync(handle.fileno())
 
 
+def encode_history_entry(payload: dict[str, Any]) -> bytes:
+    return (json.dumps(payload, separators=(",", ":"), sort_keys=True) + "\n").encode()
+
+
 def append_history_files(
     undo_dir: Path,
     history_file: Path,
@@ -197,7 +201,7 @@ def append_history_files(
     payload: dict[str, Any],
 ) -> tuple[bool, bool, Exception | None]:
     state_dir = undo_dir.parent
-    line = (json.dumps(payload, separators=(",", ":"), sort_keys=True) + "\n").encode()
+    line = encode_history_entry(payload)
     try:
         ensure_private_dir(state_dir, undo_dir)
         _append_single_jsonl(state_dir, history_file, line)

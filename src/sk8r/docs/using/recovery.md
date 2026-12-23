@@ -59,8 +59,11 @@ an append in that case could add the same text twice.
    error to identify the change.
 3. Resolve the discrepancy using the current file, any verified backup, and the changes you
    intend to keep. Preview unresolved markers with `sk8r undo resolve --dry-run`, clear a
-   verified marker with `sk8r undo resolve --id <record_id> --yes` (or `--all --yes`), and
-   review a fresh `sk8r undo preview` before restoring anything.
+   verified marker with `sk8r undo resolve --id <record_id> --yes`, and
+   review a fresh `sk8r undo preview` before restoring anything. To clear every marker you
+   previewed, use `--all --yes --expect-digest <digest>` with the digest from the preview. If
+   the markers have changed since, nothing is cleared. A corrupt marker stays until you
+   inspect and remove it yourself.
 
 If the error says the primary history was recorded and only the backup history failed, the
 primary record is already available for preview. Python callers can distinguish these cases

@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/cli.md
@@ -22,6 +22,7 @@ from sk8r.cli.models import EXIT_ERROR, EXIT_OK, CliUsageError
 from sk8r.core.errors import UndoError, UnsafePathError
 from sk8r.core.project import Project
 from sk8r.core.undo.models import UndoPlan
+from sk8r.core.undo.resolve import recovery_digest
 
 
 def _format_undo_plan_lines(plan: UndoPlan) -> list[str]:
@@ -106,17 +107,50 @@ def cmd_undo_restore(project: Project, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _approve_resolve(
+    project: Project,
+    record_ids: tuple[str, ...] | None,
+    args: argparse.Namespace,
+) -> tuple[str | None, dict[str, object] | None]:
+    if not args.yes or args.dry_run:
+        return args.expect_digest, None
+    if not record_ids and not args.resolve_all:
+        raise CliUsageError("Specify `--id <record_id>` or `--all` with `--yes`.")
+    preview, _, _ = project.undo.resolve_recovery_markers(
+        record_ids=record_ids,
+        resolve_all=bool(args.resolve_all),
+        dry_run=True,
+        expect_digest=args.expect_digest,
+    )
+    if not preview or (not record_ids and args.expect_digest is None):
+        return args.expect_digest, None
+    digest = recovery_digest(preview)
+    action_payload: dict[str, object] = {
+        "action": "undo.resolve",
+        "project_root": str(project.project_root),
+        "record_ids": [marker.record_id for marker in preview],
+        "markers_digest": digest,
+    }
+    enforce_before_action(project, "undo resolve", action_payload)
+    return digest, action_payload
+
+
 def cmd_undo_resolve(project: Project, args: argparse.Namespace) -> int:
     record_ids = tuple(args.record_ids) if args.record_ids else None
-    if args.yes and not args.dry_run and not record_ids and not args.resolve_all:
-        raise CliUsageError("Specify `--id <record_id>` or `--all` with `--yes`.")
+    digest, action_payload = _approve_resolve(project, record_ids, args)
     targets, corrupt, cleared = project.undo.resolve_recovery_markers(
         record_ids=record_ids,
         resolve_all=bool(args.resolve_all),
         confirmed=bool(args.yes),
         dry_run=bool(args.dry_run),
+        expect_digest=digest,
     )
-    all_cleared = bool(args.dry_run) or len(cleared) == len(targets)
+    after_failures = (
+        dispatch_after_action(project, action_payload) if action_payload is not None and cleared else ()
+    )
+    corrupt_left = bool(corrupt) and not record_ids and not args.dry_run
+    ok = bool(args.dry_run) or (len(cleared) == len(targets) and not corrupt_left)
+    markers_digest = recovery_digest(targets)
     if not targets and not corrupt:
         lines = ["No unresolved recovery markers."]
     elif args.dry_run:
@@ -125,6 +159,8 @@ def cmd_undo_resolve(project: Project, args: argparse.Namespace) -> int:
             lines.append(
                 f"[would-clear] {marker.record_id} {marker.kind} {marker.relative_path} ({marker.reason})"
             )
+        if targets:
+            lines.append(f"Digest: {markers_digest}")
     else:
         lines = [f"Cleared {len(cleared)} of {len(targets)} recovery marker(s)."]
         for marker in targets:
@@ -132,9 +168,14 @@ def cmd_undo_resolve(project: Project, args: argparse.Namespace) -> int:
             lines.append(f"[{tag}] {marker.record_id} {marker.kind} {marker.relative_path}")
     for bad_path in corrupt:
         lines.append(f"[corrupt] {bad_path.name} (inspect and remove manually)")
+    if corrupt_left:
+        lines.append(f"Incomplete: {len(corrupt)} corrupt recovery marker(s) still need attention.")
+    for failure in after_failures:
+        lines.append(f"[warn] {failure.name} ({failure.stage}): {failure.reason}")
     payload = {
-        "ok": all_cleared,
+        "ok": ok,
         "dry_run": bool(args.dry_run),
+        "markers_digest": markers_digest,
         "cleared_ids": list(cleared),
         "markers": [
             {
@@ -150,5 +191,9 @@ def cmd_undo_resolve(project: Project, args: argparse.Namespace) -> int:
         ],
         "corrupt_markers": [str(p) for p in corrupt],
     }
+    if after_failures:
+        payload["extension_failures"] = [
+            {"name": f.name, "stage": f.stage, "reason": f.reason} for f in after_failures
+        ]
     emit_output(lines, payload, as_json=args.json)
-    return EXIT_OK if all_cleared else EXIT_ERROR
+    return EXIT_OK if ok else EXIT_ERROR

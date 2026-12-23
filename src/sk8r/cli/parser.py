@@ -284,5 +284,6 @@ def build_parser() -> argparse.ArgumentParser:
     resolve_group.add_argument("--all", dest="resolve_all", action="store_true")
     undo_resolve_p.add_argument("--yes", action="store_true")
     undo_resolve_p.add_argument("--dry-run", action="store_true")
+    undo_resolve_p.add_argument("--expect-digest", default=None)
 
     return parser

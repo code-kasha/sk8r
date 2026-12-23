@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/undo.md
@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Any
 
 from sk8r.core.errors import (
-    ConfirmationRequiredError,
     NonRegularFileError,
     UndoError,
     UnsafePathError,
@@ -26,7 +25,7 @@ from sk8r.core.safewrite.snapshot import WriteReceipt
 
 RECOVERY_PREFIX = "recovery-"
 RECOVERY_SUFFIX = ".json"
-_VALID_RECORD_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+VALID_RECORD_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
 def _backup_note(receipt: WriteReceipt) -> str:
@@ -204,7 +203,7 @@ def load_recovery_markers(
         kind = obj.get("kind")
         if (
             not isinstance(record_id, str)
-            or not _VALID_RECORD_ID_RE.fullmatch(record_id)
+            or not VALID_RECORD_ID_RE.fullmatch(record_id)
             or record_id in (".", "..")
             or path.name != f"{RECOVERY_PREFIX}{record_id}{RECOVERY_SUFFIX}"
             or not isinstance(rel_path, str)
@@ -235,65 +234,3 @@ def load_recovery_markers(
             )
         )
     return tuple(markers), tuple(corrupt)
-
-
-def validate_record_id(record_id: str) -> str:
-    if not record_id or record_id in (".", "..") or not _VALID_RECORD_ID_RE.fullmatch(record_id):
-        raise UndoError(
-            f"sk8r: invalid recovery record ID `{record_id}`.",
-            message_id="core.20k",
-        )
-    return record_id
-
-
-def resolve_recovery_markers(
-    unfinished_dir: Path,
-    *,
-    record_ids: tuple[str, ...] | None = None,
-    resolve_all: bool = False,
-    confirmed: bool = False,
-    dry_run: bool = False,
-    recorded_ids: set[str] | None = None,
-) -> tuple[tuple[RecoveryMarker, ...], tuple[Path, ...], tuple[str, ...]]:
-    markers, corrupt = load_recovery_markers(unfinished_dir, recorded_ids=recorded_ids)
-    by_id = {m.record_id: m for m in markers}
-    if record_ids:
-        selected: list[RecoveryMarker] = []
-        seen: set[str] = set()
-        for raw_id in record_ids:
-            rid = validate_record_id(raw_id)
-            if rid in seen:
-                continue
-            seen.add(rid)
-            if rid not in by_id:
-                raise UndoError(
-                    f"sk8r: no unresolved recovery marker found for `{rid}`.",
-                    message_id="core.20k",
-                )
-            selected.append(by_id[rid])
-        targets = tuple(selected)
-    elif resolve_all or not confirmed or dry_run:
-        targets = markers
-    else:
-        raise UndoError(
-            "sk8r: specify `--id <record_id>` or `--all` to resolve recovery markers.",
-            message_id="core.20k",
-        )
-
-    if not targets or dry_run:
-        return targets, corrupt, ()
-    if not confirmed:
-        raise ConfirmationRequiredError(
-            "sk8r: nothing changed. Inspect the unresolved recovery markers first, then confirm with `--yes` and `--id` or `--all`.",
-            message_id="core.08b",
-        )
-    state_dir = unfinished_dir.parent
-    cleared_ids: list[str] = []
-    for marker in targets:
-        try:
-            assert_safe_private_path(state_dir, marker.marker_path, check_target=True)
-            marker.marker_path.unlink()
-            cleared_ids.append(marker.record_id)
-        except (OSError, UnsafePathError):
-            pass
-    return targets, corrupt, tuple(cleared_ids)

@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/undo.md
@@ -19,6 +19,7 @@ from sk8r.core.undo.apply import apply_single_record
 from sk8r.core.undo.history import (
     append_history_files,
     append_history_jsonl,
+    encode_history_entry,
     history_digest,
     load_active_history,
     preflight_history_writable,
@@ -37,8 +38,8 @@ from sk8r.core.undo.recovery import (
     build_post_commit_undo_error,
     clear_recovery_marker,
     load_recovery_markers,
-    resolve_recovery_markers,
 )
+from sk8r.core.undo.resolve import resolve_recovery_markers
 
 
 class UndoStore:
@@ -74,6 +75,8 @@ class UndoStore:
             existing_ids = self._id_index.sync(self.history_file)
         except UnsafePathError:
             existing_ids = set()
+        except UndoError:
+            existing_ids = self._id_index.own_ids()
         if receipt.record_id in existing_ids:
             clear_recovery_marker(self.unfinished_dir, receipt.record_id)
             return None
@@ -101,13 +104,11 @@ class UndoStore:
         primary_ok, redundancy_ok, exc = append_history_files(
             self.undo_dir, self.history_file, self.last_good_file, entry
         )
-        if primary_ok and redundancy_ok:
-            self._id_index.add(record.record_id)
-            clear_recovery_marker(self.unfinished_dir, record.record_id)
-            return record
         if primary_ok:
-            self._id_index.add(record.record_id)
+            self._id_index.note_append(self.history_file, record.record_id, encode_history_entry(entry))
             clear_recovery_marker(self.unfinished_dir, record.record_id)
+        if primary_ok and redundancy_ok:
+            return record
         raise build_post_commit_undo_error(
             self.unfinished_dir,
             receipt,
@@ -127,7 +128,10 @@ class UndoStore:
         )
 
     def list_recovery_markers(self) -> tuple[tuple[RecoveryMarker, ...], tuple[Path, ...]]:
-        recorded_ids = self._id_index.sync(self.history_file)
+        try:
+            recorded_ids = self._id_index.sync(self.history_file)
+        except UndoError:
+            recorded_ids = set()
         return load_recovery_markers(self.unfinished_dir, recorded_ids=recorded_ids)
 
     def resolve_recovery_markers(
@@ -137,6 +141,7 @@ class UndoStore:
         resolve_all: bool = False,
         confirmed: bool = False,
         dry_run: bool = False,
+        expect_digest: str | None = None,
     ) -> tuple[tuple[RecoveryMarker, ...], tuple[Path, ...], tuple[str, ...]]:
         def _run() -> tuple[tuple[RecoveryMarker, ...], tuple[Path, ...], tuple[str, ...]]:
             return resolve_recovery_markers(
@@ -145,6 +150,7 @@ class UndoStore:
                 resolve_all=resolve_all,
                 confirmed=confirmed,
                 dry_run=dry_run,
+                expect_digest=expect_digest,
                 recorded_ids=self._id_index.sync(self.history_file),
             )
 

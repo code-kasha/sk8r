@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Carbon (High), Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/INDEX.md
@@ -134,7 +134,7 @@ class CoreReviewFixesTests(unittest.TestCase):
             ]
             self.assertEqual(len(dir_records_after), 1)
 
-    def test_undo_resolve_cli_unblocks_path_and_history_index_scales_incrementally(self) -> None:
+    def test_undo_resolve_cli_unblocks_path_and_history_index_follows_the_file(self) -> None:
         def run_cli(argv: list[str]) -> tuple[int, dict[str, object]]:
             out_buf = io.StringIO()
             err_buf = io.StringIO()
@@ -155,14 +155,17 @@ class CoreReviewFixesTests(unittest.TestCase):
             fresh_undo = UndoStore(root, state_dir=state, writer=project.writer)
             self.assertIsNone(fresh_undo.record_receipt(first))
             self.assertEqual(fresh_undo._id_index.full_scans, 1)
+            before = project.undo._id_index.full_scans
             project.writer.write_text("note.txt", "v4")
+            project.writer.write_text("note.txt", "v5")
+            self.assertEqual(project.undo._id_index.full_scans, before)
             fresh_undo._id_index.sync(fresh_undo.history_file)
-            self.assertEqual(fresh_undo._id_index.full_scans, 1)
-            self.assertGreaterEqual(fresh_undo._id_index.incremental_reads, 1)
+            fresh_undo._id_index.sync(fresh_undo.history_file)
+            self.assertEqual(fresh_undo._id_index.full_scans, 2)
 
             fresh_undo.history_file.write_text("", encoding="utf-8")
             self.assertEqual(fresh_undo._id_index.sync(fresh_undo.history_file), set())
-            self.assertEqual(fresh_undo._id_index.full_scans, 2)
+            self.assertEqual(fresh_undo._id_index.full_scans, 3)
 
             eof_rec = json.dumps(
                 {
