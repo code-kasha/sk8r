@@ -150,7 +150,7 @@ class CliExtGuardTests(unittest.TestCase):
                 _FakeEntryPoint("dup", "pkg1:dup", lambda: good_ext),
                 _FakeEntryPoint("dup", "pkg2:dup", lambda: good_ext),
             )
-            with patch("sk8r.cli.ext_loader.discover_extension_entry_points", return_value=fake_eps):
+            with patch("sk8r.cli.extensions.loader.discover_extension_entry_points", return_value=fake_eps):
                 code, _, err = _run_cli([*base, "--ext", "good", "--ext", "missing", "ext", "list"])
                 self.assertEqual(code, EXIT_ERROR)
                 self.assertEqual(_parse_json(err)["error"], "ExtensionError")
@@ -238,7 +238,7 @@ class CliExtGuardTests(unittest.TestCase):
                 _FakeEntryPoint("flip1", "fake:flip1", lambda: _FlipExt(["flip1", "other"])),
                 _FakeEntryPoint("flip2", "fake:flip2", lambda: _FlipExt(["other", "flip2"])),
             )
-            with patch("sk8r.cli.ext_loader.discover_extension_entry_points", return_value=fake_eps):
+            with patch("sk8r.cli.extensions.loader.discover_extension_entry_points", return_value=fake_eps):
                 code, out, err = _run_cli([*base, "--ext", "xb", "log", "append", "nope"])
                 self.assertEqual((code, out), (EXIT_ERROR, ""))
                 self.assertEqual(_parse_json(err)["error"], "ExtensionError")

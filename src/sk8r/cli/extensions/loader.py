@@ -13,8 +13,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, cast
 
-from sk8r.cli.ext_guard import run_contained, trusted_search_paths
-from sk8r.cli.ext_sanitize import wrap_extension
+from sk8r.cli.extensions.guard import run_contained, trusted_search_paths
+from sk8r.cli.extensions.sanitize import wrap_extension
 from sk8r.cli.models import CliUsageError
 from sk8r.core.connection.models import Extension, ExtensionFailure
 from sk8r.core.errors import ExtensionError

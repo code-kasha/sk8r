@@ -6,7 +6,7 @@
 
 It keeps `sk8r.core` completely untouched and independent of terminal frameworks or AI clients: mutating workflows enforce fail-closed confirmation, locking, drift detection, local-mode isolation, and optional extension `before_action` gates via `Project` and the CLI safety guards, emit sanitized terminal text or pure-ASCII JSON, and return deterministic exit codes.
 
-**Layout:** Package (`cli/`) divided by domain — exit codes and CLI usage error (`models.py`), pure `argparse` tree (`parser.py`), text/JSON output and model serializers (`format.py`), read-only inspection and offline docs (`inspect_cmds.py`), setup lifecycle (`setup_cmds.py`), Pulse and log commands (`records_cmds.py`), undo commands (`undo_cmds.py`), safe local commits (`git_cmds.py`), extension execution/exception isolation (`ext_guard.py`), extension metadata and callback return sanitization (`ext_sanitize.py`), trusted extension discovery and lifecycle helpers (`ext_loader.py`), extension inspection/run commands (`ext_cmds.py`), and exit-code dispatch (`app.py`), plus `src/sk8r/__main__.py`.
+**Layout:** Package (`cli/`) divided cleanly into core plumbing (`models.py`, `parser.py`, `format.py`, `app.py`), command handlers under `commands/` (`inspect.py`, `setup.py`, `guard.py`, `records.py`, `undo.py`, `commit.py`), and the isolated extension trust boundary under `extensions/` (`guard.py`, `sanitize.py`, `loader.py`, `commands.py`), plus `src/sk8r/__main__.py`.
 
 ## Minimal runnable example
 
@@ -119,40 +119,40 @@ Global flags (`--project`, `--state-dir`, `--local`, `--json`, repeatable `--ext
 | `undo_record_to_dict` | `format.py` | CLI-D2 |
 | `damaged_record_to_dict` | `format.py` | CLI-D2 |
 | `undo_plan_digest` | `format.py` | CLI-D2, CLI-D3 |
-| `guard_decision_to_dict` | `guard_cmds.py` | CLI-D2 |
-| `cmd_guard_check` | `guard_cmds.py` | CLI-D1, CLI-D4 |
+| `guard_decision_to_dict` | `commands/guard.py` | CLI-D2 |
+| `cmd_guard_check` | `commands/guard.py` | CLI-D1, CLI-D4 |
 | `undo_plan_to_dict` | `format.py` | CLI-D2, CLI-D3 |
 | `undo_result_to_dict` | `format.py` | CLI-D2, CLI-D4 |
-| `cmd_doctor` | `inspect_cmds.py` | CLI-D1, CLI-D2, CLI-D4 |
-| `cmd_status` | `inspect_cmds.py` | CLI-D1, CLI-D2 |
-| `cmd_docs_list` | `inspect_cmds.py` | CLI-D1, CLI-D2, Q2 |
-| `cmd_docs_read` | `inspect_cmds.py` | CLI-D1, CLI-D2, CLI-D4, Q2 |
-| `resolve_setup_mode` | `setup_cmds.py` | CLI-D3, Q3 |
-| `cmd_setup_plan` | `setup_cmds.py` | CLI-D3 |
-| `cmd_setup_check` | `setup_cmds.py` | CLI-D3, CLI-D4 |
-| `cmd_setup_apply` | `setup_cmds.py` | CLI-D3, CLI-D4, Q3 |
-| `cmd_pulse_read` | `records_cmds.py` | CLI-D1, CLI-D2 |
-| `cmd_pulse_set` | `records_cmds.py` | CLI-D3, CLI-D4, Q4 |
-| `cmd_log_read` | `records_cmds.py` | CLI-D2, CLI-D4 |
-| `cmd_log_append` | `records_cmds.py` | CLI-D2, CLI-D3 |
-| `cmd_undo_list` | `undo_cmds.py` | CLI-D2, CLI-D3 |
-| `cmd_undo_preview` | `undo_cmds.py` | CLI-D2, CLI-D3 |
-| `cmd_undo_restore` | `undo_cmds.py` | CLI-D3, CLI-D4 |
-| `commit_to_dict` | `git_cmds.py` | CLI-D2, CLI-D5 |
-| `cmd_commit` | `git_cmds.py` | CLI-D3, CLI-D5 |
-| `trusted_search_paths` | `ext_guard.py` | CLI-D6 |
-| `scoped_trusted_sys_path` | `ext_guard.py` | CLI-D6 |
-| `safe_text` | `ext_guard.py` | CLI-D6 |
-| `run_contained` | `ext_guard.py` | CLI-D6 |
-| `wrap_extension` | `ext_sanitize.py` | CLI-D6 |
-| `EXTENSION_ENTRY_POINT_GROUP` | `ext_loader.py` | CLI-D6 |
-| `discover_extension_entry_points` | `ext_loader.py` | CLI-D6 |
-| `load_requested_extensions` | `ext_loader.py` | CLI-D6, Q6 |
-| `enforce_before_action` | `ext_loader.py` | CLI-D5, CLI-D6 |
-| `dispatch_after_action` | `ext_loader.py` | CLI-D5, CLI-D6 |
-| `ext_list_to_dict` | `ext_cmds.py` | CLI-D2, CLI-D6 |
-| `cmd_ext_list` | `ext_cmds.py` | CLI-D2, CLI-D4, CLI-D6, Q6 |
-| `cmd_ext_run` | `ext_cmds.py` | CLI-D2, CLI-D4, CLI-D6 |
+| `cmd_doctor` | `commands/inspect.py` | CLI-D1, CLI-D2, CLI-D4 |
+| `cmd_status` | `commands/inspect.py` | CLI-D1, CLI-D2 |
+| `cmd_docs_list` | `commands/inspect.py` | CLI-D1, CLI-D2, Q2 |
+| `cmd_docs_read` | `commands/inspect.py` | CLI-D1, CLI-D2, CLI-D4, Q2 |
+| `resolve_setup_mode` | `commands/setup.py` | CLI-D3, Q3 |
+| `cmd_setup_plan` | `commands/setup.py` | CLI-D3 |
+| `cmd_setup_check` | `commands/setup.py` | CLI-D3, CLI-D4 |
+| `cmd_setup_apply` | `commands/setup.py` | CLI-D3, CLI-D4, Q3 |
+| `cmd_pulse_read` | `commands/records.py` | CLI-D1, CLI-D2 |
+| `cmd_pulse_set` | `commands/records.py` | CLI-D3, CLI-D4, Q4 |
+| `cmd_log_read` | `commands/records.py` | CLI-D2, CLI-D4 |
+| `cmd_log_append` | `commands/records.py` | CLI-D2, CLI-D3 |
+| `cmd_undo_list` | `commands/undo.py` | CLI-D2, CLI-D3 |
+| `cmd_undo_preview` | `commands/undo.py` | CLI-D2, CLI-D3 |
+| `cmd_undo_restore` | `commands/undo.py` | CLI-D3, CLI-D4 |
+| `commit_to_dict` | `commands/commit.py` | CLI-D2, CLI-D5 |
+| `cmd_commit` | `commands/commit.py` | CLI-D3, CLI-D5 |
+| `trusted_search_paths` | `extensions/guard.py` | CLI-D6 |
+| `scoped_trusted_sys_path` | `extensions/guard.py` | CLI-D6 |
+| `safe_text` | `extensions/guard.py` | CLI-D6 |
+| `run_contained` | `extensions/guard.py` | CLI-D6 |
+| `wrap_extension` | `extensions/sanitize.py` | CLI-D6 |
+| `EXTENSION_ENTRY_POINT_GROUP` | `extensions/loader.py` | CLI-D6 |
+| `discover_extension_entry_points` | `extensions/loader.py` | CLI-D6 |
+| `load_requested_extensions` | `extensions/loader.py` | CLI-D6, Q6 |
+| `enforce_before_action` | `extensions/loader.py` | CLI-D5, CLI-D6 |
+| `dispatch_after_action` | `extensions/loader.py` | CLI-D5, CLI-D6 |
+| `ext_list_to_dict` | `extensions/commands.py` | CLI-D2, CLI-D6 |
+| `cmd_ext_list` | `extensions/commands.py` | CLI-D2, CLI-D4, CLI-D6, Q6 |
+| `cmd_ext_run` | `extensions/commands.py` | CLI-D2, CLI-D4, CLI-D6 |
 | `build_project` | `app.py` | CLI-D1, CLI-D3, CLI-D6, Q2, Q3, Q6 |
 | `dispatch` | `app.py` | CLI-D1, CLI-D6, Q2 |
 | `main` | `app.py` | CLI-D1, CLI-D4 |

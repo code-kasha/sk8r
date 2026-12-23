@@ -62,7 +62,7 @@ print(decision.allowed, decision.code, decision.reason)
 
 ### GUARD-D3: Actionable refusals naming project leads and next steps
 
-- **Where:** `models.py` (`GuardDecision`), `policy.py` (`check_guard`), `cli/guard_cmds.py` (`cmd_guard_check`).
+- **Where:** `models.py` (`GuardDecision`), `policy/evaluate.py` (`check_guard`), `cli/commands/guard.py` (`cmd_guard_check`).
 - **Problem:** Opaque refusals leave an unlisted or blocked agent stuck without knowing who owns the project or how to route a read-only proposal.
 - **Chosen design:** Every `GuardDecision` carries `allowed`, `code`, `reason`, `leads`, `next_step`, `agreement_path`, and `target_path`. Unlisted models and protected-path denials explicitly name the active project lead(s) and direct the caller to send a read-only proposal or draft instead of writing. `[Intent]` `[Tested: test_guard_allows_listed_model_and_blocks_unlisted_naming_leads]` `[Tested: test_cli_guard_check_and_explicit_setup_mode]`
 - **Ruled out:** Returning a bare boolean or generic permission error without routing information.

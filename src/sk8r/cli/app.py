@@ -10,22 +10,29 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 
-from sk8r.cli.ext_cmds import cmd_ext_list, cmd_ext_run
-from sk8r.cli.ext_loader import load_requested_extensions
-from sk8r.cli.format import emit_error
-from sk8r.cli.git_cmds import cmd_commit
-from sk8r.cli.guard_cmds import cmd_guard_check
-from sk8r.cli.inspect_cmds import cmd_docs_list, cmd_docs_read, cmd_doctor, cmd_status
-from sk8r.cli.models import EXIT_ERROR, EXIT_USAGE, CliUsageError
-from sk8r.cli.parser import build_parser
-from sk8r.cli.records_cmds import cmd_log_append, cmd_log_read, cmd_pulse_read, cmd_pulse_set
-from sk8r.cli.setup_cmds import (
+from sk8r.cli.commands import (
+    cmd_commit,
+    cmd_docs_list,
+    cmd_docs_read,
+    cmd_doctor,
+    cmd_guard_check,
+    cmd_log_append,
+    cmd_log_read,
+    cmd_pulse_read,
+    cmd_pulse_set,
     cmd_setup_apply,
     cmd_setup_check,
     cmd_setup_plan,
+    cmd_status,
+    cmd_undo_list,
+    cmd_undo_preview,
+    cmd_undo_restore,
     resolve_setup_mode,
 )
-from sk8r.cli.undo_cmds import cmd_undo_list, cmd_undo_preview, cmd_undo_restore
+from sk8r.cli.extensions import cmd_ext_list, cmd_ext_run, load_requested_extensions
+from sk8r.cli.format import emit_error
+from sk8r.cli.models import EXIT_ERROR, EXIT_USAGE, CliUsageError
+from sk8r.cli.parser import build_parser
 from sk8r.core.errors import ConfirmationRequiredError, Sk8rError
 from sk8r.core.project import Project
 

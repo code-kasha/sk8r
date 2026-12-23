@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import argparse
 
-from sk8r.cli.ext_loader import dispatch_after_action, enforce_before_action
+from sk8r.cli.extensions.loader import dispatch_after_action, enforce_before_action
 from sk8r.cli.format import (
     damaged_record_to_dict,
     emit_output,

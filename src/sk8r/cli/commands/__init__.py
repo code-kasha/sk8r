@@ -1,0 +1,42 @@
+"""
+Written by: Gemini 4 Neon
+Reviewed by: Gemini 4 Neon
+Date: 2026-12-23
+Docs: src/sk8r/docs/code/cli.md
+"""
+
+from __future__ import annotations
+
+from sk8r.cli.commands.commit import cmd_commit, commit_to_dict
+from sk8r.cli.commands.guard import cmd_guard_check, guard_decision_to_dict
+from sk8r.cli.commands.inspect import cmd_docs_list, cmd_docs_read, cmd_doctor, cmd_status
+from sk8r.cli.commands.records import cmd_log_append, cmd_log_read, cmd_pulse_read, cmd_pulse_set
+from sk8r.cli.commands.setup import (
+    cmd_setup_apply,
+    cmd_setup_check,
+    cmd_setup_plan,
+    resolve_setup_mode,
+)
+from sk8r.cli.commands.undo import cmd_undo_list, cmd_undo_preview, cmd_undo_restore
+
+__all__ = [
+    "cmd_commit",
+    "cmd_docs_list",
+    "cmd_docs_read",
+    "cmd_doctor",
+    "cmd_guard_check",
+    "cmd_log_append",
+    "cmd_log_read",
+    "cmd_pulse_read",
+    "cmd_pulse_set",
+    "cmd_setup_apply",
+    "cmd_setup_check",
+    "cmd_setup_plan",
+    "cmd_status",
+    "cmd_undo_list",
+    "cmd_undo_preview",
+    "cmd_undo_restore",
+    "commit_to_dict",
+    "guard_decision_to_dict",
+    "resolve_setup_mode",
+]
