@@ -128,6 +128,7 @@ Global flags (`--project`, `--state-dir`, `--local`, `--json`, repeatable `--ext
 | `cmd_doctor` | `commands/inspect.py` | CLI-D1, CLI-D2, CLI-D4 |
 | `cmd_status` | `commands/inspect.py` | CLI-D1, CLI-D2 |
 | `workspace_status_to_dict` | `commands/inspect.py` | CLI-D2 |
+| `format_workspace_status_lines` | `commands/inspect.py` | CLI-D2 |
 | `cmd_workspace_status` | `commands/inspect.py` | CLI-D1, CLI-D2, Q2 |
 | `handoff_summary_to_dict` | `commands/handoff.py` | CLI-D2 |
 | `handoff_to_dict` | `commands/handoff.py` | CLI-D2 |

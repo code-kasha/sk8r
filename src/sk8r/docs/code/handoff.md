@@ -8,7 +8,7 @@ For CLI examples, see the [handoff guide](../using/handoff.md).
 
 It separates metadata-only projections (`HandoffSummary`) from full handoff records (`Handoff`) so agents and workspace summaries can inspect open handoffs without hydrating full bodies, and keeps filesystem guarantees strictly inside the Markdown backend so future SQLite or `sk8-pg` backends can plug in cleanly.
 
-**Layout:** Package (`handoff/`) split into immutable data shapes & validation (`models.py`), storage protocol & backend registry (`protocol.py`), pure Markdown codec (`markdown_codec.py`), `SafeFileWriter`-backed Markdown storage (`markdown_storage.py`), high-level orchestration (`service.py`), and curated re-exports (`__init__.py`).
+**Layout:** Package (`handoff/`) split into backend-agnostic domain (`models.py`, `protocol.py`, `service.py`), storage adapters under `adapters/` (`adapters/markdown/codec.py`, `adapters/markdown/storage.py`), and curated re-exports (`__init__.py`).
 
 ## Minimal runnable example
 
@@ -58,17 +58,17 @@ with TemporaryDirectory() as folder:
 | `register_storage_backend` | `protocol.py` | HANDOFF-D2 |
 | `get_storage_backend` | `protocol.py` | HANDOFF-D2 |
 | `list_storage_backends` | `protocol.py` | HANDOFF-D2 |
-| `render_handoff_markdown` | `markdown_codec.py` | HANDOFF-D3 |
-| `parse_handoff_summary` | `markdown_codec.py` | HANDOFF-D2, HANDOFF-D3 |
-| `parse_handoff_markdown` | `markdown_codec.py` | HANDOFF-D3 |
-| `DEFAULT_HANDOFFS_REL` | `markdown_storage.py` | HANDOFF-D3 |
-| `MarkdownHandoffStorage` | `markdown_storage.py` | HANDOFF-D3 |
-| `MarkdownHandoffStorage.write` | `markdown_storage.py` | HANDOFF-D3 |
-| `MarkdownHandoffStorage.read` | `markdown_storage.py` | HANDOFF-D3 |
-| `MarkdownHandoffStorage.list_summaries` | `markdown_storage.py` | HANDOFF-D2, HANDOFF-D3, Q1 |
-| `MarkdownHandoffStorage.latest` | `markdown_storage.py` | HANDOFF-D2, HANDOFF-D3 |
-| `MarkdownHandoffStorage.count_open` | `markdown_storage.py` | HANDOFF-D2, HANDOFF-D3, Q1 |
-| `MarkdownHandoffStorage.update_status` | `markdown_storage.py` | HANDOFF-D1, HANDOFF-D3 |
+| `render_handoff_markdown` | `adapters/markdown/codec.py` | HANDOFF-D3 |
+| `parse_handoff_summary` | `adapters/markdown/codec.py` | HANDOFF-D2, HANDOFF-D3 |
+| `parse_handoff_markdown` | `adapters/markdown/codec.py` | HANDOFF-D3 |
+| `DEFAULT_HANDOFFS_REL` | `adapters/markdown/storage.py` | HANDOFF-D3 |
+| `MarkdownHandoffStorage` | `adapters/markdown/storage.py` | HANDOFF-D3 |
+| `MarkdownHandoffStorage.write` | `adapters/markdown/storage.py` | HANDOFF-D3 |
+| `MarkdownHandoffStorage.read` | `adapters/markdown/storage.py` | HANDOFF-D3 |
+| `MarkdownHandoffStorage.list_summaries` | `adapters/markdown/storage.py` | HANDOFF-D2, HANDOFF-D3, Q1 |
+| `MarkdownHandoffStorage.latest` | `adapters/markdown/storage.py` | HANDOFF-D2, HANDOFF-D3 |
+| `MarkdownHandoffStorage.count_open` | `adapters/markdown/storage.py` | HANDOFF-D2, HANDOFF-D3, Q1 |
+| `MarkdownHandoffStorage.update_status` | `adapters/markdown/storage.py` | HANDOFF-D1, HANDOFF-D3 |
 | `HandoffService` | `service.py` | HANDOFF-D1, HANDOFF-D2 |
 | `HandoffService.create` | `service.py` | HANDOFF-D1 |
 | `HandoffService.read` | `service.py` | HANDOFF-D2 |
@@ -96,7 +96,7 @@ with TemporaryDirectory() as folder:
 
 ### HANDOFF-D3: Markdown default backend with `SafeFileWriter` safety and header-only reads
 
-- **Where:** `markdown_codec.py`, `markdown_storage.py` (`MarkdownHandoffStorage`, `DEFAULT_HANDOFFS_REL`).
+- **Where:** `adapters/markdown/codec.py`, `adapters/markdown/storage.py` (`MarkdownHandoffStorage`, `DEFAULT_HANDOFFS_REL`).
 - **Problem:** Default storage must be zero-dependency, human-readable, safe under `local_mode`, and resistant to symlinks, path traversal, and oversized files.
 - **Chosen design:** Store one Markdown file per handoff under `.sk8r/handoffs/` (configurable via `[project] handoffs`, or inside `state_dir` when `local_mode=True`), performing all writes through `SafeFileWriter` (`local_state=self.local_mode`) and refusing symlinks/non-regular files. `list_summaries()` and `count_open()` read only the bounded `--- ... ---` header block without loading the body. `[Intent]` `[Tested: test_handoff_lifecycle_header_only_reads_and_storage_seam]` `[Tested: test_handoff_local_mode_isolation_and_symlink_rejection]`
 - **Ruled out:** Shipping a SQLite backend before demonstrated need or storing all handoffs in a single mutable monolithic file.

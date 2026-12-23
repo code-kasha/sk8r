@@ -6,7 +6,7 @@
 
 Project configuration (`sk8r.toml`) is treated as potentially untrusted: it may override non-safety settings or tighten safety guards, but it can never loosen a user's safety baseline or override `[messages]` wording.
 
-**Layout:** Package (`settings/`) split into two halves — schema & layered store (`models.py`, `defaults.py`, `validate.py`, `store.py`) and zero-dependency TOML tooling (`toml_render.py`, `toml_scan.py`, `toml_layout.py`, `toml_patch.py`).
+**Layout:** Package (`settings/`) split into two halves — schema & layered store (`models.py`, `defaults.py`, `validate.py`, `store.py`) and zero-dependency TOML tooling under `toml/` (`toml/render.py`, `toml/scan.py`, `toml/layout.py`, `toml/patch.py`).
 
 ## Minimal runnable example
 
@@ -43,10 +43,10 @@ Read the eight implementation files in this order:
    - **Invariants:** Project config can tighten `safety.*` (`safety_rank(project) >= safety_rank(baseline)`) but never loosen it; project `[messages]` is always rejected; `catalogue.apply_user_overrides()` runs only after full validation succeeds (`SET-D4`, `Q3`).
    - **Safe edit boundaries:** Adding new core specs or provenance helpers is safe; never bypass `safety_rank` checks or allow project `[messages]`.
    - **Verify:** `test_project_overrides_user_defaults_but_cannot_loosen_safety_or_messages`, `test_validation_catches_typos_bad_types_and_bad_toml_without_guessing`.
-5. `toml_render.py` — Stdlib-only TOML emitter (`toml_key`, `toml_value`, `dump_toml`) and config diffing (`diff_config_dicts`). Always verifies emitted TOML with `tomllib.loads()` (`Q9`).
-6. `toml_scan.py` — Single-pass lexical scanner (`TomlAssignment`, `line_eol_split`, `parse_toml_key_path`, `find_key_eq`, `scan_toml_segment`, `parse_table_header`) tracking strings, multiline quotes, bracket nesting, and `#` comments (`Q5`, `Q6`).
-7. `toml_layout.py` — `TomlLayout` and `scan_toml_layout()`, mapping table spans and key assignments while flagging ambiguous/multiline entries without failing untouched keys (`Q7`).
-8. `toml_patch.py` *(high-stakes config editor)* — `patch_toml_preserving_comments()` for conservative in-place updates.
+5. `toml/render.py` — Stdlib-only TOML emitter (`toml_key`, `toml_value`, `dump_toml`) and config diffing (`diff_config_dicts`). Always verifies emitted TOML with `tomllib.loads()` (`Q9`).
+6. `toml/scan.py` — Single-pass lexical scanner (`TomlAssignment`, `line_eol_split`, `parse_toml_key_path`, `find_key_eq`, `scan_toml_segment`, `parse_table_header`) tracking strings, multiline quotes, bracket nesting, and `#` comments (`Q5`, `Q6`).
+7. `toml/layout.py` — `TomlLayout` and `scan_toml_layout()`, mapping table spans and key assignments while flagging ambiguous/multiline entries without failing untouched keys (`Q7`).
+8. `toml/patch.py` *(high-stakes config editor)* — `patch_toml_preserving_comments()` for conservative in-place updates.
    - **Invariants:** Preserves CRLF/LF and inline `#` comments, refuses unsafe inline tables or multiline edits instead of discarding formatting, and verifies `tomllib.loads(patched) == desired_data` before returning (`SET-D5`, `Q8`).
    - **Safe edit boundaries:** Supporting additional safe single-line types is fine; never remove the parse-back equality check.
    - **Verify:** `test_toml_patch_preserves_comments_crlf_and_refuses_unsafe_inline_tables`.
@@ -72,20 +72,20 @@ External callers import the public API (`SUPPORTED_SCHEMA_VERSION`, `LoadedSetti
 | `SettingsStore.specs` | `store.py` | SET-D2 |
 | `SettingsStore.load` | `store.py` | SET-D4, Q2, Q3 |
 | `SettingsStore._raise_for_problems` | `store.py` | SET-D3, SET-D4, Q4 |
-| `toml_key` | `toml_render.py` | SET-D5 |
-| `toml_value` | `toml_render.py` | SET-D5, Q1 |
-| `dump_toml` | `toml_render.py` | SET-D5, Q9 |
-| `diff_config_dicts` | `toml_render.py` | SET-D5 |
-| `TomlAssignment` | `toml_scan.py` | SET-D5, Q7 |
-| `line_eol_split` | `toml_scan.py` | SET-D5 |
-| `parse_toml_key_path` | `toml_scan.py` | SET-D5 |
-| `find_key_eq` | `toml_scan.py` | SET-D5 |
-| `scan_toml_segment` | `toml_scan.py` | SET-D5, Q5 |
-| `parse_table_header` | `toml_scan.py` | SET-D5, Q6 |
-| `TomlLayout` | `toml_layout.py` | SET-D5, Q7 |
-| `scan_toml_layout` | `toml_layout.py` | SET-D5, Q6, Q7 |
-| `patch_toml_preserving_comments` | `toml_patch.py` | SET-D5, Q8 |
-| `_assemble_patched_lines` | `toml_patch.py` | SET-D5 |
+| `toml_key` | `toml/render.py` | SET-D5 |
+| `toml_value` | `toml/render.py` | SET-D5, Q1 |
+| `dump_toml` | `toml/render.py` | SET-D5, Q9 |
+| `diff_config_dicts` | `toml/render.py` | SET-D5 |
+| `TomlAssignment` | `toml/scan.py` | SET-D5, Q7 |
+| `line_eol_split` | `toml/scan.py` | SET-D5 |
+| `parse_toml_key_path` | `toml/scan.py` | SET-D5 |
+| `find_key_eq` | `toml/scan.py` | SET-D5 |
+| `scan_toml_segment` | `toml/scan.py` | SET-D5, Q5 |
+| `parse_table_header` | `toml/scan.py` | SET-D5, Q6 |
+| `TomlLayout` | `toml/layout.py` | SET-D5, Q7 |
+| `scan_toml_layout` | `toml/layout.py` | SET-D5, Q6, Q7 |
+| `patch_toml_preserving_comments` | `toml/patch.py` | SET-D5, Q8 |
+| `_assemble_patched_lines` | `toml/patch.py` | SET-D5 |
 
 ## Conscious decisions
 

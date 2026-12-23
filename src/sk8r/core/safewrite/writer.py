@@ -7,7 +7,7 @@ Docs: src/sk8r/docs/code/core/safewrite.md
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
@@ -65,7 +65,7 @@ class SafeFileWriter:
                 callback(receipt)
 
     @contextmanager
-    def lock(self, name: str = "write") -> Iterator[WorkspaceLock]:
+    def lock(self, name: str = "write") -> Generator[WorkspaceLock, None, None]:
         ws_lock = WorkspaceLock(self.locks_dir / f"{name}.lock", timeout_seconds=self.lock_timeout_seconds)
         with ws_lock:
             yield ws_lock

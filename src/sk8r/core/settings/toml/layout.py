@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from sk8r.core.errors import SetupError
-from sk8r.core.settings.toml_scan import (
+from sk8r.core.settings.toml.scan import (
     TomlAssignment,
     find_key_eq,
     line_eol_split,

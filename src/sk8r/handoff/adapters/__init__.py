@@ -1,0 +1,24 @@
+"""
+Written by: Gemini 4 Neon
+Reviewed by: Gemini 4 Neon
+Date: 2026-12-23
+Docs: src/sk8r/docs/code/handoff.md
+"""
+
+from __future__ import annotations
+
+from sk8r.handoff.adapters.markdown import (
+    DEFAULT_HANDOFFS_REL,
+    MarkdownHandoffStorage,
+    parse_handoff_markdown,
+    parse_handoff_summary,
+    render_handoff_markdown,
+)
+
+__all__ = [
+    "DEFAULT_HANDOFFS_REL",
+    "MarkdownHandoffStorage",
+    "parse_handoff_markdown",
+    "parse_handoff_summary",
+    "render_handoff_markdown",
+]

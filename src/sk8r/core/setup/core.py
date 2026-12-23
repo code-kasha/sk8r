@@ -17,8 +17,11 @@ from sk8r.core.errors import SettingsError
 from sk8r.core.paths import resolve_project_path
 from sk8r.core.safewrite.snapshot import FileSnapshot, sha256_bytes, snapshot_file
 from sk8r.core.settings import SUPPORTED_SCHEMA_VERSION, SettingsStore
-from sk8r.core.settings.toml_patch import patch_toml_preserving_comments
-from sk8r.core.settings.toml_render import diff_config_dicts, dump_toml
+from sk8r.core.settings.toml import (
+    diff_config_dicts,
+    dump_toml,
+    patch_toml_preserving_comments,
+)
 from sk8r.core.setup.models import PlannedAction, SetupContext
 
 
