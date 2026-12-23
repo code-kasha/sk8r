@@ -7,5 +7,5 @@ Docs: src/sk8r/docs/INDEX.md
 
 from sk8r import docs
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"
 __all__ = ["__version__", "docs"]
