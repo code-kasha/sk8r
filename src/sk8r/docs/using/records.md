@@ -1,6 +1,6 @@
 # Carry a decision into the next chat
 
-*Scope: this walkthrough shows the end-user flow powered by `sk8r.core`. `RecordsStore` ships today (see [`code/core/records.md`](../code/core/records.md)); live chat/CLI automation below is planned separately.*
+Use the Pulse for the current plan and the log for the rationale behind each decision. When the next session needs a specific action and supporting references, [write a handoff](handoff.md).
 
 Imagine you planned a museum visit for Saturday. The museum is closed that day, so you move the trip to Sunday.
 You haven't checked the trains yet. A new chat should know all three facts without reading the old conversation.
