@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Claude Opus 5.6
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/undo.md
@@ -7,15 +7,18 @@ Docs: src/sk8r/docs/code/core/undo.md
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
+import stat
 import uuid
 from pathlib import Path
 from typing import Any
 
 from sk8r.core.errors import NonRegularFileError, UndoError, UnsafePathError
 from sk8r.core.paths import assert_safe_private_path, ensure_private_dir
+from sk8r.core.safewrite.snapshot import read_regular_bytes
 from sk8r.core.undo.models import VALID_UNDO_KINDS, DamagedRecord, UndoRecord
 from sk8r.core.undo.recovery import RECOVERY_PREFIX, RECOVERY_SUFFIX
 from sk8r.core.undo.verify import validate_committed_integrity
@@ -33,7 +36,7 @@ def history_digest(
         assert_safe_private_path(state_dir, path, check_target=True)
         if path.exists():
             try:
-                data = path.read_bytes()
+                data = read_regular_bytes(path)
             except OSError:
                 hasher.update(b"err:")
                 continue
@@ -61,7 +64,7 @@ def history_digest(
                 hasher.update(marker.name.encode("utf-8"))
                 hasher.update(b":")
                 try:
-                    hasher.update(marker.read_bytes())
+                    hasher.update(read_regular_bytes(marker))
                 except OSError:
                     hasher.update(b"err:")
     return hasher.hexdigest()
@@ -71,7 +74,7 @@ def parse_history_line(idx: int, raw_line: bytes) -> UndoRecord | str | DamagedR
     preview = raw_line[:80].decode("utf-8", errors="replace")
     try:
         obj = json.loads(raw_line.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError) as exc:
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         return DamagedRecord(line_number=idx, reason=f"unreadable JSON ({exc})", raw_preview=preview)
     if not isinstance(obj, dict):
         return DamagedRecord(line_number=idx, reason="entry isn't a JSON object", raw_preview=preview)
@@ -177,17 +180,24 @@ def preflight_history_writable(
 
 def _append_single_jsonl(state_dir: Path, target_file: Path, line: bytes) -> None:
     assert_safe_private_path(state_dir, target_file, check_target=True)
-    needs_nl = False
-    if target_file.exists():
-        with target_file.open("rb") as probe:
-            probe.seek(0, os.SEEK_END)
-            if probe.tell() > 0:
-                probe.seek(-1, os.SEEK_END)
-                needs_nl = probe.read(1) != b"\n"
-    with target_file.open("ab") as handle:
-        handle.write((b"\n" + line) if needs_nl else line)
-        handle.flush()
-        os.fsync(handle.fileno())
+    flags = os.O_RDWR | os.O_CREAT | os.O_APPEND
+    for name in ("O_BINARY", "O_NOFOLLOW", "O_NONBLOCK"):
+        flags |= getattr(os, name, 0)
+    fd = os.open(target_file, flags, 0o666)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EINVAL, "not a regular file", str(target_file))
+        with os.fdopen(fd, "r+b", closefd=False) as handle:
+            needs_nl = False
+            if handle.seek(0, os.SEEK_END) > 0:
+                handle.seek(-1, os.SEEK_END)
+                needs_nl = handle.read(1) != b"\n"
+            handle.seek(0, os.SEEK_END)
+            handle.write((b"\n" + line) if needs_nl else line)
+            handle.flush()
+            os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def append_history_files(
@@ -239,7 +249,7 @@ def load_entries_from(path: Path) -> tuple[list[UndoRecord], set[str], list[Dama
     if not path.exists():
         return records, reversed_ids, damaged
     try:
-        raw_lines = path.read_bytes().splitlines()
+        raw_lines = read_regular_bytes(path).splitlines()
     except OSError as exc:
         return records, reversed_ids, [DamagedRecord(line_number=0, reason=str(exc), raw_preview="")]
 
