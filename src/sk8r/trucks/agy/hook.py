@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Carbon (High)
+Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Carbon (High), Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/trucks/agy.md
 """
@@ -13,22 +13,15 @@ import sys
 from pathlib import Path
 from typing import Any, TextIO
 
-from sk8r.core.errors import Sk8rError, UnsafePathError
-from sk8r.core.paths import resolve_project_path
-from sk8r.core.project import Project
-from sk8r.core.records.models import sanitize_display_text
-from sk8r.core.records.pulse_format import parse_pulse_block
+from sk8r.core.errors import UnsafePathError
 from sk8r.guard import GuardDecision, check_guard
-from sk8r.handoff import open_handoff_service
+from sk8r.trucks._session_context import session_summary
 from sk8r.trucks.agy.assets import PLUGIN_REL_DIR
 from sk8r.trucks.agy.hook_paths import (
     collect_raw_root_aliases,
     extract_target_path,
     resolve_hook_project_root,
 )
-
-_MAX_PLAN_BYTES = 262144
-_MAX_PULSE_LINE_CHARS = 160
 
 
 def _is_plugin_self_path(rel_path: str) -> bool:
@@ -114,66 +107,12 @@ def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
     return {"decision": "deny", "reason": _format_guard_reason(decision)}
 
 
-def _read_pulse_summary(project: Project) -> tuple[tuple[str, ...], str | None]:
-    loaded = project.load_settings()
-    plan_rel = str(loaded.get("project", "plan"))
-    base = project.state_dir if project.local_mode else project.project_root
-    plan_file = resolve_project_path(
-        base, plan_rel, allow_git_dir=project.local_mode, check_target_symlink=True
-    )
-    if not plan_file.is_file():
-        return (), None
-    with plan_file.open("rb") as handle:
-        raw = handle.read(_MAX_PLAN_BYTES + 1)
-    if len(raw) > _MAX_PLAN_BYTES:
-        return (), None
-    found, in_progress, next_step, _ = parse_pulse_block(raw.decode("utf-8", errors="replace"))
-    if not found:
-        return (), None
-    return in_progress, next_step
-
-
-def _clip_line(text: str) -> str:
-    clean = sanitize_display_text(text)
-    if len(clean) <= _MAX_PULSE_LINE_CHARS:
-        return clean
-    return clean[: _MAX_PULSE_LINE_CHARS - 3].rstrip() + "..."
-
-
 def handle_session_start(payload: dict[str, Any]) -> dict[str, Any]:
     project_root = resolve_hook_project_root(payload)
-    if project_root is None:
+    summary = session_summary(project_root) if project_root is not None else ""
+    if not summary:
         return {}
-    if not (project_root / "sk8r.toml").is_file() and not (project_root / ".sk8r").is_dir():
-        return {}
-
-    lines: list[str] = []
-    try:
-        project = Project(project_root)
-    except (Sk8rError, OSError, ValueError):
-        return {}
-
-    try:
-        in_progress, next_step = _read_pulse_summary(project)
-        if in_progress:
-            safe_items = ", ".join(_clip_line(item) for item in in_progress[:3])
-            lines.append(_clip_line(f"sk8r Pulse (in progress): {safe_items}"))
-        if next_step:
-            lines.append(_clip_line(f"sk8r Pulse (next): {next_step}"))
-    except (Sk8rError, OSError, ValueError):
-        pass
-
-    try:
-        open_count = open_handoff_service(project).count_open()
-        if open_count > 0:
-            noun = "handoff" if open_count == 1 else "handoffs"
-            lines.append(f"sk8r: {open_count} open {noun} available (`sk8r handoff list`).")
-    except (Sk8rError, OSError, ValueError):
-        pass
-
-    if not lines:
-        return {}
-    return {"injectSteps": [{"systemMessage": {"systemMessage": "\n".join(lines)}}]}
+    return {"injectSteps": [{"systemMessage": {"systemMessage": summary}}]}
 
 
 def dispatch_hook_payload(payload: dict[str, Any]) -> dict[str, Any]:

@@ -243,7 +243,7 @@ class AgyTruckTests(unittest.TestCase):
             state_after = sorted(p.relative_to(project.state_dir).as_posix() for p in project.state_dir.rglob("*"))
             self.assertEqual(state_before, state_after)
 
-            with mock.patch("sk8r.trucks.agy.hook.open_handoff_service", side_effect=OSError("bad handoffs")):
+            with mock.patch("sk8r.trucks._session_context.open_handoff_service", side_effect=OSError("bad handoffs")):
                 partial = handle_session_start({"hookEventName": "SessionStart", "cwd": str(root)})
             self.assertIn("Build agy truck", partial["injectSteps"][0]["systemMessage"]["systemMessage"])
 

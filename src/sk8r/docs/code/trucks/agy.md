@@ -96,4 +96,4 @@ print(connection.run_command("agy-info", ()))
 | --- | --- | --- | --- |
 | Q1 | `PLUGIN_HOOKS_REL` | `hooks.json` lives at `.agents/plugins/sk8r/hooks.json`, never `hooks/hooks.json` | Antigravity's runtime plugin loader only stages `hooks/hooks.json` for imported Gemini/Claude extensions; native plugins containing `plugin.json` must place `hooks.json` at the plugin root |
 | Q2 | `main` | Always exits `0`, catches all errors, and emits strict camelCase protojson on `stdout` | Antigravity user/workspace `PreToolUse` hooks fail open on non-zero exit codes or malformed JSON; denials and errors must exit `0` with `{"decision": "deny", "reason": "..."}` |
-| Q3 | `handle_session_start` | Uses bounded `parse_pulse_block()` instead of `RecordsStore.read_pulse()` | `RecordsStore.read_pulse()` may persist `pulse_notices.json` in `state_dir`; `SessionStart` must remain strictly read-only |
+| Q3 | `handle_session_start` | Uses the shared truck summary in `_session_context.py`, which reads Pulse with bounded `parse_pulse_block()` | `RecordsStore.read_pulse()` may persist `pulse_notices.json` in `state_dir`. `SessionStart` stays read-only. |
