@@ -72,6 +72,13 @@ def default_core_specs() -> tuple[SettingSpec, ...]:
             description="Relative path to the append-only project log",
         ),
         SettingSpec(
+            section="project",
+            key="handoffs",
+            kind="path",
+            default=".sk8r/handoffs",
+            description="Relative path to the project handoffs folder",
+        ),
+        SettingSpec(
             section="safety",
             key="guard_level",
             kind="choice",

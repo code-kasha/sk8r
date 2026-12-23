@@ -29,6 +29,9 @@ Typed domain exception hierarchy rooted at `Sk8rError`, carrying optional `messa
 | `SetupDriftError` | `errors.py` | ERR-D1 |
 | `ConfirmationRequiredError` | `errors.py` | ERR-D1 |
 | `ExtensionError` | `errors.py` | ERR-D1 |
+| `HandoffError` | `errors.py` | ERR-D1 |
+| `HandoffNotFoundError` | `errors.py` | ERR-D1 |
+| `WorkspaceError` | `errors.py` | ERR-D1 |
 
 ## Conscious decisions
 

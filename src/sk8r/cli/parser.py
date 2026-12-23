@@ -156,6 +156,32 @@ def _add_setup_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--kind", default=None)
 
 
+def _add_handoff_subparsers(sub: Any) -> None:
+    handoff_p = _add_subparser(sub, "handoff", help_text="Write, inspect, or close session handoffs")
+    handoff_sub = handoff_p.add_subparsers(dest="handoff_action", required=True)
+    write_p = _add_subparser(handoff_sub, "write", depth=2)
+    write_p.add_argument("--from", dest="from_actor", required=True)
+    write_p.add_argument("--to", dest="to_actor", default=None)
+    write_p.add_argument("--summary", required=True)
+    write_p.add_argument("--next", dest="next_steps", action="append", default=None)
+    write_p.add_argument("--ref", dest="refs", action="append", default=None)
+    write_p.add_argument("--branch", default=None)
+    write_p.add_argument("--head", dest="head_commit", default=None)
+    write_p.add_argument("--notes", default="")
+    latest_p = _add_subparser(handoff_sub, "latest", depth=2)
+    latest_p.add_argument("--to", dest="to_actor", default=None)
+    latest_p.add_argument("--status", choices=("open", "done", "superseded"), default=None)
+    list_p = _add_subparser(handoff_sub, "list", depth=2)
+    list_p.add_argument("--status", choices=("open", "done", "superseded"), default=None)
+    list_p.add_argument("--to", dest="to_actor", default=None)
+    list_p.add_argument("--limit", type=int, default=20)
+    read_p = _add_subparser(handoff_sub, "read", depth=2)
+    read_p.add_argument("handoff_id")
+    close_p = _add_subparser(handoff_sub, "close", depth=2)
+    close_p.add_argument("handoff_id")
+    close_p.add_argument("--status", choices=("done", "superseded"), default="done")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = _CliArgumentParser(
         prog="sk8r",
@@ -192,7 +218,8 @@ def build_parser() -> argparse.ArgumentParser:
     guard_check_p.add_argument("--model", default=None)
     guard_check_p.add_argument("--path", default=None)
 
-    _add_subparser(sub, "status", help_text="Show Git worktree summary")
+    status_p = _add_subparser(sub, "status", help_text="Show Git worktree or workspace summary")
+    status_p.add_argument("--workspace", nargs="?", const="", default=None, metavar="PATH")
 
     commit_p = _add_subparser(sub, "commit", help_text="Make a safe local Git commit")
     commit_p.add_argument("-m", "--message", required=True)
@@ -240,6 +267,8 @@ def build_parser() -> argparse.ArgumentParser:
     log_append_p = _add_subparser(log_sub, "append", depth=2)
     log_append_p.add_argument("message")
     log_append_p.add_argument("--actor", default="sk8r")
+
+    _add_handoff_subparsers(sub)
 
     undo_p = _add_subparser(sub, "undo", help_text="List, preview, or restore undo history")
     undo_sub = undo_p.add_subparsers(dest="undo_action", required=True)

@@ -9,7 +9,23 @@ from __future__ import annotations
 
 from sk8r.cli.commands.commit import cmd_commit, commit_to_dict
 from sk8r.cli.commands.guard import cmd_guard_check, guard_decision_to_dict
-from sk8r.cli.commands.inspect import cmd_docs_list, cmd_docs_read, cmd_doctor, cmd_status
+from sk8r.cli.commands.handoff import (
+    cmd_handoff_close,
+    cmd_handoff_latest,
+    cmd_handoff_list,
+    cmd_handoff_read,
+    cmd_handoff_write,
+    handoff_summary_to_dict,
+    handoff_to_dict,
+)
+from sk8r.cli.commands.inspect import (
+    cmd_docs_list,
+    cmd_docs_read,
+    cmd_doctor,
+    cmd_status,
+    cmd_workspace_status,
+    workspace_status_to_dict,
+)
 from sk8r.cli.commands.records import cmd_log_append, cmd_log_read, cmd_pulse_read, cmd_pulse_set
 from sk8r.cli.commands.setup import (
     cmd_setup_apply,
@@ -25,6 +41,11 @@ __all__ = [
     "cmd_docs_read",
     "cmd_doctor",
     "cmd_guard_check",
+    "cmd_handoff_close",
+    "cmd_handoff_latest",
+    "cmd_handoff_list",
+    "cmd_handoff_read",
+    "cmd_handoff_write",
     "cmd_log_append",
     "cmd_log_read",
     "cmd_pulse_read",
@@ -36,7 +57,11 @@ __all__ = [
     "cmd_undo_list",
     "cmd_undo_preview",
     "cmd_undo_restore",
+    "cmd_workspace_status",
     "commit_to_dict",
     "guard_decision_to_dict",
+    "handoff_summary_to_dict",
+    "handoff_to_dict",
     "resolve_setup_mode",
+    "workspace_status_to_dict",
 ]

@@ -32,6 +32,8 @@ print(sk8r.docs.read("code/core/git.md"))
 | --- | --- | --- | --- | --- |
 | CLI entry point | `src/sk8r/cli/` | [`code/cli.md`](code/cli.md) | `CLI-D#` | Ready |
 | Agreement & write guard | `src/sk8r/guard/` | [`code/guard.md`](code/guard.md) | `GUARD-D#` | Ready |
+| Session handoffs & storage | `src/sk8r/handoff/` | [`code/handoff.md`](code/handoff.md) | `HANDOFF-D#` | Ready |
+| Read-only workspace status | `src/sk8r/workspace/` | [`code/workspace.md`](code/workspace.md) | `WS-D#` | Ready |
 
 ## Core modules (shipped today)
 
@@ -58,4 +60,6 @@ These walkthroughs cover the library and CLI workflows. Interactive chat prompts
 | --- | --- |
 | [`using/setup.md`](using/setup.md) | Choose where setup stores settings, review the preview, and check the committed agreement |
 | [`using/records.md`](using/records.md) | Carry a decision into the next chat via Pulse and `log.md` |
+| [`using/handoff.md`](using/handoff.md) | Leave a next action and references, then pick up or close the handoff |
+| [`using/workspace.md`](using/workspace.md) | Check Git state and open handoff counts across projects |
 | [`using/recovery.md`](using/recovery.md) | Save changes, handle conflicts, and undo safely |

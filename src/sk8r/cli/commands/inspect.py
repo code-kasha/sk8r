@@ -8,11 +8,18 @@ Docs: src/sk8r/docs/code/cli.md
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
+from typing import Any
 
 from sk8r import docs as sk8r_docs
 from sk8r.cli.format import doctor_report_to_dict, emit_output, status_to_dict
 from sk8r.cli.models import EXIT_ERROR, EXIT_OK, CliUsageError
 from sk8r.core.project import Project
+from sk8r.workspace import (
+    WorkspaceStatusReport,
+    format_workspace_status_lines,
+    inspect_workspace_status,
+)
 
 
 def cmd_doctor(project: Project, args: argparse.Namespace) -> int:
@@ -40,6 +47,46 @@ def cmd_status(project: Project, args: argparse.Namespace) -> int:
         f"Working tree: {state_label} ({counts})",
     ]
     emit_output(lines, status_to_dict(repo.info, branch, head, status), as_json=args.json)
+    return EXIT_OK
+
+
+def workspace_status_to_dict(report: WorkspaceStatusReport) -> dict[str, Any]:
+    return {
+        "workspace_id": report.workspace_id,
+        "workspace_name": report.workspace_name,
+        "host": report.host,
+        "root": str(report.root),
+        "manifest_path": str(report.manifest_path),
+        "projects": [
+            {
+                "key": p.key,
+                "name": p.name,
+                "kind": p.kind,
+                "state": p.state,
+                "path": p.path,
+                "exists": p.exists,
+                "is_git": p.is_git,
+                "branch": p.branch,
+                "head_commit": p.head_commit,
+                "is_clean": p.is_clean,
+                "open_handoffs": p.open_handoffs,
+                "note": p.note,
+                "is_private": p.is_private,
+                "error": p.error,
+            }
+            for p in report.projects
+        ],
+    }
+
+
+def cmd_workspace_status(args: argparse.Namespace) -> int:
+    ws_root = args.project if args.workspace == "" else Path(args.workspace)
+    report = inspect_workspace_status(ws_root)
+    emit_output(
+        format_workspace_status_lines(report),
+        workspace_status_to_dict(report),
+        as_json=args.json,
+    )
     return EXIT_OK
 
 
