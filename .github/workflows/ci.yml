@@ -76,6 +76,7 @@ jobs:
               "sk8r/docs/INDEX.md",
               "sk8r/docs/code/cli.md",
               "sk8r/docs/code/trucks/agy.md",
+              "sk8r/docs/code/trucks/claude.md",
               "sk8r/docs/code/trucks/codex.md",
               "sk8r/docs/using/codex.md",
               "sk8r/core/messages.toml",
@@ -89,6 +90,12 @@ jobs:
           )
           assert "agy = sk8r.trucks.agy:build_agy_extension" in entry_points, (
               f"Missing agy extension entry point in {entry_points!r}"
+          )
+          assert "sk8r-claude-hook = sk8r.trucks.claude.hook:main" in entry_points, (
+              f"Missing claude hook script in {entry_points!r}"
+          )
+          assert "claude = sk8r.trucks.claude:build_claude_extension" in entry_points, (
+              f"Missing claude extension entry point in {entry_points!r}"
           )
           assert "sk8r-codex-hook = sk8r.trucks.codex.hook:main" in entry_points, (
               f"Missing Codex hook script in {entry_points!r}"
