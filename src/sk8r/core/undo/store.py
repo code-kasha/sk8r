@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode)
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/undo.md
 """
@@ -21,9 +21,9 @@ from sk8r.core.undo.history import (
     append_history_jsonl,
     history_digest,
     load_active_history,
-    load_recorded_change_ids,
     preflight_history_writable,
 )
+from sk8r.core.undo.index import HistoryIdIndex
 from sk8r.core.undo.models import (
     DamagedRecord,
     UndoOutcome,
@@ -33,9 +33,11 @@ from sk8r.core.undo.models import (
 )
 from sk8r.core.undo.plan import build_undo_plan
 from sk8r.core.undo.recovery import (
+    RecoveryMarker,
     build_post_commit_undo_error,
     clear_recovery_marker,
     load_recovery_markers,
+    resolve_recovery_markers,
 )
 
 
@@ -57,7 +59,7 @@ class UndoStore:
         self.unfinished_dir = self.state_dir / "unfinished"
         self.writer = writer or SafeFileWriter(self.project_root, state_dir=self.state_dir)
         self._before_replace_hook = before_replace_hook
-        self._recorded_ids: set[str] = set()
+        self._id_index = HistoryIdIndex()
 
     def set_before_replace_hook(self, hook: Callable[[Path], object] | None) -> None:
         self._before_replace_hook = hook
@@ -66,42 +68,28 @@ class UndoStore:
         preflight_history_writable(self.undo_dir, self.history_file, self.last_good_file)
 
     def record_receipt(self, receipt: WriteReceipt, *, command: str = "sk8r") -> UndoRecord | None:
-        if receipt.local_only or not receipt.committed or receipt.record_id in self._recorded_ids:
+        if receipt.local_only or not receipt.committed:
             return None
         try:
-            existing_ids = load_recorded_change_ids(self.history_file)
+            existing_ids = self._id_index.sync(self.history_file)
         except UnsafePathError:
             existing_ids = set()
         if receipt.record_id in existing_ids:
-            self._recorded_ids.add(receipt.record_id)
             clear_recovery_marker(self.unfinished_dir, receipt.record_id)
             return None
         backup_name = receipt.backup_path.name if receipt.backup_path is not None else None
         record = UndoRecord(
-            record_id=receipt.record_id,
-            sequence_ns=time.time_ns(),
-            relative_path=receipt.relative_path,
-            kind=receipt.kind,
-            before_sha256=receipt.before_snapshot.sha256,
-            after_sha256=receipt.after_snapshot.sha256,
-            backup_name=backup_name,
-            command=command,
-            committed=True,
-            append_offset=receipt.append_offset,
-            append_length=receipt.append_length,
-            append_sha256=receipt.append_sha256,
+            record_id=receipt.record_id, sequence_ns=time.time_ns(), relative_path=receipt.relative_path,
+            kind=receipt.kind, before_sha256=receipt.before_snapshot.sha256,
+            after_sha256=receipt.after_snapshot.sha256, backup_name=backup_name, command=command,
+            committed=True, append_offset=receipt.append_offset,
+            append_length=receipt.append_length, append_sha256=receipt.append_sha256,
         )
         entry: dict[str, Any] = {
-            "type": "change",
-            "record_id": record.record_id,
-            "sequence_ns": record.sequence_ns,
-            "relative_path": record.relative_path,
-            "kind": record.kind,
-            "before_sha256": record.before_sha256,
-            "after_sha256": record.after_sha256,
-            "backup_name": record.backup_name,
-            "command": record.command,
-            "committed": True,
+            "type": "change", "record_id": record.record_id, "sequence_ns": record.sequence_ns,
+            "relative_path": record.relative_path, "kind": record.kind,
+            "before_sha256": record.before_sha256, "after_sha256": record.after_sha256,
+            "backup_name": record.backup_name, "command": record.command, "committed": True,
         }
         if record.append_offset is not None:
             entry["append_offset"] = record.append_offset
@@ -114,11 +102,11 @@ class UndoStore:
             self.undo_dir, self.history_file, self.last_good_file, entry
         )
         if primary_ok and redundancy_ok:
-            self._recorded_ids.add(record.record_id)
+            self._id_index.add(record.record_id)
             clear_recovery_marker(self.unfinished_dir, record.record_id)
             return record
         if primary_ok:
-            self._recorded_ids.add(record.record_id)
+            self._id_index.add(record.record_id)
             clear_recovery_marker(self.unfinished_dir, record.record_id)
         raise build_post_commit_undo_error(
             self.unfinished_dir,
@@ -128,36 +116,46 @@ class UndoStore:
             exc=exc,
         ) from exc
 
-    def record_planned(
-        self,
-        *,
-        record_id: str,
-        relative_path: str,
-        kind: str,
-        command: str = "sk8r",
-    ) -> None:
+    def record_planned(self, *, record_id: str, relative_path: str, kind: str, command: str = "sk8r") -> None:
         append_history_jsonl(
-            self.undo_dir,
-            self.history_file,
-            self.last_good_file,
+            self.undo_dir, self.history_file, self.last_good_file,
             {
-                "type": "change",
-                "record_id": record_id,
-                "sequence_ns": time.time_ns(),
-                "relative_path": relative_path,
-                "kind": kind,
-                "before_sha256": None,
-                "after_sha256": None,
-                "backup_name": None,
-                "command": command,
-                "committed": False,
+                "type": "change", "record_id": record_id, "sequence_ns": time.time_ns(),
+                "relative_path": relative_path, "kind": kind, "before_sha256": None,
+                "after_sha256": None, "backup_name": None, "command": command, "committed": False,
             },
         )
 
+    def list_recovery_markers(self) -> tuple[tuple[RecoveryMarker, ...], tuple[Path, ...]]:
+        recorded_ids = self._id_index.sync(self.history_file)
+        return load_recovery_markers(self.unfinished_dir, recorded_ids=recorded_ids)
+
+    def resolve_recovery_markers(
+        self,
+        *,
+        record_ids: tuple[str, ...] | None = None,
+        resolve_all: bool = False,
+        confirmed: bool = False,
+        dry_run: bool = False,
+    ) -> tuple[tuple[RecoveryMarker, ...], tuple[Path, ...], tuple[str, ...]]:
+        def _run() -> tuple[tuple[RecoveryMarker, ...], tuple[Path, ...], tuple[str, ...]]:
+            return resolve_recovery_markers(
+                self.unfinished_dir,
+                record_ids=record_ids,
+                resolve_all=resolve_all,
+                confirmed=confirmed,
+                dry_run=dry_run,
+                recorded_ids=self._id_index.sync(self.history_file),
+            )
+
+        if confirmed and not dry_run:
+            with self.writer.lock("write"):
+                return _run()
+        return _run()
+
     def load_active_records(self) -> tuple[tuple[UndoRecord, ...], tuple[DamagedRecord, ...]]:
         active, damaged = load_active_history(self.history_file, self.last_good_file)
-        recorded_ids = load_recorded_change_ids(self.history_file)
-        markers, corrupt = load_recovery_markers(self.unfinished_dir, recorded_ids=recorded_ids)
+        markers, corrupt = self.list_recovery_markers()
         extra_damaged = [
             DamagedRecord(
                 line_number=0,

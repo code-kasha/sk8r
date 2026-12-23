@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/cli.md
 """
@@ -18,7 +18,7 @@ from sk8r.cli.format import (
     undo_record_to_dict,
     undo_result_to_dict,
 )
-from sk8r.cli.models import EXIT_OK
+from sk8r.cli.models import EXIT_ERROR, EXIT_OK, CliUsageError
 from sk8r.core.errors import UndoError, UnsafePathError
 from sk8r.core.project import Project
 from sk8r.core.undo.models import UndoPlan
@@ -104,3 +104,51 @@ def cmd_undo_restore(project: Project, args: argparse.Namespace) -> int:
         ]
     emit_output(lines, payload, as_json=args.json)
     return EXIT_OK
+
+
+def cmd_undo_resolve(project: Project, args: argparse.Namespace) -> int:
+    record_ids = tuple(args.record_ids) if args.record_ids else None
+    if args.yes and not args.dry_run and not record_ids and not args.resolve_all:
+        raise CliUsageError("Specify `--id <record_id>` or `--all` with `--yes`.")
+    targets, corrupt, cleared = project.undo.resolve_recovery_markers(
+        record_ids=record_ids,
+        resolve_all=bool(args.resolve_all),
+        confirmed=bool(args.yes),
+        dry_run=bool(args.dry_run),
+    )
+    all_cleared = bool(args.dry_run) or len(cleared) == len(targets)
+    if not targets and not corrupt:
+        lines = ["No unresolved recovery markers."]
+    elif args.dry_run:
+        lines = [f"Dry run: {len(targets)} recovery marker(s) would be cleared."]
+        for marker in targets:
+            lines.append(
+                f"[would-clear] {marker.record_id} {marker.kind} {marker.relative_path} ({marker.reason})"
+            )
+    else:
+        lines = [f"Cleared {len(cleared)} of {len(targets)} recovery marker(s)."]
+        for marker in targets:
+            tag = "cleared" if marker.record_id in cleared else "unchanged"
+            lines.append(f"[{tag}] {marker.record_id} {marker.kind} {marker.relative_path}")
+    for bad_path in corrupt:
+        lines.append(f"[corrupt] {bad_path.name} (inspect and remove manually)")
+    payload = {
+        "ok": all_cleared,
+        "dry_run": bool(args.dry_run),
+        "cleared_ids": list(cleared),
+        "markers": [
+            {
+                "record_id": m.record_id,
+                "relative_path": m.relative_path,
+                "kind": m.kind,
+                "backup_path": m.backup_path,
+                "has_full_backup": m.has_full_backup,
+                "reason": m.reason,
+                "marker_path": str(m.marker_path),
+            }
+            for m in targets
+        ],
+        "corrupt_markers": [str(p) for p in corrupt],
+    }
+    emit_output(lines, payload, as_json=args.json)
+    return EXIT_OK if all_cleared else EXIT_ERROR

@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Claude Opus 5.6
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Claude Opus 5.6, Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/safewrite.md
 """
@@ -8,17 +8,26 @@ Docs: src/sk8r/docs/code/core/safewrite.md
 from __future__ import annotations
 
 import ctypes
+import errno
 import json
 import os
 import socket
+import stat
 import sys
 import time
 import uuid
 from pathlib import Path
 from typing import Any, Self
 
-from sk8r.core.errors import LockBusyError, NonRegularFileError, Sk8rError, UnsafePathError
+from sk8r.core.errors import (
+    LockBusyError,
+    NonRegularFileError,
+    Sk8rError,
+    SymlinkRefusedError,
+    UnsafePathError,
+)
 from sk8r.core.paths import assert_safe_private_path, ensure_private_dir, inspect_link_state
+from sk8r.core.safewrite.os_lock import read_lock_bytes, try_lock_fd, unlock_fd
 
 MAX_LOCK_BYTES = 4096
 _MAX_PID = (1 << 31) - 1
@@ -96,8 +105,7 @@ def _parse_lock_payload(raw: bytes) -> dict[str, Any] | None:
         if pid is None or (raw_time is not None and time_ns is None):
             return None
         return {
-            "pid": pid,
-            "time_ns": time_ns,
+            "pid": pid, "time_ns": time_ns,
             "id": obj.get("id") if isinstance(obj.get("id"), str) else None,
             "host": obj.get("host") if isinstance(obj.get("host"), str) else None,
             "os": obj.get("os") if isinstance(obj.get("os"), str) else None,
@@ -120,12 +128,9 @@ def _parse_lock_payload(raw: bytes) -> dict[str, Any] | None:
     if pid is None or (raw_t is not None and time_ns is None):
         return None
     return {
-        "pid": pid,
-        "time_ns": time_ns,
-        "id": parsed.get("id"),
-        "host": parsed.get("host"),
-        "os": parsed.get("os"),
-        "pid_ns": parsed.get("pid_ns"),
+        "pid": pid, "time_ns": time_ns,
+        "id": parsed.get("id"), "host": parsed.get("host"),
+        "os": parsed.get("os"), "pid_ns": parsed.get("pid_ns"),
     }
 
 
@@ -138,19 +143,21 @@ def inspect_lock_file(lock_file: Path) -> dict[str, Any]:
     except UnsafePathError as exc:
         return {**info, "state": "unreadable", "guidance": str(exc)}
     try:
-        with path.open("rb") as handle:
-            raw = handle.read(MAX_LOCK_BYTES)
+        raw = read_lock_bytes(path, MAX_LOCK_BYTES)
     except FileNotFoundError:
         return {**info, "state": "absent", "guidance": "No lockfile present."}
     except OSError as exc:
         return {**info, "state": "unreadable", "guidance": f"Can't read lockfile `{path}`: {exc}."}
+
+    if not raw.strip():
+        return {**info, "state": "idle", "guidance": "Lockfile is idle (released)."}
 
     parsed = _parse_lock_payload(raw)
     if parsed is None:
         return {
             **info,
             "state": "malformed",
-            "guidance": f"Lockfile `{path}` is empty or malformed; confirm no sk8r command is running before removing it manually.",
+            "guidance": f"Lockfile `{path}` is malformed; if no sk8r command is running, the next write will reclaim it automatically.",
         }
 
     info.update(parsed)
@@ -175,18 +182,12 @@ def inspect_lock_file(lock_file: Path) -> dict[str, Any]:
     if alive is True:
         return {**info, "state": "live", "guidance": f"Process {parsed['pid']} on `{cur_host}` appears active; wait for it to finish."}
     if alive is False:
-        return {**info, "state": "stale_pid", "guidance": f"Process {parsed['pid']} on `{cur_host}` is not running; confirm no other command owns `{path}` before removing it manually."}
+        return {**info, "state": "stale_pid", "guidance": f"Process {parsed['pid']} on `{cur_host}` is not running; OS-managed locks release automatically on exit, so the next write will reclaim `{path}`."}
     return {**info, "state": "uncertain", "guidance": f"Can't confirm status of pid {parsed['pid']}; verify no sk8r command is running before removing `{path}` manually."}
 
 
 class WorkspaceLock:
-    def __init__(
-        self,
-        lock_file: Path,
-        *,
-        timeout_seconds: float = 0.0,
-        poll_interval: float = 0.01,
-    ) -> None:
+    def __init__(self, lock_file: Path, *, timeout_seconds: float = 0.0, poll_interval: float = 0.01) -> None:
         self.lock_file = Path(lock_file)
         self.timeout_seconds = timeout_seconds
         self.poll_interval = poll_interval
@@ -195,14 +196,17 @@ class WorkspaceLock:
 
     def _busy_error(self) -> LockBusyError:
         diag = inspect_lock_file(self.lock_file)
+        if diag.get("state") == "idle":
+            diag = {**diag, "state": "acquiring", "guidance": "Another sk8r command is acquiring the lock; wait for it to finish."}
         guidance = diag.get("guidance", "Run this again when it has finished.")
         return LockBusyError(
             f"sk8r: another sk8r command is working in `{self.lock_file.parent}` ({diag.get('state', 'busy')}); nothing was written. {guidance}",
-            message_id="core.09f",
-            details=diag,
+            message_id="core.09f", details=diag,
         )
 
     def acquire(self) -> None:
+        if self._fd is not None:
+            raise Sk8rError(f"sk8r: lock `{self.lock_file}` is already held by this instance.", message_id="core.09g")
         parent = self.lock_file.parent
         state_base = parent.parent if parent.name == "locks" else parent
         try:
@@ -218,25 +222,53 @@ class WorkspaceLock:
             "os": sys.platform, "pid_ns": _current_pid_namespace(), "time_ns": time.time_ns(),
         }
         payload = (json.dumps(stamp, separators=(",", ":"), sort_keys=True) + "\n").encode("utf-8")
+        open_flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
         while True:
             assert_safe_private_path(state_base, self.lock_file, check_target=True)
             try:
-                fd = os.open(self.lock_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            except (FileExistsError, PermissionError) as exc:
-                if isinstance(exc, PermissionError) and os.name != "nt":
+                fd = os.open(self.lock_file, open_flags, 0o600)
+            except PermissionError as exc:
+                if os.name != "nt":
                     raise Sk8rError(f"sk8r: can't lock `{parent}`: {exc}; nothing was written.", message_id="core.09g") from exc
                 if time.monotonic() >= deadline:
                     raise self._busy_error() from None
                 time.sleep(self.poll_interval)
                 continue
             except OSError as exc:
+                if exc.errno == errno.ELOOP:
+                    raise SymlinkRefusedError(
+                        f"sk8r: `{self.lock_file}` is a symlink, which sk8r refuses.",
+                        message_id="core.09d",
+                    ) from exc
                 raise Sk8rError(f"sk8r: can't lock `{parent}`: {exc}; nothing was written.", message_id="core.09g") from exc
             try:
-                os.write(fd, payload)
-                os.fsync(fd)
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    os.close(fd)
+                    raise NonRegularFileError(
+                        f"sk8r: lockfile `{self.lock_file}` isn't a regular file.",
+                        message_id="core.09d",
+                    )
+                acquired = try_lock_fd(fd)
             except OSError as exc:
                 os.close(fd)
-                self._unlink_quietly()
+                raise Sk8rError(f"sk8r: can't lock `{parent}`: {exc}; nothing was written.", message_id="core.09g") from exc
+            if not acquired:
+                os.close(fd)
+                if time.monotonic() >= deadline:
+                    raise self._busy_error() from None
+                time.sleep(self.poll_interval)
+                continue
+            try:
+                assert_safe_private_path(state_base, self.lock_file, check_target=True)
+                os.lseek(fd, 0, os.SEEK_SET)
+                os.ftruncate(fd, 0)
+                os.write(fd, payload)
+                os.fsync(fd)
+            except (OSError, UnsafePathError) as exc:
+                unlock_fd(fd)
+                os.close(fd)
+                if isinstance(exc, UnsafePathError):
+                    raise
                 raise Sk8rError(f"sk8r: can't lock `{parent}`: {exc}; nothing was written.", message_id="core.09g") from exc
             self._fd, self._lock_id = fd, lock_id
             return
@@ -244,48 +276,19 @@ class WorkspaceLock:
     def release(self) -> None:
         if self._fd is None:
             return
-        owned_id = self._lock_id
+        fd = self._fd
+        self._fd = self._lock_id = None
         try:
-            os.close(self._fd)
-        finally:
-            self._fd = self._lock_id = None
-        self._release_owned_file(owned_id)
-
-    def _check_ownership(self, lock_id: str) -> bool | None:
-        try:
-            if inspect_link_state(self.lock_file):
-                return False
-            with self.lock_file.open("rb") as handle:
-                parsed = _parse_lock_payload(handle.read(MAX_LOCK_BYTES))
-            return parsed is not None and parsed.get("id") == lock_id
-        except PermissionError:
-            return None
-        except (OSError, UnsafePathError):
-            return False
-
-    def _release_owned_file(self, owned_id: str | None) -> None:
-        deadline = time.monotonic() + (0.25 if os.name == "nt" else 0.0)
-        while True:
-            owns = True if owned_id is None else self._check_ownership(owned_id)
-            if owns is False:
-                return
-            if owns is True:
-                try:
-                    self.lock_file.unlink()
-                    return
-                except PermissionError:
-                    pass
-                except OSError:
-                    return
-            if time.monotonic() >= deadline:
-                return
-            time.sleep(0.005)
-
-    def _unlink_quietly(self) -> None:
-        try:
-            self.lock_file.unlink()
+            os.lseek(fd, 0, os.SEEK_SET)
+            os.ftruncate(fd, 0)
         except OSError:
             pass
+        finally:
+            unlock_fd(fd)
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
     def __enter__(self) -> Self:
         self.acquire()

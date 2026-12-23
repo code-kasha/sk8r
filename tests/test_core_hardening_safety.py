@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), GPT-6.3 Astra, Claude Opus 5.5, Claude Opus 5.6
+Reviewed by: GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), GPT-6.3 Astra, Claude Opus 5.5, Claude Opus 5.6, Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/undo.md
 """
@@ -250,33 +250,31 @@ class CoreHardeningSafetyTests(unittest.TestCase):
                 + "\n",
                 encoding="utf-8",
             )
-            with self.assertRaises(LockBusyError) as stale_ctx:
-                WorkspaceLock(lock_path, timeout_seconds=0.0).acquire()
-            self.assertEqual(stale_ctx.exception.details.get("state"), "stale_pid")
-            self.assertEqual(stale_ctx.exception.details.get("pid"), dead)
-            self.assertTrue(lock_path.exists())
-
+            self.assertEqual(inspect_lock_file(lock_path)["state"], "stale_pid")
             report = Doctor(root, state_dir=state).run(quick=True)
             lock_findings = [f for f in report.tidy if f.code == "state.lock_present"]
             self.assertEqual(len(lock_findings), 1)
             self.assertIn("stale_pid", lock_findings[0].summary)
 
-            lock_path.write_text("not-valid-lock-data", encoding="utf-8")
-            with self.assertRaises(LockBusyError) as bad_ctx:
-                WorkspaceLock(lock_path, timeout_seconds=0.0).acquire()
-            self.assertEqual(bad_ctx.exception.details.get("state"), "malformed")
-            self.assertEqual(inspect_lock_file(lock_path)["state"], "malformed")
+            with WorkspaceLock(lock_path, timeout_seconds=0.0):
+                self.assertEqual(inspect_lock_file(lock_path)["pid"], os.getpid())
+            self.assertEqual(inspect_lock_file(lock_path)["state"], "idle")
+            self.assertEqual(
+                [f for f in Doctor(root, state_dir=state).run(quick=True).tidy if f.code == "state.lock_present"],
+                [],
+            )
 
+            lock_path.write_text("not-valid-lock-data", encoding="utf-8")
+            self.assertEqual(inspect_lock_file(lock_path)["state"], "malformed")
             lock_path.write_text(json.dumps({"pid": 10**40, "time_ns": 10**400}), encoding="utf-8")
             self.assertEqual(inspect_lock_file(lock_path)["state"], "malformed")
-            lock_path.unlink()
 
             held = WorkspaceLock(lock_path, timeout_seconds=0.0)
             held.acquire()
             opened = threading.Event()
 
             def brief_reader() -> None:
-                with lock_path.open("rb"):
+                with lock_path.open("rb", buffering=0):
                     opened.set()
                     time.sleep(0.03)
 
@@ -285,7 +283,8 @@ class CoreHardeningSafetyTests(unittest.TestCase):
             self.assertTrue(opened.wait(timeout=2.0))
             held.release()
             reader.join(timeout=2.0)
-            self.assertFalse(lock_path.exists())
+            with WorkspaceLock(lock_path, timeout_seconds=0.0):
+                pass
 
             project = Project(root, state_dir=state)
             self.assertFalse(hasattr(project, "handoffs"))

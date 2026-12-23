@@ -42,9 +42,10 @@ with TemporaryDirectory() as folder:
 
 ## Reading order & file guide
 
-Read the seven implementation files in this order:
+Read the eight implementation files in this order:
 
-1. `lock.py` — `WorkspaceLock` (`O_CREAT | O_EXCL` lockfile acquisition and release). Keep lockfile creation atomic and fail-fast by default (`SW-D5`).
+1. `os_lock.py` — OS-managed non-blocking lock primitives (`WIN_LOCK_OFFSET`, `try_lock_fd()`, `unlock_fd()`, `read_lock_bytes()`) using `fcntl.flock` on POSIX and `msvcrt.locking` at byte offset `65536` on Windows (`SW-D5`).
+2. `lock.py` — `WorkspaceLock` (OS-managed crash-releasing lockfile acquisition, JSON identity stamp, and release) and `inspect_lock_file()`. Keep lockfile acquisition fail-fast by default (`SW-D5`).
 2. `snapshot.py` — Frozen dataclasses (`FileSnapshot`, `WriteReceipt`), `snapshot_file()`, hashing/tail-digest helpers, `clear_readonly()`, and `fsync_directory()`. Keep torn-read detection (`Q3`) and symlink/regular-file checks (`SW-D6`) intact.
 3. `backup.py` *(high-stakes durability layer)* — `verify_backup_file()`, `write_verified_backup()`, `backup_existing_file()`, and `preserve_unfinished_bytes()`.
    - **Invariants:** Backups are always staged to a temp file, `fsync`ed, atomically renamed, and read-back verified by length and SHA-256 before any target file is mutated (`SW-D2`).
@@ -67,6 +68,10 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
 
 | Symbol | File | Decision / Quirk |
 | --- | --- | --- |
+| `WIN_LOCK_OFFSET` | `os_lock.py` | SW-D5 |
+| `try_lock_fd` | `os_lock.py` | SW-D5 |
+| `unlock_fd` | `os_lock.py` | SW-D5 |
+| `read_lock_bytes` | `os_lock.py` | SW-D5 |
 | `MAX_LOCK_BYTES` | `lock.py` | SW-D5 |
 | `inspect_lock_file` | `lock.py` | SW-D5, Q6 |
 | `WorkspaceLock` | `lock.py` | SW-D1, SW-D5 |
@@ -109,9 +114,9 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
 
 ## Conscious decisions
 
-### SW-D1: Seven files by mutation primitive with a narrow public facade
+### SW-D1: Eight files by mutation primitive with a narrow public facade
 
-- **Where:** `lock.py`, `snapshot.py`, `backup.py`, `file_ops.py`, `atomic.py`, `append.py`, `writer.py`, `__init__.py`.
+- **Where:** `os_lock.py`, `lock.py`, `snapshot.py`, `backup.py`, `file_ops.py`, `atomic.py`, `append.py`, `writer.py`, `__init__.py`.
 - **Problem:** Placing locking, file snapshotting, backup verification, in-place append logic, and full-file staged replacement in one file blurs distinct safety boundaries and breaches the repository's file-size ceiling; splitting to one file per symbol scatters tightly paired helpers across many tiny files.
 - **Chosen design:** Organize into seven single-responsibility modules — lockfile (`lock.py`), snapshots/digests (`snapshot.py`), verified backups (`backup.py`), unlocked dir/delete ops (`file_ops.py`), atomic staged replacement (`atomic.py`), O(chunk) in-place append (`append.py`), and `SafeFileWriter` orchestration (`writer.py`) — with `__init__.py` re-exporting only the public writer, lock, dataclasses, and snapshot/digest helpers. `[Intent]`
 - **Ruled out:** A single monolithic `safewrite.py` (exceeds the repository's 300-line file limit and mixes atomic replacement with in-place append rollback), or one-file-per-symbol layouts (splits tightly coupled pairs such as `FileSnapshot` and `snapshot_file`).
@@ -170,21 +175,21 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
   - In-place append is not crash-atomic: hard termination mid-write can leave a partial chunk at EOF; `truncate(before.size)` rollback only runs on Python-caught `OSError` and silently ignores secondary `OSError`. `[OS behavior]` `[Untested]`
   - The `OSError` truncate rollback path and mid-append `ConcurrentChangeError` paths (`read_tail_digest` mismatch or `handle.tell() != before.size`) have no dedicated unit test. `[Untested]`
 
-### SW-D5: Exclusive lockfile (`O_CREAT | O_EXCL`) with caller timeout and `lock_held` opt-in
+### SW-D5: OS-managed crash-releasing lockfile (`flock` / `msvcrt.locking`) with caller timeout and `lock_held` opt-in
 
-- **Where:** `lock.py` (`WorkspaceLock`), `writer.py` (`SafeFileWriter.lock`, `SafeFileWriter.write_bytes`, `SafeFileWriter.write_text`, `SafeFileWriter.append_bytes`, `SafeFileWriter.ensure_dir`, `SafeFileWriter.remove_file`).
-- **Problem:** Concurrent `sk8r` commands or threads writing to the same workspace can interleave snapshots, backups, and replacements; meanwhile, multi-step core operations (such as undo or setup) need to hold the workspace `"write"` lock across several `SafeFileWriter` calls without deadlocking on themselves.
+- **Where:** `os_lock.py` (`WIN_LOCK_OFFSET`, `try_lock_fd`, `unlock_fd`, `read_lock_bytes`), `lock.py` (`WorkspaceLock`, `inspect_lock_file`), `writer.py` (`SafeFileWriter.lock`, `SafeFileWriter.write_bytes`, `SafeFileWriter.write_text`, `SafeFileWriter.append_bytes`, `SafeFileWriter.ensure_dir`, `SafeFileWriter.remove_file`).
+- **Problem:** Concurrent `sk8r` commands or threads writing to the same workspace can interleave snapshots, backups, and replacements; exclusive-create lockfiles (`O_CREAT | O_EXCL`) survive hard process termination (`SIGKILL` / `TerminateProcess`) and permanently block later runs. Meanwhile, multi-step core operations (such as undo or setup) need to hold the workspace `"write"` lock across several `SafeFileWriter` calls without deadlocking on themselves.
 - **Chosen design:**
-  - `WorkspaceLock.acquire()` validates private-state paths, creates `state_dir/locks/<name>.lock` atomically via `os.open(..., os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)`, writes JSON identity metadata (`id`, `pid`, `host`, `os`, `pid_ns`, `time_ns`), and calls `os.fsync()`.
-  - On `FileExistsError` (and transient `PermissionError` on Windows `os.name == "nt"`), it polls every `poll_interval` (`0.01s`) until `time.monotonic() >= deadline`, then calls `inspect_lock_file()` and raises `LockBusyError` with structured diagnostics (`state`, `pid`, `host`, `guidance`) without automatically removing the lockfile. `release()` verifies the lock `id` before unlinking and retries briefly on Windows `PermissionError` so a concurrent reader (such as `_busy_error()` or `Doctor`) cannot orphan the lockfile. `[Tested: test_safewrite_lock_permission_retry_newline_and_multi_callbacks]` `[Tested: test_lock_diagnostics_for_live_stale_malformed_and_handoff_helper]`
-  - `SafeFileWriter.write_bytes()`, `write_text()`, and `remove_file()` accept `lock_held: bool = False`, using `nullcontext()` when a caller already holds `writer.lock("write")`. `[Intent]` `[Tested: test_lock_contention_readonly_replace_and_concurrent_appends]`
-- **Ruled out:** Platform-specific advisory file locks (`fcntl.flock` / `msvcrt.locking`), whose cross-process and close-time semantics differ between POSIX and Windows. `[OS behavior]`
-- **Evidence:** `test_lock_contention_readonly_replace_and_concurrent_appends` confirms immediate `LockBusyError` when `lock_timeout_seconds=0.0` and serialized completion across 6 worker threads when `lock_timeout_seconds=5.0`. `[Tested: test_lock_contention_readonly_replace_and_concurrent_appends]`
+  - `WorkspaceLock.acquire()` validates private-state paths, opens a persistent `state_dir/locks/<name>.lock` with `O_CREAT | O_RDWR` (and `O_NOFOLLOW` on POSIX), and acquires a non-blocking OS-managed lock via `try_lock_fd()` (`fcntl.flock(LOCK_EX | LOCK_NB)` on POSIX, `msvcrt.locking(LK_NBLCK, 1)` at `WIN_LOCK_OFFSET = 65536` on Windows so unbuffered diagnostic reads of bytes `0..4095` via `read_lock_bytes()` succeed while locked).
+  - Once locked, it truncates and writes JSON identity metadata (`id`, `pid`, `host`, `os`, `pid_ns`, `time_ns`) and calls `os.fsync()`. On contention, it closes its FD and polls every `poll_interval` (`0.01s`) until `time.monotonic() >= deadline`, then calls `inspect_lock_file()` and raises `LockBusyError` with structured diagnostics (`state`, `pid`, `host`, `guidance`).
+  - `release()` truncates the lockfile to 0 bytes (idle state, ignored by `Doctor`), releases the OS lock via `unlock_fd()`, and closes the FD without unlinking the persistent lockfile (eliminating both the POSIX `flock`+`unlink` race and Windows open-handle unlink failures).
+  - `SafeFileWriter.write_bytes()`, `write_text()`, `ensure_dir()`, and `remove_file()` accept `lock_held: bool = False`, using `nullcontext()` when a caller already holds `writer.lock("write")`. `[Intent]` `[Tested: test_lock_contention_readonly_replace_and_concurrent_appends]` `[Tested: test_os_lock_releases_immediately_after_subprocess_hard_kill]`
+- **Ruled out:** `O_CREAT | O_EXCL` lockfiles with manual stale removal (leaves stale locks on hard crashes and risks Windows open-handle orphan locks on release).
+- **Evidence:** `test_os_lock_releases_immediately_after_subprocess_hard_kill` kills a subprocess holding `WorkspaceLock` and confirms immediate re-acquisition with `timeout_seconds=0.0`; `test_lock_contention_readonly_replace_and_concurrent_appends` confirms immediate `LockBusyError` when `lock_timeout_seconds=0.0` and serialized completion across 6 worker threads when `lock_timeout_seconds=5.0`. `[Tested: test_os_lock_releases_immediately_after_subprocess_hard_kill]` `[Tested: test_lock_contention_readonly_replace_and_concurrent_appends]`
 - **Limits & failure modes:**
-  - **No automatic stale-lock recovery:** a hard crash (`SIGKILL` / `TerminateProcess` / power loss) leaves `<name>.lock` behind, blocking future runs with `LockBusyError` until removed manually; the written `pid=...` metadata is diagnostic only and never checked for liveness. `[OS behavior]` `[Untested]`
+  - OS kernel locks are per-host, per-OS: mixed native-Windows + WSL processes or network filesystems (SMB/NFS) remain best-effort. `[OS behavior]` `[Untested]`
   - `WorkspaceLock` coordinates only callers sharing the same `state_dir/locks/<name>.lock`; external editors and Git processes ignore it.
-  - `append_bytes()` and `ensure_dir()` do not accept `lock_held`, so invoking them while already holding `writer.lock("write")` will raise `LockBusyError` (or block until timeout). `[Untested]`
-  - If `os.write()` or `os.fsync()` fails immediately after `O_CREAT | O_EXCL`, `acquire()` cleans up the lockfile and re-raises raw `OSError` instead of wrapping it in `Sk8rError`. `[Untested]`
+  - `append_bytes()` does not accept `lock_held`, so invoking it while already holding `writer.lock("write")` will raise `LockBusyError` (or block until timeout). `[Untested]`
 
 ### SW-D6: Path containment, symlink/reparse-point refusal, regular-file checks, and `local_mode` isolation
 
@@ -226,7 +231,7 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
 | Q3 | `snapshot_file` | Raises `ConcurrentChangeError` if `sha256_file()` reads a different byte count than `os.lstat().st_size` | Rejects a torn snapshot if the file is resized between `lstat()` and streaming its bytes |
 | Q4 | `clear_readonly` | Checks `os.lstat()` and adds `stat.S_IWRITE` via `os.chmod()`, swallowing `OSError` | On Windows, `os.replace()`, `"r+b"` open, and `unlink()` fail with `PermissionError` on read-only targets even when the parent folder is writable |
 | Q5 | `fsync_directory` | Returns immediately on Windows (`os.name == "nt"`) and swallows `OSError` on POSIX | Windows cannot `os.open()` a directory fd for `os.fsync()`, and some POSIX filesystems reject directory fsync with `OSError` |
-| Q6 | `WorkspaceLock.acquire` | Defaults to `timeout_seconds=0.0` and writes `pid`/`time_ns`/`id` without checking process liveness on contention | Fails fast instead of silently hanging interactive commands; lockfile contents are diagnostic only, so crashed locks require manual removal |
+| Q6 | `WorkspaceLock.acquire` | Defaults to `timeout_seconds=0.0` and writes JSON identity metadata after acquiring the OS lock | Fails fast instead of silently hanging interactive commands; OS locks release automatically on hard exit so the next write reclaims crashed locks without manual removal |
 | Q7 | `SafeFileWriter.append_bytes` | Delegates nonexistent targets to `write_atomic_bytes(..., kind="created")` and rejects empty `chunk` with `Sk8rError` | Initial file creation gets atomic staged replacement and a `"created"` receipt, and zero-byte no-op appends are refused |
 | Q8 | `write_atomic_bytes` | Skips `preserve_unfinished_bytes()` inside `except (Sk8rError, OSError)` when `exc` is `ConcurrentChangeError` | The pre-replace `ConcurrentChangeError` branch already preserved the unfinished bytes and populated `exc.details["preserved_path"]`, avoiding duplicate `.part` files |
 | Q9 | `SafeFileWriter._resolve_target` | Passes `allow_git_dir=True` and bypasses the `local_mode` block when `local_state=True` | `resolve_state_dir()` defaults to `<gitdir>/sk8r`, so internal backups, locks, and undo logs must remain writable under `state_dir` even in `local_mode` |
@@ -246,7 +251,7 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
 
 - `remove_file()` / `remove_file_unlocked()` (missing file, stale snapshot, hook race, backup-before-unlink, and unwrapped `OSError` from `target.unlink()`).
 - In-place append failure paths: `OSError` `handle.truncate(before.size)` rollback, mid-append `ConcurrentChangeError` (`read_tail_digest` mismatch or `handle.tell() != before.size`), and empty-chunk rejection.
-- Hard process termination (`SIGKILL` / `TerminateProcess`) leaving `.sk8r-stage-*.tmp` files, partial in-place appends, or stale `<name>.lock` files (no automatic stale-lock recovery).
+- Hard process termination (`SIGKILL` / `TerminateProcess`) leaving `.sk8r-stage-*.tmp` files or partial in-place appends (OS locks release automatically on exit, though cross-OS/network filesystems remain best-effort).
 - Kernel-level TOCTOU windows between the final `assert_no_links_within()` / `snapshot_file()` check and `os.replace()` / `open()` / `unlink()`.
 - Early-in-file external edits before the final `1024` bytes that leave size, mtime, inode, and tail digest unchanged during `append_bytes()`.
 - Large-file memory pressure from full `read_bytes()` in `backup_existing_file()` and `verify_backup_file()`, `preserve_unfinished_bytes()` silent `None` on disk-full `OSError`, and stage-file write `OSError` skipping unfinished preservation.

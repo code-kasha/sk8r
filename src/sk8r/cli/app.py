@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/cli.md
 """
@@ -31,6 +31,7 @@ from sk8r.cli.commands import (
     cmd_status,
     cmd_undo_list,
     cmd_undo_preview,
+    cmd_undo_resolve,
     cmd_undo_restore,
     cmd_workspace_status,
     resolve_setup_mode,
@@ -116,6 +117,8 @@ def dispatch(args: argparse.Namespace) -> int:
             return cmd_undo_list(project, args)
         if args.undo_action == "preview":
             return cmd_undo_preview(project, args)
+        if args.undo_action == "resolve":
+            return cmd_undo_resolve(project, args)
         return cmd_undo_restore(project, args)
     raise CliUsageError(f"Unknown command: {args.command}")
 

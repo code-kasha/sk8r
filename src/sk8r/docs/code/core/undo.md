@@ -49,11 +49,13 @@ with TemporaryDirectory() as folder:
 
 ## Reading order & file guide
 
-Read the seven implementation files in this order:
+Read the nine implementation files in this order:
 
 1. `models.py` — `VALID_UNDO_KINDS`, `is_valid_sha256()`, and frozen dataclasses (`UndoRecord`, `DamagedRecord`, `UndoPlanItem`, `UndoPlan`, `UndoOutcome`, `UndoResult`). Pure data shapes; no I/O.
 2. `verify.py` — `sha256_prefix()`, `read_slice()`, `safe_backup_path()`, `verify_backup()`, and `validate_committed_integrity()`. Enforces backup path containment and SHA-256 integrity (`UNDO-D5`, `UNDO-D7`).
 3. `history.py` — `parse_history_line()`, `append_history_jsonl()`, `load_entries_from()`, and `load_active_history()`. Append-only dual-file JSONL persistence with reversal tombstones and conservative `history.last_good.jsonl` fallback (`UNDO-D2`, `Q1`, `Q2`).
+4. `index.py` — `HistoryIdIndex`, incremental byte-offset + boundary-verified deduplication index over `history.jsonl` (`UNDO-D2`, `Q3`).
+5. `recovery.py` — `RecoveryMarker`, `write_recovery_marker()`, `load_recovery_markers()`, `clear_recovery_marker()`, `validate_record_id()`, and `resolve_recovery_markers()` (`UNDO-D2`).
 4. `plan.py` *(high-stakes read-only preview)* — `inspect_undo_record()` and `build_undo_plan()`.
    - **Invariants:** Strictly read-only; simulates reverse-chronological `VirtualState` and `scheduled_removals`, and propagates any damaged or failed path into `blocked_paths` so older records on that path never undo (`UNDO-D3`, `Q4`, `Q5`).
    - **Safe edit boundaries:** Improving human-readable skip reasons is safe; never mutate disk or bypass `blocked_paths`.
@@ -98,6 +100,11 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
 | `RECOVERY_SUFFIX` | `recovery.py` | UNDO-D2 |
 | `RecoveryMarker` | `recovery.py` | UNDO-D2 |
 | `build_post_commit_undo_error` | `recovery.py` | UNDO-D2 |
+| `validate_record_id` | `recovery.py` | UNDO-D2 |
+| `resolve_recovery_markers` | `recovery.py` | UNDO-D2 |
+| `HistoryIdIndex` | `index.py` | UNDO-D2, Q3 |
+| `HistoryIdIndex.add` | `index.py` | UNDO-D2, Q3 |
+| `HistoryIdIndex.sync` | `index.py` | UNDO-D2, Q3 |
 | `write_recovery_marker` | `recovery.py` | UNDO-D2 |
 | `clear_recovery_marker` | `recovery.py` | UNDO-D2 |
 | `load_recovery_markers` | `recovery.py` | UNDO-D2, UNDO-D3 |
@@ -116,6 +123,8 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
 | `UndoStore.record_receipt` | `store.py` | UNDO-D2, Q3 |
 | `UndoStore.record_planned` | `store.py` | UNDO-D2 |
 | `UndoStore.load_active_records` | `store.py` | UNDO-D2, Q2 |
+| `UndoStore.list_recovery_markers` | `store.py` | UNDO-D2 |
+| `UndoStore.resolve_recovery_markers` | `store.py` | UNDO-D2 |
 | `UndoStore.plan_undo` | `store.py` | UNDO-D3, UNDO-D4 |
 | `UndoStore.apply_undo` | `store.py` | UNDO-D3, UNDO-D4, UNDO-D6, Q9 |
 
@@ -135,7 +144,7 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
 - **Problem:** Rewriting a history file in place on every write or undo risks corrupting prior entries on an interrupted write, while silently skipping malformed lines could allow an unsafe undo of a file whose history is partially damaged.
 - **Chosen design:**
   - `append_history_jsonl()` serializes each record as compact UTF-8 JSON (`separators=(",", ":")`, `sort_keys=True`), ensures a leading newline if an existing history file does not end with `\n`, and appends with `flush()` + `os.fsync()` to both `undo/history.jsonl` and `undo/history.last_good.jsonl`. Any `OSError` raises `UndoError` (`core.20k`).
-  - `record_receipt()` ignores `local_only=True` receipts, uncommitted receipts (`committed=False`), and duplicate `record_id`s already seen by that `UndoStore` instance (`_recorded_ids`). `record_planned()` writes a `committed=False` entry which `load_active_records()` skips so planned-but-unwritten records are never undone.
+  - `record_receipt()` ignores `local_only=True` receipts, uncommitted receipts (`committed=False`), and duplicate `record_id`s already recorded in `history.jsonl` (synced incrementally via `HistoryIdIndex`). `record_planned()` writes a `committed=False` entry which `load_active_records()` skips so planned-but-unwritten records are never undone.
   - Undoing a record appends a `{"type": "reversed", "reverses": <record_id>, "reversed_at_ns": ...}` tombstone rather than editing previous lines; `load_active_records()` filters out uncommitted and reversed entries and reverses the active list to newest-first order.
   - `parse_history_line()` validates JSON structure, field types (guarding `isinstance(kind, str)` before `VALID_UNDO_KINDS` membership and rejecting `bool` for integer fields), and `validate_committed_integrity()`, returning a `DamagedRecord` (recording `relative_path` when extractable) rather than aborting the load. `[Tested: test_undo_create_append_modify_chain_binding_and_non_string_kind]`
   - `load_active_records()` falls back to `history.last_good.jsonl` **only** when `history.jsonl` yielded zero valid records, at least one `DamagedRecord`, `history.last_good.jsonl` exists, and no damaged entry identified a `relative_path`; even then, it still returns `history.jsonl`'s `damaged` tuple. `[Intent]` `[Tested: test_planned_entries_skipped_and_damaged_history_protects_affected_path]`
@@ -144,8 +153,8 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
   - Falling back to `history.last_good.jsonl` whenever any line is damaged: if a damaged line names a `relative_path`, silently switching files could clear the damage signal that blocks older records on that path.
 - **Evidence:** `test_planned_entries_skipped_and_damaged_history_protects_affected_path` records an uncommitted planned entry for `untouched.txt`, injects both an unparseable JSON line and a committed record missing `after_sha256` for `edited.txt`, and confirms `untouched.txt` is skipped, `edited.txt` is reported as damaged and left untouched, and `ok.txt` still undoes cleanly. `[Tested: test_planned_entries_skipped_and_damaged_history_protects_affected_path]`
 - **Limits & failure modes:**
-  - `UndoStore.preflight_record()` validates private-state paths and writability before mutation so unwritable undo state fails with `committed=False` before touching the target. If post-commit recording still fails, `append_history_files()` and `build_post_commit_undo_error()` distinguish primary-history failure (`status="unrecorded"`, writing a best-effort `recovery-<record_id>.json` marker in `unfinished/` when writable) from secondary `history.last_good.jsonl` failure (`status="incomplete_redundancy"`), without misrepresenting backup availability for `created`, `dir_created`, or `appended` receipts. `record_receipt()` deduplicates against both `_recorded_ids` and persisted `history.jsonl` (`load_recorded_change_ids()`), and unresolved recovery markers block undo traversal for affected paths and are surfaced by `Doctor`. `[Tested: test_undo_preflight_and_post_commit_primary_secondary_and_marker_failures]` `[Tested: test_duplicate_receipt_dedup_and_undo_blocks_across_unresolved_recovery]`
-  - Preflight plus post-commit recovery markers is not a crash-atomic transaction: hard process termination between `os.replace()` and `record_receipt()` can still leave an unrecorded mutation. Unresolved recovery markers currently require manual inspection and removal if not cleared by a subsequent successful record; corrupt markers without a parseable `relative_path` are reported in `damaged` and `Doctor` without blocking unrelated paths.
+  - `UndoStore.preflight_record()` validates private-state paths and writability before mutation so unwritable undo state fails with `committed=False` before touching the target. If post-commit recording still fails, `append_history_files()` and `build_post_commit_undo_error()` distinguish primary-history failure (`status="unrecorded"`, writing a best-effort `recovery-<record_id>.json` marker in `unfinished/` when writable) from secondary `history.last_good.jsonl` failure (`status="incomplete_redundancy"`), without misrepresenting backup availability for `created`, `dir_created`, or `appended` receipts. `record_receipt()` deduplicates against persisted `history.jsonl` incrementally via `HistoryIdIndex`, and unresolved recovery markers block undo traversal for affected paths and are surfaced by `Doctor`. `[Tested: test_undo_preflight_and_post_commit_primary_secondary_and_marker_failures]` `[Tested: test_duplicate_receipt_dedup_and_undo_blocks_across_unresolved_recovery]`
+  - Preflight plus post-commit recovery markers is not a crash-atomic transaction: hard process termination between `os.replace()` and `record_receipt()` can still leave an unrecorded mutation. Unresolved recovery markers can be previewed and cleared after verification via `UndoStore.resolve_recovery_markers()` (`sk8r undo resolve --id <record_id> --yes` or `--all --yes`); corrupt markers without a valid matching `record_id` are reported in `damaged` and `Doctor` for manual inspection without blocking unrelated paths.
   - History files grow monotonically; `UndoStore` performs no compaction or pruning.
 
 ### UNDO-D3: Reverse-chronological virtual state simulation and per-path failure blocking

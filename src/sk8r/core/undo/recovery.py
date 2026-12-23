@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), GPT-6.3 Astra, Claude Opus 5.5
+Reviewed by: GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/undo.md
 """
@@ -9,17 +9,24 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from sk8r.core.errors import NonRegularFileError, UndoError, UnsafePathError
+from sk8r.core.errors import (
+    ConfirmationRequiredError,
+    NonRegularFileError,
+    UndoError,
+    UnsafePathError,
+)
 from sk8r.core.paths import assert_safe_private_path, ensure_private_dir
 from sk8r.core.safewrite.snapshot import WriteReceipt
 
 RECOVERY_PREFIX = "recovery-"
 RECOVERY_SUFFIX = ".json"
+_VALID_RECORD_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
 def _backup_note(receipt: WriteReceipt) -> str:
@@ -124,22 +131,14 @@ def write_recovery_marker(
         return None
     has_full_backup = receipt.kind in ("modified", "deleted") and receipt.backup_path is not None
     payload: dict[str, Any] = {
-        "type": "unrecorded_mutation",
-        "record_id": receipt.record_id,
-        "relative_path": receipt.relative_path,
-        "kind": receipt.kind,
-        "committed": True,
-        "primary_recorded": False,
-        "before_sha256": receipt.before_snapshot.sha256,
-        "after_sha256": receipt.after_snapshot.sha256,
+        "type": "unrecorded_mutation", "record_id": receipt.record_id,
+        "relative_path": receipt.relative_path, "kind": receipt.kind,
+        "committed": True, "primary_recorded": False,
+        "before_sha256": receipt.before_snapshot.sha256, "after_sha256": receipt.after_snapshot.sha256,
         "backup_path": str(receipt.backup_path) if receipt.backup_path is not None else None,
-        "has_full_backup": has_full_backup,
-        "append_offset": receipt.append_offset,
-        "append_length": receipt.append_length,
-        "append_sha256": receipt.append_sha256,
-        "command": command,
-        "created_at_ns": time.time_ns(),
-        "reason": reason,
+        "has_full_backup": has_full_backup, "append_offset": receipt.append_offset,
+        "append_length": receipt.append_length, "append_sha256": receipt.append_sha256,
+        "command": command, "created_at_ns": time.time_ns(), "reason": reason,
     }
     encoded = (json.dumps(payload, separators=(",", ":"), sort_keys=True) + "\n").encode("utf-8")
     try:
@@ -203,7 +202,15 @@ def load_recovery_markers(
         record_id = obj.get("record_id")
         rel_path = obj.get("relative_path")
         kind = obj.get("kind")
-        if not isinstance(record_id, str) or not record_id or not isinstance(rel_path, str) or not rel_path or not isinstance(kind, str):
+        if (
+            not isinstance(record_id, str)
+            or not _VALID_RECORD_ID_RE.fullmatch(record_id)
+            or record_id in (".", "..")
+            or path.name != f"{RECOVERY_PREFIX}{record_id}{RECOVERY_SUFFIX}"
+            or not isinstance(rel_path, str)
+            or not rel_path
+            or not isinstance(kind, str)
+        ):
             corrupt.append(path)
             continue
         if record_id in known:
@@ -212,9 +219,7 @@ def load_recovery_markers(
         raw_ts = obj.get("created_at_ns")
         markers.append(
             RecoveryMarker(
-                record_id=record_id,
-                relative_path=rel_path,
-                kind=kind,
+                record_id=record_id, relative_path=rel_path, kind=kind,
                 committed=bool(obj.get("committed", True)),
                 primary_recorded=bool(obj.get("primary_recorded", False)),
                 before_sha256=obj.get("before_sha256") if isinstance(obj.get("before_sha256"), str) else None,
@@ -226,8 +231,69 @@ def load_recovery_markers(
                 append_sha256=obj.get("append_sha256") if isinstance(obj.get("append_sha256"), str) else None,
                 command=str(obj.get("command", "sk8r")),
                 created_at_ns=raw_ts if isinstance(raw_ts, int) and not isinstance(raw_ts, bool) else 0,
-                reason=str(obj.get("reason", "")),
-                marker_path=path,
+                reason=str(obj.get("reason", "")), marker_path=path,
             )
         )
     return tuple(markers), tuple(corrupt)
+
+
+def validate_record_id(record_id: str) -> str:
+    if not record_id or record_id in (".", "..") or not _VALID_RECORD_ID_RE.fullmatch(record_id):
+        raise UndoError(
+            f"sk8r: invalid recovery record ID `{record_id}`.",
+            message_id="core.20k",
+        )
+    return record_id
+
+
+def resolve_recovery_markers(
+    unfinished_dir: Path,
+    *,
+    record_ids: tuple[str, ...] | None = None,
+    resolve_all: bool = False,
+    confirmed: bool = False,
+    dry_run: bool = False,
+    recorded_ids: set[str] | None = None,
+) -> tuple[tuple[RecoveryMarker, ...], tuple[Path, ...], tuple[str, ...]]:
+    markers, corrupt = load_recovery_markers(unfinished_dir, recorded_ids=recorded_ids)
+    by_id = {m.record_id: m for m in markers}
+    if record_ids:
+        selected: list[RecoveryMarker] = []
+        seen: set[str] = set()
+        for raw_id in record_ids:
+            rid = validate_record_id(raw_id)
+            if rid in seen:
+                continue
+            seen.add(rid)
+            if rid not in by_id:
+                raise UndoError(
+                    f"sk8r: no unresolved recovery marker found for `{rid}`.",
+                    message_id="core.20k",
+                )
+            selected.append(by_id[rid])
+        targets = tuple(selected)
+    elif resolve_all or not confirmed or dry_run:
+        targets = markers
+    else:
+        raise UndoError(
+            "sk8r: specify `--id <record_id>` or `--all` to resolve recovery markers.",
+            message_id="core.20k",
+        )
+
+    if not targets or dry_run:
+        return targets, corrupt, ()
+    if not confirmed:
+        raise ConfirmationRequiredError(
+            "sk8r: nothing changed. Inspect the unresolved recovery markers first, then confirm with `--yes` and `--id` or `--all`.",
+            message_id="core.08b",
+        )
+    state_dir = unfinished_dir.parent
+    cleared_ids: list[str] = []
+    for marker in targets:
+        try:
+            assert_safe_private_path(state_dir, marker.marker_path, check_target=True)
+            marker.marker_path.unlink()
+            cleared_ids.append(marker.record_id)
+        except (OSError, UnsafePathError):
+            pass
+    return targets, corrupt, tuple(cleared_ids)

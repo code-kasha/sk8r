@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Claude Opus 5.6
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Claude Opus 5.6, Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/doctor.md
 """
@@ -72,9 +72,11 @@ def _check_locks(locks_dir: Path) -> list[DoctorFinding]:
         guidance = str(
             diag.get(
                 "guidance",
-                "Wait for any active sk8r command to finish, or remove a stale lockfile if nothing is running.",
+                "Wait for any active sk8r command to finish; OS-managed locks release automatically on exit.",
             )
         )
+        if state == "idle":
+            continue
         if state == "symlink":
             findings.append(
                 DoctorFinding(
@@ -171,7 +173,7 @@ def _check_unfinished_and_recovery(
                 "Unrecorded mutation requires recovery",
                 f"`{marker.relative_path}` ({marker.kind}, `{marker.record_id}`) was updated on disk without an undo history record. {backup_hint}",
                 path=marker.relative_path,
-                fix_hint=f"Inspect `{marker.marker_path}` and verify `{marker.relative_path}` before clearing the recovery marker.",
+                fix_hint=f"Inspect `{marker.marker_path}` and verify `{marker.relative_path}`, then run `sk8r undo resolve --id {marker.record_id} --yes`.",
             )
         )
     for bad_path in corrupt:
