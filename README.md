@@ -7,13 +7,13 @@
 [![Docs](https://img.shields.io/badge/docs-sk8r--docs-0A7EA4)](https://github.com/code-kasha/sk8r-docs)
 
 > [!NOTE]
-> **Under active development.** `sk8r` 2.0 is being built here (`sk8r.core`, `sk8r.cli`, `sk8r.guard`, `sk8r.handoff`, `sk8r.workspace`, `sk8r.trucks.agy`, and offline companion docs in `sk8r.docs`). While the 2.0 release is in progress, [**sk8r 1.x is live — try it out here**](https://github.com/code-kasha/sk8r-1.x).
+> **Under active development.** `sk8r` 2.0 is being built here (`sk8r.core`, `sk8r.cli`, `sk8r.guard`, `sk8r.handoff`, `sk8r.workspace`, `sk8r.trucks.agy`, `sk8r.trucks.claude`, and offline companion docs in `sk8r.docs`). While the 2.0 release is in progress, [**sk8r 1.x is live — try it out here**](https://github.com/code-kasha/sk8r-1.x).
 
 Keep a project moving between people and AI chats without losing context or silently corrupting files.
 
-**What ships here today:** a zero-dependency Python 3.11+ **core library** (`sk8r.core`), its offline companion docs (`sk8r.docs`), a thin stdlib **CLI** (`sk8r.cli`, via `sk8r` or `python -m sk8r` — see [`code/cli.md`](src/sk8r/docs/code/cli.md)), domain packages for committed agreement guards (`sk8r.guard`), session handoffs (`sk8r.handoff`), and read-only workspace status (`sk8r.workspace`), plus the first Bucket 2 client truck (`sk8r.trucks.agy`, opt-in via `--ext agy`). `sk8r.core` stays strictly independent of AI clients and sibling packages.
+**What ships here today:** a zero-dependency Python 3.11+ **core library** (`sk8r.core`), its offline companion docs (`sk8r.docs`), a thin stdlib **CLI** (`sk8r.cli`, via `sk8r` or `python -m sk8r` — see [`code/cli.md`](src/sk8r/docs/code/cli.md)), domain packages for committed agreement guards (`sk8r.guard`), session handoffs (`sk8r.handoff`), and read-only workspace status (`sk8r.workspace`), plus the Bucket 2 client trucks for Antigravity (`sk8r.trucks.agy`, opt-in via `--ext agy`) and Claude Code (`sk8r.trucks.claude`, opt-in via `--ext claude`). `sk8r.core` stays strictly independent of AI clients and sibling packages.
 
-Use `sk8r setup plan|apply`, `sk8r guard check`, `sk8r handoff write|list|read|close`, `sk8r status --workspace`, `sk8r commit`, `sk8r undo`, `sk8r doctor`, and `sk8r --ext agy ...`.
+Use `sk8r setup plan|apply`, `sk8r guard check`, `sk8r handoff write|list|read|close`, `sk8r status --workspace`, `sk8r commit`, `sk8r undo`, `sk8r doctor`, `sk8r --ext agy ...`, and `sk8r --ext claude ...`.
 
 ## The three project records
 
