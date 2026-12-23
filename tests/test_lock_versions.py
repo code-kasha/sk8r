@@ -12,12 +12,13 @@ import os
 import socket
 import sys
 import tempfile
-import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from sk8r.core.errors import LockBusyError
+from sk8r.core.doctor import Doctor
+from sk8r.core.errors import LockBusyError, Sk8rError
 from sk8r.core.safewrite.lock import WorkspaceLock, inspect_lock_file
 
 
@@ -43,18 +44,39 @@ class LockVersionTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), payload)
 
             path.write_bytes(b"")
-            writer = threading.Timer(0.015, path.write_bytes, args=(payload,))
-            writer.start()
-            with self.assertRaises(LockBusyError):
-                WorkspaceLock(path).acquire()
-            writer.join()
-            self.assertEqual(path.read_bytes(), payload)
+            with self.assertRaises(LockBusyError) as starting:
+                WorkspaceLock(path, timeout_seconds=0.1).acquire()
+            self.assertEqual(starting.exception.details.get("state"), "unstamped")
+            self.assertEqual(path.read_bytes(), b"")
 
             path.unlink()
             with WorkspaceLock(path):
                 guidance = str(inspect_lock_file(path)["guidance"])
                 self.assertNotIn("delete", guidance)
-            self.assertFalse(path.exists())
+            self.assertEqual(list(path.parent.iterdir()), [])
+
+    def test_lockfile_is_never_empty_and_failed_acquire_or_open_reader_is_not_hidden(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "state"
+            path = state / "locks" / "write.lock"
+            with mock.patch("sk8r.core.safewrite.lock.try_lock_fd", return_value=False), self.assertRaises(LockBusyError):
+                WorkspaceLock(path).acquire()
+            self.assertNotEqual(path.read_bytes().strip(), b"")
+
+            with mock.patch("sk8r.core.safewrite.lock.os.fsync", side_effect=OSError("disk")), self.assertRaises(Sk8rError):
+                WorkspaceLock(path).acquire()
+            self.assertEqual(list(path.parent.iterdir()), [])
+
+            if os.name == "nt":
+                held = WorkspaceLock(path)
+                held.acquire()
+                with path.open("rb", buffering=0):
+                    held.release()
+                codes = [f.code for f in Doctor(Path(tmp), state_dir=state).run(quick=True).tidy]
+                self.assertIn("state.lock_present", codes)
+                with WorkspaceLock(path):
+                    pass
+                self.assertFalse(path.exists())
 
     @unittest.skipIf(os.name == "nt", "Windows refuses to delete an open lockfile")
     def test_release_keeps_a_lockfile_that_replaced_the_original(self) -> None:

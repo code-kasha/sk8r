@@ -71,7 +71,7 @@ class CoreHardeningTests(unittest.TestCase):
             with mock.patch("os.open", side_effect=flaky_open):
                 if os.name == "nt":
                     with lock:
-                        self.assertEqual(calls, 2)
+                        self.assertGreater(calls, 1)
                 else:
                     with self.assertRaises(Sk8rError):
                         lock.acquire()

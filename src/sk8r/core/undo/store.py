@@ -19,7 +19,6 @@ from sk8r.core.undo.apply import apply_single_record
 from sk8r.core.undo.history import (
     append_history_files,
     append_history_jsonl,
-    encode_history_entry,
     history_digest,
     load_active_history,
     preflight_history_writable,
@@ -73,10 +72,10 @@ class UndoStore:
             return None
         try:
             existing_ids = self._id_index.sync(self.history_file)
-        except UnsafePathError:
-            existing_ids = set()
-        except UndoError:
-            existing_ids = self._id_index.own_ids()
+        except (UndoError, UnsafePathError) as exc:
+            raise build_post_commit_undo_error(
+                self.unfinished_dir, receipt, command=command, primary_recorded=False, exc=exc
+            ) from exc
         if receipt.record_id in existing_ids:
             clear_recovery_marker(self.unfinished_dir, receipt.record_id)
             return None
@@ -105,7 +104,6 @@ class UndoStore:
             self.undo_dir, self.history_file, self.last_good_file, entry
         )
         if primary_ok:
-            self._id_index.note_append(self.history_file, record.record_id, encode_history_entry(entry))
             clear_recovery_marker(self.unfinished_dir, record.record_id)
         if primary_ok and redundancy_ok:
             return record

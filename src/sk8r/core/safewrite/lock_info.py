@@ -22,7 +22,7 @@ from sk8r.core.safewrite.os_lock import read_lock_bytes
 
 MAX_LOCK_BYTES = 4096
 OS_LOCK_MARK = "os"
-RELEASED_STAMP = b'{"lock":"os","released":true}\n'
+RELEASED_STAMP = b'{"lock":"os","released":true}'
 _MAX_PID = (1 << 31) - 1
 _MAX_TIME_NS = (1 << 63) - 1
 _WIN_PROCESS_QUERY_LIMITED_INFO = 0x1000
@@ -89,7 +89,7 @@ def _parse_lock_payload(raw: bytes) -> dict[str, Any] | None:
     if text.startswith("{"):
         try:
             obj = json.loads(text)
-        except ValueError:
+        except (ValueError, RecursionError):
             return None
         if not isinstance(obj, dict):
             return None
@@ -130,8 +130,10 @@ def _parse_lock_payload(raw: bytes) -> dict[str, Any] | None:
 
 def describe_lock_bytes(path: Path, raw: bytes) -> dict[str, Any]:
     info: dict[str, Any] = {"lock_path": str(path)}
-    if not raw.strip() or raw == RELEASED_STAMP:
-        return {**info, "state": "idle", "guidance": "Lockfile is idle (released)."}
+    if raw.strip() == RELEASED_STAMP:
+        return {**info, "state": "idle", "guidance": f"Lockfile is released; the next sk8r write clears it. If sk8r 0.4.0 or earlier refuses to write, close every sk8r command for this project, then delete `{path}`."}
+    if not raw.strip():
+        return {**info, "state": "unstamped", "guidance": f"sk8r 0.4.0 or earlier may be starting; wait for it to finish, then run this again. If this stays, close every sk8r command for this project, then delete `{path}`."}
 
     parsed = _parse_lock_payload(raw)
     if parsed is None:

@@ -161,11 +161,11 @@ class CoreReviewFixesTests(unittest.TestCase):
             self.assertEqual(project.undo._id_index.full_scans, before)
             fresh_undo._id_index.sync(fresh_undo.history_file)
             fresh_undo._id_index.sync(fresh_undo.history_file)
-            self.assertEqual(fresh_undo._id_index.full_scans, 2)
+            self.assertEqual(fresh_undo._id_index.full_scans, 1)
 
             fresh_undo.history_file.write_text("", encoding="utf-8")
             self.assertEqual(fresh_undo._id_index.sync(fresh_undo.history_file), set())
-            self.assertEqual(fresh_undo._id_index.full_scans, 3)
+            self.assertEqual(fresh_undo._id_index.full_scans, 2)
 
             eof_rec = json.dumps(
                 {

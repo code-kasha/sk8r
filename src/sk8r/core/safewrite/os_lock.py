@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.2 Sol, Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/safewrite.md
@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import errno
 import os
+import uuid
 from pathlib import Path
 
-from sk8r.core.errors import SymlinkRefusedError
+from sk8r.core.safewrite.snapshot import read_regular_bytes
 
 WIN_LOCK_OFFSET = 65536
+_NO_HARD_LINKS = frozenset({errno.EPERM, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EMLINK})
 
 
 def try_lock_fd(fd: int) -> bool:
@@ -64,18 +66,37 @@ def unlock_fd(fd: int) -> None:
 
 
 def read_lock_bytes(path: Path, max_bytes: int) -> bytes:
-    limit = min(max_bytes, WIN_LOCK_OFFSET)
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    return read_regular_bytes(path, min(max_bytes, WIN_LOCK_OFFSET))
+
+
+def _write_exclusive(path: Path, content: bytes) -> None:
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0), 0o600)
     try:
-        fd = os.open(path, flags)
-    except OSError as exc:
-        if exc.errno == errno.ELOOP:
-            raise SymlinkRefusedError(
-                f"sk8r: `{path}` is a symlink, which sk8r refuses.",
-                message_id="core.09d",
-            ) from exc
-        raise
-    try:
-        return os.read(fd, limit)
+        os.write(fd, content)
+        os.fsync(fd)
     finally:
         os.close(fd)
+
+
+def publish_lockfile(path: Path, content: bytes) -> None:
+    staged = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        _write_exclusive(staged, content)
+        if os.name == "nt":
+            os.rename(staged, path)
+            return
+        try:
+            os.link(staged, path)
+        except FileExistsError:
+            raise
+        except OSError as exc:
+            if exc.errno not in _NO_HARD_LINKS:
+                raise
+            _write_exclusive(path, content)
+    except FileExistsError:
+        pass
+    finally:
+        try:
+            os.unlink(staged)
+        except OSError:
+            pass

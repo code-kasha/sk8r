@@ -16,6 +16,7 @@ from typing import Any
 
 from sk8r.core.errors import NonRegularFileError, UndoError, UnsafePathError
 from sk8r.core.paths import assert_safe_private_path, ensure_private_dir
+from sk8r.core.safewrite.snapshot import read_regular_bytes
 from sk8r.core.undo.models import VALID_UNDO_KINDS, DamagedRecord, UndoRecord
 from sk8r.core.undo.recovery import RECOVERY_PREFIX, RECOVERY_SUFFIX
 from sk8r.core.undo.verify import validate_committed_integrity
@@ -33,7 +34,7 @@ def history_digest(
         assert_safe_private_path(state_dir, path, check_target=True)
         if path.exists():
             try:
-                data = path.read_bytes()
+                data = read_regular_bytes(path)
             except OSError:
                 hasher.update(b"err:")
                 continue
@@ -61,7 +62,7 @@ def history_digest(
                 hasher.update(marker.name.encode("utf-8"))
                 hasher.update(b":")
                 try:
-                    hasher.update(marker.read_bytes())
+                    hasher.update(read_regular_bytes(marker))
                 except OSError:
                     hasher.update(b"err:")
     return hasher.hexdigest()
@@ -71,7 +72,7 @@ def parse_history_line(idx: int, raw_line: bytes) -> UndoRecord | str | DamagedR
     preview = raw_line[:80].decode("utf-8", errors="replace")
     try:
         obj = json.loads(raw_line.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError) as exc:
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         return DamagedRecord(line_number=idx, reason=f"unreadable JSON ({exc})", raw_preview=preview)
     if not isinstance(obj, dict):
         return DamagedRecord(line_number=idx, reason="entry isn't a JSON object", raw_preview=preview)
@@ -190,10 +191,6 @@ def _append_single_jsonl(state_dir: Path, target_file: Path, line: bytes) -> Non
         os.fsync(handle.fileno())
 
 
-def encode_history_entry(payload: dict[str, Any]) -> bytes:
-    return (json.dumps(payload, separators=(",", ":"), sort_keys=True) + "\n").encode()
-
-
 def append_history_files(
     undo_dir: Path,
     history_file: Path,
@@ -201,7 +198,7 @@ def append_history_files(
     payload: dict[str, Any],
 ) -> tuple[bool, bool, Exception | None]:
     state_dir = undo_dir.parent
-    line = encode_history_entry(payload)
+    line = (json.dumps(payload, separators=(",", ":"), sort_keys=True) + "\n").encode()
     try:
         ensure_private_dir(state_dir, undo_dir)
         _append_single_jsonl(state_dir, history_file, line)
@@ -243,7 +240,7 @@ def load_entries_from(path: Path) -> tuple[list[UndoRecord], set[str], list[Dama
     if not path.exists():
         return records, reversed_ids, damaged
     try:
-        raw_lines = path.read_bytes().splitlines()
+        raw_lines = read_regular_bytes(path).splitlines()
     except OSError as exc:
         return records, reversed_ids, [DamagedRecord(line_number=0, reason=str(exc), raw_preview="")]
 

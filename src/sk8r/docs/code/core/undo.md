@@ -54,7 +54,7 @@ Read the ten implementation files in this order:
 1. `models.py` — `VALID_UNDO_KINDS`, `is_valid_sha256()`, and frozen dataclasses (`UndoRecord`, `DamagedRecord`, `UndoPlanItem`, `UndoPlan`, `UndoOutcome`, `UndoResult`). Pure data shapes; no I/O.
 2. `verify.py` — `sha256_prefix()`, `read_slice()`, `safe_backup_path()`, `verify_backup()`, and `validate_committed_integrity()`. Enforces backup path containment and SHA-256 integrity (`UNDO-D5`, `UNDO-D7`).
 3. `history.py` — `parse_history_line()`, `append_history_jsonl()`, `load_entries_from()`, and `load_active_history()`. Append-only dual-file JSONL persistence with reversal tombstones and conservative `history.last_good.jsonl` fallback (`UNDO-D2`, `Q1`, `Q2`).
-4. `index.py` — `HistoryIdIndex`, in-memory set of committed change IDs, reread in full after any change to the file except the store's own append, over `history.jsonl` (`UNDO-D2`, `Q3`).
+4. `index.py` — `HistoryIdIndex`, in-memory set of committed change IDs, checked by hash against the file on every use, over `history.jsonl` (`UNDO-D2`, `Q3`).
 5. `recovery.py` — `RecoveryMarker`, `write_recovery_marker()`, `load_recovery_markers()`, and `clear_recovery_marker()` (`UNDO-D2`).
 5. `resolve.py` *(deletes markers)* — `validate_record_id()`, `recovery_digest()`, and `resolve_recovery_markers()`. Never clear a marker the caller hasn't named or previewed (`UNDO-D2`).
 4. `plan.py` *(high-stakes read-only preview)* — `inspect_undo_record()` and `build_undo_plan()`.
@@ -99,16 +99,14 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
 | `load_active_history` | `history.py` | UNDO-D2, Q2 |
 | `RECOVERY_PREFIX` | `recovery.py` | UNDO-D2 |
 | `RECOVERY_SUFFIX` | `recovery.py` | UNDO-D2 |
+| `MARKER_TYPE` | `recovery.py` | UNDO-D2 |
 | `RecoveryMarker` | `recovery.py` | UNDO-D2 |
 | `build_post_commit_undo_error` | `recovery.py` | UNDO-D2 |
 | `VALID_RECORD_ID_RE` | `recovery.py` | UNDO-D2 |
 | `validate_record_id` | `resolve.py` | UNDO-D2 |
 | `recovery_digest` | `resolve.py` | UNDO-D2 |
 | `resolve_recovery_markers` | `resolve.py` | UNDO-D2 |
-| `encode_history_entry` | `history.py` | UNDO-D2 |
 | `HistoryIdIndex` | `index.py` | UNDO-D2, Q3 |
-| `HistoryIdIndex.own_ids` | `index.py` | UNDO-D2, Q3 |
-| `HistoryIdIndex.note_append` | `index.py` | UNDO-D2, Q3 |
 | `HistoryIdIndex.sync` | `index.py` | UNDO-D2, Q3 |
 | `write_recovery_marker` | `recovery.py` | UNDO-D2 |
 | `clear_recovery_marker` | `recovery.py` | UNDO-D2 |
@@ -159,8 +157,9 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
 - **Evidence:** `test_planned_entries_skipped_and_damaged_history_protects_affected_path` records an uncommitted planned entry for `untouched.txt`, injects both an unparseable JSON line and a committed record missing `after_sha256` for `edited.txt`, and confirms `untouched.txt` is skipped, `edited.txt` is reported as damaged and left untouched, and `ok.txt` still undoes cleanly. `[Tested: test_planned_entries_skipped_and_damaged_history_protects_affected_path]`
 - **Limits & failure modes:**
   - `UndoStore.preflight_record()` validates private-state paths and writability before mutation so unwritable undo state fails with `committed=False` before touching the target. If post-commit recording still fails, `append_history_files()` and `build_post_commit_undo_error()` distinguish primary-history failure (`status="unrecorded"`, writing a best-effort `recovery-<record_id>.json` marker in `unfinished/` when writable) from secondary `history.last_good.jsonl` failure (`status="incomplete_redundancy"`), without misrepresenting backup availability for `created`, `dir_created`, or `appended` receipts. `record_receipt()` deduplicates against persisted `history.jsonl` via `HistoryIdIndex`, and unresolved recovery markers block undo traversal for affected paths and are surfaced by `Doctor`. `[Tested: test_undo_preflight_and_post_commit_primary_secondary_and_marker_failures]` `[Tested: test_duplicate_receipt_dedup_and_undo_blocks_across_unresolved_recovery]`
-  - Preflight plus post-commit recovery markers is not a crash-atomic transaction: hard process termination between `os.replace()` and `record_receipt()` can still leave an unrecorded mutation. Unresolved recovery markers can be previewed and cleared after verification via `UndoStore.resolve_recovery_markers()` (`sk8r undo resolve --id <record_id> --yes`, or `--all --yes --expect-digest <digest>` with the digest from `--dry-run`). The digest is checked under the write lock, so a marker added or changed since the preview stops the whole clear. `[Tested: test_resolve_all_clears_only_the_previewed_markers]` Corrupt markers without a valid matching `record_id` are reported in `damaged` and `Doctor` for manual inspection without blocking unrelated paths.
-  - `HistoryIdIndex.sync()` trusts its memory only while the file's identity, size and timestamps are unchanged, or after `note_append()` confirms that the store's own line was added. Any other change means a full reread. A read error raises `UndoError`: resolve then clears nothing, listing shows every marker, and `record_receipt()` skips only IDs this store recorded itself. An outside edit that keeps the size and timestamps, or lands between the check and the store's own append, isn't noticed. `[Tested: test_index_notices_edited_history_and_never_hides_markers_on_read_errors]`
+  - Preflight plus post-commit recovery markers is not a crash-atomic transaction: hard process termination between `os.replace()` and `record_receipt()` can still leave an unrecorded mutation. Unresolved recovery markers can be previewed and cleared after verification via `UndoStore.resolve_recovery_markers()` (`sk8r undo resolve --id <record_id> --yes`, or `--all --yes --expect-digest <digest>` with the digest from `--dry-run`). The digest is checked under the write lock, so a marker added or changed since the preview stops the whole clear. It covers each marker's full contents, which are compared again just before deletion. A program that ignores the write lock could still replace a marker between that comparison and the deletion. `[Tested: test_resolve_all_clears_only_the_previewed_markers]` `[Tested: test_changed_marker_is_never_cleared]` Corrupt markers without a valid matching `record_id` are reported in `damaged` and `Doctor` for manual inspection without blocking unrelated paths.
+  - `HistoryIdIndex.sync()` reads the whole file each time and compares a SHA-256 of the part it already parsed. If that part is unchanged it parses only the new lines; otherwise it parses everything again. A read error raises `UndoError`: resolve then clears nothing, listing shows every marker, and `record_receipt()` neither appends nor clears, but writes or keeps a recovery marker and raises. The marker stays hidden once a readable history contains its ID. `[Tested: test_index_notices_edited_history_and_never_hides_markers_on_read_errors]` `[Tested: test_unreadable_history_keeps_the_marker_and_never_records_twice]` `[Tested: test_deeply_nested_history_and_edits_during_append_are_noticed]`
+  - History and marker reads go through `read_regular_bytes()`, which refuses pipes, folders and devices without waiting on them. `[Tested: test_named_pipe_as_history_does_not_hang]`
   - History files grow monotonically; `UndoStore` performs no compaction or pruning.
 
 ### UNDO-D3: Reverse-chronological virtual state simulation and per-path failure blocking

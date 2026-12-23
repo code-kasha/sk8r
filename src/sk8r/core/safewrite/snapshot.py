@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
 Date: 2026-12-22
 Docs: src/sk8r/docs/code/core/safewrite.md
@@ -7,6 +7,7 @@ Docs: src/sk8r/docs/code/core/safewrite.md
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import stat
@@ -42,6 +43,33 @@ def sha256_file(path: Path) -> tuple[str, int]:
             digest.update(chunk)
             total += len(chunk)
     return digest.hexdigest(), total
+
+
+def read_regular_bytes(path: Path, limit: int | None = None) -> bytes:
+    flags = os.O_RDONLY
+    for name in ("O_BINARY", "O_NOFOLLOW", "O_NONBLOCK"):
+        flags |= getattr(os, name, 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise SymlinkRefusedError(
+                f"sk8r: `{path}` is a symlink, which sk8r refuses.",
+                message_id="core.09d",
+            ) from exc
+        raise
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EINVAL, "not a regular file", str(path))
+        data = bytearray()
+        while limit is None or len(data) < limit:
+            chunk = os.read(fd, 1 << 20 if limit is None else limit - len(data))
+            if not chunk:
+                break
+            data += chunk
+        return bytes(data)
+    finally:
+        os.close(fd)
 
 
 def read_tail_digest(path: Path, size: int, *, window: int = APPEND_TAIL_WINDOW_BYTES) -> str:

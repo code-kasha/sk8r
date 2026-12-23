@@ -33,26 +33,26 @@ from sk8r.core.safewrite.lock_info import (
     held_by_older_version,
     inspect_lock_file,
 )
-from sk8r.core.safewrite.os_lock import read_lock_bytes, try_lock_fd, unlock_fd
+from sk8r.core.safewrite.os_lock import publish_lockfile, read_lock_bytes, try_lock_fd, unlock_fd
 
 __all__ = ["WorkspaceLock", "inspect_lock_file"]
 
-_SETTLE_POLLS = 5
-_SETTLE_SECONDS = 0.01
+_STAMP_BYTES = 1024
 _MAX_RACES = 100
-_UNLINK_TRIES = 10
+_UNLINK_TRIES = 50
 _UNLINK_WAIT_SECONDS = 0.005
 
 
-def _read_start(fd: int) -> bytes:
-    os.lseek(fd, 0, os.SEEK_SET)
-    return os.read(fd, MAX_LOCK_BYTES)
+def _padded(stamp: bytes) -> bytes:
+    return stamp.ljust(_STAMP_BYTES - 1) + b"\n"
 
 
-def _replace_content(fd: int, content: bytes) -> None:
+def _write_stamp(fd: int, stamp: bytes) -> None:
+    content = _padded(stamp)
     os.lseek(fd, 0, os.SEEK_SET)
-    os.ftruncate(fd, 0)
-    os.write(fd, content)
+    if os.write(fd, content) != len(content):
+        raise OSError(errno.EIO, "incomplete lockfile write")
+    os.ftruncate(fd, len(content))
 
 
 class WorkspaceLock:
@@ -80,12 +80,13 @@ class WorkspaceLock:
             raise self._busy_error() from None
         time.sleep(self.poll_interval)
 
-    def _open(self) -> tuple[int, bool]:
+    def _open(self) -> int:
         flags = os.O_RDWR | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
         try:
-            return os.open(self.lock_file, flags | os.O_CREAT | os.O_EXCL, 0o600), True
-        except FileExistsError:
-            return os.open(self.lock_file, flags), False
+            return os.open(self.lock_file, flags)
+        except FileNotFoundError:
+            publish_lockfile(self.lock_file, _padded(RELEASED_STAMP))
+            return os.open(self.lock_file, flags)
 
     def _is_current(self, fd: int) -> bool:
         if os.name == "nt":
@@ -95,32 +96,36 @@ class WorkspaceLock:
         except FileNotFoundError:
             return False
 
-    def _older_version_holds(self, fd: int) -> bool:
-        raw = _read_start(fd)
-        for _ in range(_SETTLE_POLLS):
-            if raw:
-                break
-            time.sleep(_SETTLE_SECONDS)
-            raw = _read_start(fd)
-        return held_by_older_version(self.lock_file, raw)
-
-    def _claim(self, fd: int, *, created: bool, state_base: Path) -> str:
+    def _claim(self, fd: int, state_base: Path) -> str:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise NonRegularFileError(f"sk8r: lockfile `{self.lock_file}` isn't a regular file.", message_id="core.09d")
         if not try_lock_fd(fd):
             return "busy"
-        if not created and self._older_version_holds(fd):
-            return "busy"
         if not self._is_current(fd):
             return "replaced"
+        os.lseek(fd, 0, os.SEEK_SET)
+        if held_by_older_version(self.lock_file, os.read(fd, MAX_LOCK_BYTES)):
+            return "busy"
         assert_safe_private_path(state_base, self.lock_file, check_target=True)
         stamp = {
             "lock": OS_LOCK_MARK, "id": uuid.uuid4().hex, "pid": os.getpid(), "host": socket.gethostname(),
             "os": sys.platform, "pid_ns": current_pid_namespace(), "time_ns": time.time_ns(),
         }
-        _replace_content(fd, (json.dumps(stamp, separators=(",", ":"), sort_keys=True) + "\n").encode("utf-8"))
-        os.fsync(fd)
+        try:
+            _write_stamp(fd, json.dumps(stamp, separators=(",", ":"), sort_keys=True).encode("utf-8"))
+            os.fsync(fd)
+        except OSError:
+            self._retire(fd)
+            raise
         return "held"
+
+    def _retire(self, fd: int) -> None:
+        try:
+            _write_stamp(fd, RELEASED_STAMP)
+            if os.name != "nt" and self._is_current(fd):
+                os.unlink(self.lock_file)
+        except OSError:
+            pass
 
     def acquire(self) -> None:
         if self._fd is not None:
@@ -137,7 +142,7 @@ class WorkspaceLock:
         while True:
             assert_safe_private_path(state_base, self.lock_file, check_target=True)
             try:
-                fd, created = self._open()
+                fd = self._open()
             except FileNotFoundError:
                 races += 1
                 if races > _MAX_RACES:
@@ -157,13 +162,15 @@ class WorkspaceLock:
                 raise self._cannot_lock(exc) from exc
             outcome = "failed"
             try:
-                outcome = self._claim(fd, created=created, state_base=state_base)
+                outcome = self._claim(fd, state_base)
             except OSError as exc:
                 raise self._cannot_lock(exc) from exc
             finally:
                 if outcome != "held":
                     unlock_fd(fd)
                     os.close(fd)
+                if outcome == "failed" and os.name == "nt":
+                    self._discard_released()
             if outcome == "held":
                 self._fd = fd
                 return
@@ -177,25 +184,19 @@ class WorkspaceLock:
         if self._fd is None:
             return
         fd, self._fd = self._fd, None
+        self._retire(fd)
+        unlock_fd(fd)
         try:
-            _replace_content(fd, RELEASED_STAMP)
-            if os.name != "nt" and self._is_current(fd):
-                os.unlink(self.lock_file)
+            os.close(fd)
         except OSError:
             pass
-        finally:
-            unlock_fd(fd)
-            try:
-                os.close(fd)
-            except OSError:
-                pass
         if os.name == "nt":
             self._discard_released()
 
     def _discard_released(self) -> None:
         for _ in range(_UNLINK_TRIES):
             try:
-                if read_lock_bytes(self.lock_file, MAX_LOCK_BYTES) != RELEASED_STAMP:
+                if read_lock_bytes(self.lock_file, MAX_LOCK_BYTES).strip() != RELEASED_STAMP:
                     return
                 os.unlink(self.lock_file)
                 return

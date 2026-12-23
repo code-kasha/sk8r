@@ -15,6 +15,7 @@ from pathlib import Path
 
 from sk8r.core.errors import ConfirmationRequiredError, UndoError, UnsafePathError
 from sk8r.core.paths import assert_safe_private_path
+from sk8r.core.safewrite.snapshot import read_regular_bytes, sha256_bytes
 from sk8r.core.undo.recovery import VALID_RECORD_ID_RE, RecoveryMarker, load_recovery_markers
 
 
@@ -89,6 +90,8 @@ def resolve_recovery_markers(
     for marker in targets:
         try:
             assert_safe_private_path(state_dir, marker.marker_path, check_target=True)
+            if sha256_bytes(read_regular_bytes(marker.marker_path)) != marker.content_sha256:
+                continue
             marker.marker_path.unlink()
             cleared_ids.append(marker.record_id)
         except (OSError, UnsafePathError):

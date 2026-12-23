@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Claude Opus 5.6, Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/doctor.md
@@ -75,8 +75,6 @@ def _check_locks(locks_dir: Path) -> list[DoctorFinding]:
                 "Wait for any active sk8r command to finish; OS-managed locks release automatically on exit.",
             )
         )
-        if state == "idle":
-            continue
         if state == "symlink":
             findings.append(
                 DoctorFinding(
