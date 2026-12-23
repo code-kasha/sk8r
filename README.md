@@ -13,7 +13,7 @@ Keep a project moving between people and AI chats without losing context or sile
 
 **What ships here today:** a zero-dependency Python 3.11+ **core library** (`sk8r.core`), its offline companion docs (`sk8r.docs`), a thin stdlib **CLI** (`sk8r.cli`, via `sk8r` or `python -m sk8r` — see [`code/cli.md`](src/sk8r/docs/code/cli.md)), domain packages for committed agreement guards (`sk8r.guard`), session handoffs (`sk8r.handoff`), and read-only workspace status (`sk8r.workspace`), plus opt-in client trucks for Antigravity (`--ext agy`) and Codex (`--ext codex`). `sk8r.core` stays strictly independent of AI clients and sibling packages.
 
-Use `sk8r setup plan|apply`, `sk8r guard check`, `sk8r handoff write|list|read|close`, `sk8r status --workspace`, `sk8r commit`, `sk8r undo`, `sk8r doctor`, and the [Antigravity](src/sk8r/docs/using/antigravity.md) and [Codex](src/sk8r/docs/using/codex.md) integrations.
+Use `sk8r setup plan|apply`, `sk8r guard check`, `sk8r handoff write|list|read|close`, `sk8r status --workspace`, `sk8r commit`, `sk8r undo list|preview|restore|resolve`, `sk8r doctor`, and the [Antigravity](src/sk8r/docs/using/antigravity.md) and [Codex](src/sk8r/docs/using/codex.md) integrations.
 
 ## The three project records
 
