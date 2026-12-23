@@ -2,7 +2,7 @@
 
 ## Summary
 
-`sk8r.trucks.agy` is the Google Antigravity (`agy`) client truck built on `CoreConnection` (`sk8r.extensions` entry point `agy`). It installs a self-contained native Antigravity plugin under `.agents/plugins/sk8r/` and exposes a fast, local-only hook runner (`python -P -m sk8r.trucks.agy.hook`) that connects Antigravity's `PreToolUse` and `SessionStart` lifecycle events to `sk8r.guard`, `sk8r.core.records`, and `sk8r.handoff`.
+`sk8r.trucks.agy` is the Google Antigravity (`agy`) client truck built on `CoreConnection` (`sk8r.extensions` entry point `agy`). It installs a self-contained native Antigravity plugin under `.agents/plugins/sk8r/` and exposes a fast, local-only hook console script (`sk8r-agy-hook`, backed by `sk8r.trucks.agy.hook:main`) that connects Antigravity's `PreToolUse` and `SessionStart` lifecycle events to `sk8r.guard`, `sk8r.core.records`, and `sk8r.handoff`.
 
 **Compliance boundary:** Official documented Antigravity plugin, hook, and skill surfaces only (per Antigravity's documented plugin and lifecycle hooks schemas: top-level named hook entry in root `hooks.json`, grouped `PreToolUse` with `matcher` + `hooks`, flat `SessionStart` handler list, camelCase protojson payloads, and `injectSteps[].systemMessage.systemMessage`). Local-only, zero runtime dependencies, zero credential access, and zero quota or limit workarounds. `sk8r.core` remains strictly acyclic and unaware of `sk8r.trucks`.
 
@@ -37,6 +37,7 @@ print(connection.run_command("agy-info", ()))
 | `render_skill_markdown` | `assets.py` | AGY-D1 |
 | `expected_plugin_files` | `assets.py` | AGY-D1 |
 | `resolve_hook_project_root` | `hook_paths.py` | AGY-D4 |
+| `collect_raw_root_aliases` | `hook_paths.py` | AGY-D2, AGY-D4 |
 | `extract_target_path` | `hook_paths.py` | AGY-D2, AGY-D3 |
 | `handle_pre_tool_use` | `hook.py` | AGY-D2, AGY-D3, Q2 |
 | `handle_session_start` | `hook.py` | AGY-D3, Q3 |
@@ -81,13 +82,13 @@ print(connection.run_command("agy-info", ()))
 - **Ruled out:** `PreInvocation` (fires on every model call in a turn, adding latency and repeat-injection risk) and `PostToolUse`/`Stop` for v1.
 - **Limits & failure modes:** `WRITE_TOOL_MATCHER` covers file-write/edit tools only; it does not intercept shell commands (`run_command`) or delete/move/rename tools. `SessionStart` reads at most 256 KiB of `TODO.md` directly via `parse_pulse_block()` and `open_handoff_service().count_open()` so it never writes `pulse_notices.json` or any lockfile.
 
-### AGY-D4: Direct module hook command (`python -P -m sk8r.trucks.agy.hook`)
+### AGY-D4: Dedicated console script hook command (`sk8r-agy-hook`)
 
-- **Where:** `assets.py` (`HOOK_COMMAND`), `hook.py` (`main`), `hook_paths.py` (`resolve_hook_project_root`).
-- **Decision (2026-12-23):** Invoke `python -P -m sk8r.trucks.agy.hook` directly from `hooks.json` rather than routing every tool call through `sk8r --ext agy ext run ...`.
-- **Why:** `PreToolUse` runs synchronously on the critical path of every file edit. Invoking the hook module directly avoids full CLI parsing and `importlib.metadata` entry-point scanning on every edit, uses Python 3.11+'s `-P` safe-path flag so neither the repository nor `.agents/plugins/sk8r/` is prepended to `sys.path`, and works cross-platform under both Unix `sh -c` and Windows `cmd /c` without separate `.sh`/`.ps1` scripts. `sk8r.trucks.agy.__init__` avoids eagerly importing `hook` so `python -P -m sk8r.trucks.agy.hook` runs without a `runpy` warning. `[Intent]` `[Tested: test_agy_hook_cli_main_roundtrip_and_fail_closed_errors]`
-- **Ruled out:** `sk8r --ext agy ext run agy-hook` on every tool call, omitting `-P` (which exposes `sys.path[0]` to the working directory), or OS-specific wrapper scripts.
-- **Limits & failure modes:** Because Antigravity user/workspace hooks fail open when a hook process cannot launch or exits non-zero, `python` on `PATH` must resolve to an environment where `sk8r` is importable (watch out for the Windows Store alias or isolated tool venvs). Doctor probes `python -P -B -c "import sk8r.trucks.agy.hook"` (matching the hook's `-P` safe-path policy) and reports `broken` if it fails. Inside `main()`, malformed stdin JSON and unexpected runtime exceptions are caught and converted into exit-`0` `{"decision": "deny", "reason": "..."}` responses for `PreToolUse` / unparseable inputs.
+- **Where:** `assets.py` (`HOOK_COMMAND`), `hook.py` (`main`), `hook_paths.py` (`resolve_hook_project_root`, `collect_raw_root_aliases`), `pyproject.toml`.
+- **Decision (2026-12-23):** Ship a dedicated minimal console script `sk8r-agy-hook = "sk8r.trucks.agy.hook:main"` and invoke `sk8r-agy-hook` directly from `hooks.json` rather than routing every tool call through `sk8r --ext agy ext run ...` or relying on global `python` on `PATH`.
+- **Why:** `PreToolUse` runs synchronously on the critical path of every file edit. A dedicated console script avoids full CLI parsing and `importlib.metadata` entry-point scanning on every edit, works cleanly under isolated tool installs (`uv tool install sk8r`, `pipx install sk8r`), `python3`-only POSIX systems, and Windows without colliding with the Windows Store `python` alias, and does not prepend the repository or `.agents/plugins/sk8r/` CWD to `sys.path`. `sk8r.trucks.agy.__init__` also avoids eagerly importing `hook` so `python -P -m sk8r.trucks.agy.hook` still runs without a `runpy` warning. `[Intent]` `[Tested: test_agy_hook_cli_main_roundtrip_and_fail_closed_errors]`
+- **Ruled out:** `sk8r --ext agy ext run agy-hook` on every tool call, bare `python -m` (which breaks under `uv tool`/`pipx`/`python3`-only systems), or OS-specific wrapper scripts.
+- **Limits & failure modes:** Because Antigravity user/workspace hooks fail open when a hook process cannot launch or exits non-zero, `sk8r-agy-hook` must be on Antigravity's `PATH`. Doctor probes `sk8r-agy-hook --check` and reports `broken` if the executable is missing or fails. Inside `main()`, malformed stdin JSON and unexpected runtime exceptions are caught and converted into exit-`0` `{"decision": "deny", "reason": "..."}` responses for `PreToolUse` / unparseable inputs.
 
 ## Subtle invariants & quirks
 

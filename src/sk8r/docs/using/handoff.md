@@ -38,6 +38,8 @@ After checking trains, update the plan and log with the result. Run
 `sk8r handoff close HANDOFF_ID --status done` for completed work, or use
 `--status superseded` if a newer handoff replaces it. Coordinate ownership with your
 teammates before acting on an open handoff. Reading a handoff leaves its status as it was.
+If closing reports a concurrent change, read the latest version before deciding whether to
+try again.
 
 See the [records guide](records.md) for maintaining the Pulse and log and the
 [workspace guide](workspace.md) for finding projects with open handoffs.

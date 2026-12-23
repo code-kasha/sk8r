@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Neon
+Reviewed by: Gemini Carbon (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/handoff.md
 """
@@ -132,6 +132,9 @@ def parse_handoff_markdown(text: str, *, expected_id: str | None = None) -> Hand
     sections: dict[str, list[str]] = {}
     current: str | None = None
     for line in body.split("\n"):
+        if current == _SECTION_NOTES:
+            sections[_SECTION_NOTES].append(line)
+            continue
         stripped = line.strip()
         if stripped in (_SECTION_NEXT, _SECTION_REFS, _SECTION_NOTES):
             current = stripped
