@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode)
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/doctor.md
 """
@@ -72,6 +72,7 @@ def check_settings_file(
         else ((project_cfg, "project", "sk8r.toml"), (local_cfg, "local", str(local_cfg)))
     )
     cfg_path: Path | None = None
+    cfg_label = "sk8r.toml"
     mode = "local" if local_mode else "project"
     for cand_path, cand_mode, label in candidates:
         if is_link_or_reparse(cand_path):
@@ -85,7 +86,7 @@ def check_settings_file(
                 )
             ]
         if cand_path.exists():
-            cfg_path, mode = cand_path, cand_mode
+            cfg_path, mode, cfg_label = cand_path, cand_mode, label
             break
     if cfg_path is None:
         return None, mode, [
@@ -109,7 +110,7 @@ def check_settings_file(
         )
     except SettingsError as exc:
         return None, mode, [
-            DoctorFinding("config.invalid", "broken", "Invalid sk8r.toml", str(exc), path="sk8r.toml")
+            DoctorFinding("config.invalid", "broken", "Invalid sk8r.toml", str(exc), path=cfg_label)
         ]
     return loaded, str(loaded.get("project", "mode")), []
 

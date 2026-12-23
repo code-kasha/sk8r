@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (High)
+Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/setup.md
 """
 
@@ -13,9 +13,9 @@ from pathlib import Path
 from typing import Any
 
 from sk8r.core.errors import ConfirmationRequiredError, SetupError
-from sk8r.core.paths import resolve_project_path, resolve_state_dir
+from sk8r.core.paths import resolve_state_dir
 from sk8r.core.safewrite import SafeFileWriter
-from sk8r.core.safewrite.snapshot import FileSnapshot, WriteReceipt, new_record_id
+from sk8r.core.safewrite.snapshot import WriteReceipt
 from sk8r.core.settings import SettingsStore
 from sk8r.core.setup.core import plan_core_setup_actions
 from sk8r.core.setup.models import (
@@ -238,35 +238,23 @@ class SetupEngine:
         with self.writer.lock("write"):
             verify_no_drift(plan)
             for action in plan.actions:
-                receipts.append(self._apply_action(plan, action))
+                receipt = self._apply_action(plan, action)
+                if receipt is not None:
+                    receipts.append(receipt)
                 applied.append(action)
 
         return SetupResult(
             tuple(applied), tuple(receipts), plan.skipped, False, False, f"Applied {len(applied)} setup steps."
         )
 
-    def _apply_action(self, plan: SetupPlan, action: PlannedAction) -> WriteReceipt:
+    def _apply_action(self, plan: SetupPlan, action: PlannedAction) -> WriteReceipt | None:
         if action.kind == "ensure_dir":
             assert action.relative_path is not None
             receipt = self.writer.ensure_dir(
                 action.relative_path, local_state=action.local_state, lock_held=True
             )
             if receipt is None:
-                base = plan.context.state_dir if action.local_state else plan.context.project_root
-                target = resolve_project_path(
-                    base, action.relative_path, allow_git_dir=action.local_state, check_target_symlink=True
-                )
-                receipt = WriteReceipt(
-                    record_id=new_record_id("setup-dir"),
-                    relative_path=action.relative_path,
-                    target_path=target,
-                    kind="dir_created",
-                    before_snapshot=FileSnapshot(exists=False),
-                    after_snapshot=FileSnapshot(exists=True),
-                    backup_path=None,
-                    committed=True,
-                    local_only=action.local_state,
-                )
+                return None
         elif action.kind == "write_file":
             assert action.relative_path is not None and action.content is not None
             receipt = self.writer.write_bytes(

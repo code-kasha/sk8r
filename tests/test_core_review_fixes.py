@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini Carbon (High)
+Reviewed by: Gemini Carbon (High), Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/INDEX.md
 """
@@ -14,6 +14,7 @@ from pathlib import Path
 from sk8r.core.project import Project
 from sk8r.core.records.pulse_format import (
     collect_pulse_warnings,
+    extract_preserved_pulse_lines,
     parse_pulse_block,
     parse_task_statuses,
 )
@@ -38,7 +39,7 @@ class CoreReviewFixesTests(unittest.TestCase):
             self.assertFalse(by_kind["dir_created"].will_undo)
 
     def test_pulse_ignores_plain_english_checkbox_words_and_multiline_html_comments(self) -> None:
-        todo_text = (
+        todo_text: str = (
             "# Plan\n\n"
             "## Pulse\n"
             "<!--\n"
@@ -67,6 +68,10 @@ class CoreReviewFixesTests(unittest.TestCase):
         codes = {w.code for w in real_warnings}
         self.assertIn("next_finished", codes)
         self.assertIn("in_progress_finished", codes)
+
+        pulse_lines: list[str] = [str(line) for line in todo_text.splitlines()]
+        preserved = extract_preserved_pulse_lines(pulse_lines)
+        self.assertIn("- stale commented item", preserved)
 
     def test_doctor_respects_local_mode_config_and_setup_ensure_dir_records_undo(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -106,7 +111,16 @@ class CoreReviewFixesTests(unittest.TestCase):
             proj2.setup.apply_setup(plan, confirmed=True)
             self.assertTrue((proj2_root / "generated_dir").is_dir())
             active, _ = proj2.undo.load_active_records()
-            self.assertTrue(any(rec.kind == "dir_created" and rec.relative_path == "generated_dir" for rec in active))
+            dir_records = [rec for rec in active if rec.kind == "dir_created" and rec.relative_path == "generated_dir"]
+            self.assertEqual(len(dir_records), 1)
+
+            rerun_plan = proj2.setup.plan_setup(mode="project")
+            proj2.setup.apply_setup(rerun_plan, confirmed=True)
+            active_after, _ = proj2.undo.load_active_records()
+            dir_records_after = [
+                rec for rec in active_after if rec.kind == "dir_created" and rec.relative_path == "generated_dir"
+            ]
+            self.assertEqual(len(dir_records_after), 1)
 
 
 if __name__ == "__main__":

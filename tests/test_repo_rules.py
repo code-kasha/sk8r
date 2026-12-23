@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode)
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/INDEX.md
 """
@@ -76,12 +76,12 @@ class RepoRulesTests(unittest.TestCase):
                     for line in module_doc.splitlines()
                     if ":" in line
                 }
-                author = header_map.get("Written by", "")
+                author = header_map.get("Written by", "").lower()
                 reviewers = [r.strip() for r in header_map.get("Reviewed by", "").split(",") if r.strip()]
                 self.assertTrue(reviewers, f"Empty Reviewed by header in {rel}")
-                self.assertNotEqual(
-                    reviewers,
-                    [author],
+                independent = {r.lower() for r in reviewers} - {author}
+                self.assertTrue(
+                    independent,
                     f"Self-only Reviewed by header in {rel}; needs an independent reviewer",
                 )
 
