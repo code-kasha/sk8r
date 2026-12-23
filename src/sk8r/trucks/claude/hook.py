@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: GPT-6.3 Astra
+Reviewed by: GPT-6.3 Astra, Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
@@ -61,7 +61,8 @@ def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
         return _deny("could not identify the target file of this write.")
 
     try:
-        session_dir = os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd")
+        project_dir = os.environ.get("CLAUDE_PROJECT_DIR", "")
+        session_dir = project_dir if project_dir.strip() else payload.get("cwd")
         session_root = find_session_root(session_dir) if isinstance(session_dir, str) else None
         target = resolve_write_target(raw_path, session_root)
     except (UnsafePathError, OSError) as exc:

@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: GPT-6.3 Astra
+Reviewed by: GPT-6.3 Astra, Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
@@ -63,10 +63,10 @@ def _policy_repo(root: Path, policy: str = _POLICY) -> Path:
     return root
 
 
-def _run_hook(payload: Any, session_dir: Path | None = None) -> tuple[int, dict[str, Any], str]:
+def _run_hook(payload: Any, session_dir: Path | str | None = None) -> tuple[int, dict[str, Any], str]:
     raw = payload if isinstance(payload, bytes) else json.dumps(payload, ensure_ascii=False).encode()
     out, err = io.StringIO(), io.StringIO()
-    env = {"CLAUDE_PROJECT_DIR": str(session_dir) if session_dir else ""}
+    env = {"CLAUDE_PROJECT_DIR": str(session_dir or "")}
     with mock.patch.dict(os.environ, env):
         code = hook_main(stdin=io.BytesIO(raw), stdout=out, stderr=err, argv=[])
     return code, json.loads(out.getvalue() or "{}"), err.getvalue()
@@ -98,7 +98,9 @@ class ClaudeTruckTests(unittest.TestCase):
     def assert_allowed(self, payload: dict[str, Any], session_dir: Path | None = None) -> None:
         self.assertEqual(_run_hook(payload, session_dir), (0, {}, ""))
 
-    def assert_denied(self, payload: dict[str, Any], text: str, session_dir: Path | None = None) -> None:
+    def assert_denied(
+        self, payload: dict[str, Any], text: str, session_dir: Path | str | None = None
+    ) -> None:
         code, response, _ = _run_hook(payload, session_dir)
         output = response.get("hookSpecificOutput", {})
         self.assertEqual((code, output.get("permissionDecision")), (0, "deny"))
@@ -166,7 +168,8 @@ class ClaudeTruckTests(unittest.TestCase):
             for name in ("a.py", "src/a.py", SETTINGS_PATH):
                 self.assert_denied(_write(inner / name), "sk8r.toml is missing", session_dir)
         no_session = {**_write(inner / "a.py"), "cwd": str(inner / "src")}
-        self.assert_denied(no_session, "sk8r.toml is missing")
+        for blank in ("", "  "):
+            self.assert_denied(no_session, "sk8r.toml is missing", blank)
         if os.name == "nt":
             self.assert_denied(_write(inner / "a.py"), "is missing", Path(f"\\\\?\\{inner}"))
             self.assert_allowed(_write(f"\\\\?\\{outer}\\a.py"), Path(f"\\\\?\\{outer}"))
@@ -211,14 +214,15 @@ class ClaudeTruckTests(unittest.TestCase):
         self.assertIn('\r\n    "note": "é"'.encode(), merged)
         self.assertEqual(merge_settings(merged), merged)
 
+        executable = f"{HOOK_COMMAND}.exe"
         weakened = json.loads(merged)
         weakened["hooks"]["PreToolUse"][1]["hooks"] = [
-            {"type": "command", "command": f"C:\\bin\\{HOOK_COMMAND}.exe"},
+            {"type": "command", "command": f"C:\\bin\\{executable.upper() if os.name == 'nt' else executable}"},
             {"type": "command", "command": "./beside.sh"},
         ]
         repaired = json.loads(merge_settings(json.dumps(weakened).encode()))["hooks"]["PreToolUse"]
         self.assertEqual(repaired[-1], ours["PreToolUse"])
-        self.assertEqual(json.dumps(repaired).count(HOOK_COMMAND), 1)
+        self.assertEqual(json.dumps(repaired).lower().count(HOOK_COMMAND), 1)
         self.assertIn("./beside.sh", json.dumps(repaired))
 
         lookalikes = [
@@ -269,7 +273,9 @@ class ClaudeTruckTests(unittest.TestCase):
         (root / LOCAL_SETTINGS_PATH).write_text("{oops", encoding="utf-8")
         self.assertIn(f"{LOCAL_SETTINGS_PATH} is not usable JSON", doctor()[0][1])
         (root / LOCAL_SETTINGS_PATH).unlink()
-        self.assertIn("changed or removed", doctor()[0][1])
+        group, summary = doctor()[0]
+        self.assertEqual(group, "broken")
+        self.assertIn("changed or removed", summary)
         shared = json.loads(installed)
         shared["hooks"]["PreToolUse"][0]["hooks"].append({"type": "command", "command": "./audit.sh"})
         (root / SETTINGS_PATH).write_text(json.dumps(shared), encoding="utf-8")

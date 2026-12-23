@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: GPT-6.3 Astra
+Reviewed by: GPT-6.3 Astra, Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
@@ -8,6 +8,7 @@ Docs: src/sk8r/docs/code/trucks/claude.md
 from __future__ import annotations
 
 import json
+import os
 import re
 from decimal import Decimal
 from typing import Any
@@ -105,7 +106,8 @@ def _is_own_handler(handler: dict[str, Any]) -> bool:
             return False
         if any(char in command for char in '"$`;&|<>\n'):
             return False
-    return re.split(r"[\\/]", command)[-1] in _HOOK_NAMES
+    name = re.split(r"[\\/]", command)[-1]
+    return (name.lower() if os.name == "nt" else name) in _HOOK_NAMES
 
 
 def _split_groups(event: str, groups: Any) -> tuple[list[Any], list[Any]]:
