@@ -99,3 +99,15 @@ class ConfirmationRequiredError(Sk8rError):
 
 class ExtensionError(Sk8rError):
     pass
+
+
+class HandoffError(Sk8rError):
+    pass
+
+
+class HandoffNotFoundError(HandoffError):
+    pass
+
+
+class WorkspaceError(Sk8rError):
+    pass

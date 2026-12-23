@@ -1,0 +1,109 @@
+# Session Handoffs & Pluggable Storage (`sk8r.handoff`)
+
+For CLI examples, see the [handoff guide](../using/handoff.md).
+
+## Summary
+
+`sk8r.handoff` provides structured, reference-first session handoffs over a backend-neutral `HandoffStorage` `Protocol`, with `MarkdownHandoffStorage` as the zero-dependency default backend.
+
+It separates metadata-only projections (`HandoffSummary`) from full handoff records (`Handoff`) so agents and workspace summaries can inspect open handoffs without hydrating full bodies, and keeps filesystem guarantees strictly inside the Markdown backend so future SQLite or `sk8-pg` backends can plug in cleanly.
+
+**Layout:** Package (`handoff/`) split into immutable data shapes & validation (`models.py`), storage protocol & backend registry (`protocol.py`), pure Markdown codec (`markdown_codec.py`), `SafeFileWriter`-backed Markdown storage (`markdown_storage.py`), high-level orchestration (`service.py`), and curated re-exports (`__init__.py`).
+
+## Minimal runnable example
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from sk8r.handoff import HandoffService, MarkdownHandoffStorage
+
+with TemporaryDirectory() as folder:
+    root = Path(folder) / "demo"
+    root.mkdir()
+    service = HandoffService(MarkdownHandoffStorage(root, state_dir=Path(folder) / "state"))
+    created = service.create(
+        from_actor="gemini-4-neon",
+        to_actor="claude-opus-5-5",
+        summary="Finished Slice 2 storage seam",
+        next_steps=("Review PR",),
+    )
+    assert service.count_open() == 1
+    closed = service.close(created.handoff_id, status="done")
+    assert closed.status == "done"
+```
+
+## Symbol map
+
+| Symbol | File | Decision / Quirk |
+| --- | --- | --- |
+| `HANDOFF_STATUSES` | `models.py` | HANDOFF-D1 |
+| `CLOSE_STATUSES` | `models.py` | HANDOFF-D1 |
+| `HANDOFF_ID_RE` | `models.py` | HANDOFF-D1 |
+| `HandoffSummary` | `models.py` | HANDOFF-D2 |
+| `Handoff` | `models.py` | HANDOFF-D1, HANDOFF-D2 |
+| `validate_handoff_id` | `models.py` | HANDOFF-D1 |
+| `validate_handoff_status` | `models.py` | HANDOFF-D1 |
+| `generate_handoff_id` | `models.py` | HANDOFF-D1 |
+| `format_utc_timestamp` | `models.py` | HANDOFF-D1 |
+| `handoff_to_summary` | `models.py` | HANDOFF-D2 |
+| `validate_handoff` | `models.py` | HANDOFF-D1 |
+| `HandoffStorage` | `protocol.py` | HANDOFF-D2 |
+| `HandoffStorage.write` | `protocol.py` | HANDOFF-D2 |
+| `HandoffStorage.read` | `protocol.py` | HANDOFF-D2 |
+| `HandoffStorage.latest` | `protocol.py` | HANDOFF-D2 |
+| `HandoffStorage.list_summaries` | `protocol.py` | HANDOFF-D2, Q1 |
+| `HandoffStorage.count_open` | `protocol.py` | HANDOFF-D2, Q1 |
+| `HandoffStorage.update_status` | `protocol.py` | HANDOFF-D1, HANDOFF-D2 |
+| `register_storage_backend` | `protocol.py` | HANDOFF-D2 |
+| `get_storage_backend` | `protocol.py` | HANDOFF-D2 |
+| `list_storage_backends` | `protocol.py` | HANDOFF-D2 |
+| `render_handoff_markdown` | `markdown_codec.py` | HANDOFF-D3 |
+| `parse_handoff_summary` | `markdown_codec.py` | HANDOFF-D2, HANDOFF-D3 |
+| `parse_handoff_markdown` | `markdown_codec.py` | HANDOFF-D3 |
+| `DEFAULT_HANDOFFS_REL` | `markdown_storage.py` | HANDOFF-D3 |
+| `MarkdownHandoffStorage` | `markdown_storage.py` | HANDOFF-D3 |
+| `MarkdownHandoffStorage.write` | `markdown_storage.py` | HANDOFF-D3 |
+| `MarkdownHandoffStorage.read` | `markdown_storage.py` | HANDOFF-D3 |
+| `MarkdownHandoffStorage.list_summaries` | `markdown_storage.py` | HANDOFF-D2, HANDOFF-D3, Q1 |
+| `MarkdownHandoffStorage.latest` | `markdown_storage.py` | HANDOFF-D2, HANDOFF-D3 |
+| `MarkdownHandoffStorage.count_open` | `markdown_storage.py` | HANDOFF-D2, HANDOFF-D3, Q1 |
+| `MarkdownHandoffStorage.update_status` | `markdown_storage.py` | HANDOFF-D1, HANDOFF-D3 |
+| `HandoffService` | `service.py` | HANDOFF-D1, HANDOFF-D2 |
+| `HandoffService.create` | `service.py` | HANDOFF-D1 |
+| `HandoffService.read` | `service.py` | HANDOFF-D2 |
+| `HandoffService.latest` | `service.py` | HANDOFF-D2 |
+| `HandoffService.list_summaries` | `service.py` | HANDOFF-D2 |
+| `HandoffService.count_open` | `service.py` | HANDOFF-D2 |
+| `HandoffService.close` | `service.py` | HANDOFF-D1 |
+
+## Conscious decisions
+
+### HANDOFF-D1: Honest non-claiming lifecycle (`open`, `done`, `superseded`)
+
+- **Where:** `models.py` (`HANDOFF_STATUSES`, `CLOSE_STATUSES`, `validate_handoff_status`), `service.py` (`HandoffService.create`, `HandoffService.close`).
+- **Problem:** Advertising a `claimed` status on a local Markdown store would imply concurrency-safe atomic ownership without an atomic lease contract.
+- **Chosen design:** Limit handoff statuses to `open`, `done`, and `superseded`, with deterministic UTC-prefixed IDs (`YYYYMMDDTHHMMSSZ-<hex>`). Atomic claim/lease semantics are deferred to future transactional backends (such as `sk8-pg`). `[Intent]` `[Tested: test_handoff_lifecycle_header_only_reads_and_storage_seam]`
+- **Ruled out:** Adding an unbacked `claimed` status in Slice 2.
+- **Limits:** `close` accepts `done` or `superseded`. The Markdown backend updates the status of an existing record without requiring that its previous status be `open`. The status is a record of progress, and ownership still needs coordination outside the handoff.
+
+### HANDOFF-D2: Backend-independent `HandoffStorage` protocol with metadata-only projections
+
+- **Where:** `protocol.py` (`HandoffStorage`, `register_storage_backend`, `get_storage_backend`), `models.py` (`HandoffSummary`, `Handoff`), `service.py` (`HandoffService`).
+- **Problem:** Listing handoffs or counting open handoffs in workspace status should not require hydrating full record bodies, and future database backends should not inherit filesystem-specific assumptions.
+- **Chosen design:** Define `HandoffStorage` around backend-independent guarantees (ID validation, immutable models, deterministic newest-first ordering, `HandoffError`/`HandoffNotFoundError`) with dedicated `list_summaries()` and `count_open()` methods returning `HandoffSummary` / `int`. Backends register via `register_storage_backend()`. `[Intent]` `[Tested: test_handoff_lifecycle_header_only_reads_and_storage_seam]`
+- **Ruled out:** Coupling `HandoffService` directly to Markdown files or returning full `Handoff` objects from `list` queries.
+
+### HANDOFF-D3: Markdown default backend with `SafeFileWriter` safety and header-only reads
+
+- **Where:** `markdown_codec.py`, `markdown_storage.py` (`MarkdownHandoffStorage`, `DEFAULT_HANDOFFS_REL`).
+- **Problem:** Default storage must be zero-dependency, human-readable, safe under `local_mode`, and resistant to symlinks, path traversal, and oversized files.
+- **Chosen design:** Store one Markdown file per handoff under `.sk8r/handoffs/` (configurable via `[project] handoffs`, or inside `state_dir` when `local_mode=True`), performing all writes through `SafeFileWriter` (`local_state=self.local_mode`) and refusing symlinks/non-regular files. `list_summaries()` and `count_open()` read only the bounded `--- ... ---` header block without loading the body. `[Intent]` `[Tested: test_handoff_lifecycle_header_only_reads_and_storage_seam]` `[Tested: test_handoff_local_mode_isolation_and_symlink_rejection]`
+- **Ruled out:** Shipping a SQLite backend before demonstrated need or storing all handoffs in a single mutable monolithic file.
+
+## Subtle invariants & quirks
+
+| ID | Symbol | Quirk | Why |
+| --- | --- | --- | --- |
+| Q1 | `MarkdownHandoffStorage.list_summaries` | Reads only up to the closing `---` header delimiter (bounded at 8 KiB) | Supports minimum-sufficient-context listing and open-count checks even if a handoff body is large |
+| Q2 | `MarkdownHandoffStorage.latest` | Finds a matching header first, then reads one complete record | Use `list_summaries` when the summary is enough. Use `latest` or `read` when you need the next steps and references. |
