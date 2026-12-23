@@ -77,7 +77,7 @@ class RepoRulesTests(unittest.TestCase):
                         self.assertIsNone(ast.get_docstring(node), f"Inner docstring on {node.name} in {rel}")
 
     def test_core_does_not_import_sibling_application_packages(self) -> None:
-        forbidden = ("sk8r.cli", "sk8r.guard", "sk8r.handoff", "sk8r.workspace")
+        forbidden = ("sk8r.cli", "sk8r.guard", "sk8r.handoff", "sk8r.workspace", "sk8r.trucks")
         core_dir = REPO_ROOT / "src" / "sk8r" / "core"
         for path in sorted(core_dir.rglob("*.py")):
             rel = str(path.relative_to(REPO_ROOT))

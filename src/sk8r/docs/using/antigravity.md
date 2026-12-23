@@ -1,0 +1,41 @@
+# Set up sk8r for Antigravity
+
+Use the `agy` extension to add sk8r’s file-edit checks and session-start summary to a project.
+Run these commands from the project directory with a sk8r build that includes the `agy` extension.
+The Python on Antigravity’s hook `PATH` must be able to import that build.
+
+## Preview and install
+
+```sh
+sk8r --ext agy setup plan --mode project --json
+```
+
+Review the full plan, including any changes to existing plugin files. The extension manages
+`.agents/plugins/sk8r/plugin.json`, `.agents/plugins/sk8r/hooks.json`, and
+`.agents/plugins/sk8r/skills/sk8r/SKILL.md`. Project setup can also create or update sk8r’s
+project files. Plugin installation requires project mode. Local setup skips the plugin files.
+Copy the `plan_digest` from the preview and use it in place of `PLAN_DIGEST`.
+
+```sh
+sk8r --ext agy setup apply --mode project --yes --expect-digest PLAN_DIGEST
+sk8r --ext agy doctor
+sk8r --ext agy ext run agy-info
+```
+
+Doctor compares the installed files with the versions shipped in your sk8r build and verifies
+that `python` on the command’s `PATH` can import the hook. If files differ, review a fresh
+setup plan before applying updates. Confirm that Antigravity has loaded the plugin and can
+run its hook in the client’s environment before relying on it.
+
+## What to expect in a session
+
+The project owner needs to commit the project policy and its agreement. For covered file-edit
+tools, the hook denies writes when it cannot determine a single safe target or the client
+omits the model identity. It also denies writes to the installed plugin directory and checks
+named models against the project’s active teammates. When the client explicitly reports
+`auto`, a write that passes the path and policy checks still needs approval.
+
+At session start, the plugin can surface the project’s Pulse and open handoff count.
+Use the [handoff guide](handoff.md) to read the next steps and references for a specific handoff.
+
+See the [Antigravity truck reference](../code/trucks/agy.md) for hook coverage and implementation details.
