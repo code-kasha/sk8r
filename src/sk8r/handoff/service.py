@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), GPT-6.3 Astra, Claude Opus 5.5, Claude Opus 5.6
-Date: 2026-12-23
+Written by: Gemini 4 Neon, Claude Opus 5.6
+Reviewed by: GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), GPT-6.3 Astra, Claude Opus 5.5, Claude Opus 5.6, Gemini Helium (Medium)
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/handoff.md
 """
 
@@ -19,7 +19,7 @@ from sk8r.handoff.models import (
     validate_handoff,
     validate_handoff_status,
 )
-from sk8r.handoff.protocol import HandoffStorage, get_storage_backend
+from sk8r.handoff.protocol import HandoffStorage, ShareableStorage, get_storage_backend
 
 
 class HandoffService:
@@ -88,12 +88,16 @@ def open_handoff_service(
     project: Project,
     *,
     handoffs_path: str | None = None,
+    share_handoffs: bool | None = None,
     backend: str = "markdown",
 ) -> HandoffService:
     resolved_handoffs = handoffs_path
+    resolved_share = bool(share_handoffs)
     if resolved_handoffs is None:
         loaded = project.load_settings()
         resolved_handoffs = str(loaded.get("project", "handoffs"))
+        if share_handoffs is None:
+            resolved_share = bool(loaded.get("project", "share_handoffs"))
     factory = get_storage_backend(backend)
     storage = factory(
         project.project_root,
@@ -102,4 +106,6 @@ def open_handoff_service(
         writer=project.writer,
         local_mode=project.local_mode,
     )
+    if isinstance(storage, ShareableStorage):
+        storage.set_share_handoffs(resolved_share)
     return HandoffService(storage)

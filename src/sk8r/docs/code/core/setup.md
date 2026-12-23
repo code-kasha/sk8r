@@ -10,7 +10,7 @@ After local setup, run `sk8r --local doctor` with the same `--state-dir` if you 
 
 Every setup run produces an immutable `SetupPlan` bound to a specific project root, state directory, and SHA-256 approval digest. Applying a plan requires explicit confirmation, checks every target for drift under the workspace write lock before writing, enforces `local`-mode isolation so project files stay untouched, and requires an explicit opt-in before writing to any path outside the project.
 
-**Layout:** Package (`setup/`) divided into pure data shapes (`models.py`), plan binding & drift checks (`validate.py`), core file planner (`core.py`), and `SetupEngine` orchestration (`engine.py`).
+**Layout:** Package (`setup/`) divided into pure data shapes (`models.py`), plan binding & drift checks (`validate.py`), core file planner (`core.py`), the saved local setup (`local.py`), and `SetupEngine` orchestration (`engine.py`).
 
 ## Minimal runnable example
 
@@ -70,6 +70,12 @@ External callers import the public API (`VALID_GUARD_CHOICES`, `VALID_MODES`, `P
 | `SetupPlan.is_empty` | `models.py` | SETUP-D2, Q8 |
 | `SetupPlan.destination_for` | `models.py` | Q7 |
 | `SetupPlan.preview_lines` | `models.py` | SETUP-D2, Q7 |
+| `SetupPlan.shared_files` | `models.py` | SETUP-D8 |
+| `SharedFile` | `models.py` | SETUP-D8 |
+| `SharedFile.text` | `models.py` | SETUP-D8 |
+| `LOCAL_CONFIG_NAME` | `local.py` | SETUP-D7 |
+| `has_saved_local_setup` | `local.py` | SETUP-D7 |
+| `plan_local_switch_off` | `local.py` | SETUP-D7 |
 | `SetupResult` | `models.py` | SETUP-D2 |
 | `compute_plan_digest` | `validate.py` | SETUP-D2, Q4 |
 | `resolve_action_target` | `validate.py` | SETUP-D3, Q7 |
@@ -161,13 +167,28 @@ External callers import the public API (`VALID_GUARD_CHOICES`, `VALID_MODES`, `P
   - Checking `self.writer.has_commit_callback` assumes any attached commit callback records receipts in `UndoStore`; if a callback does something else, setup writes will not be recorded in `self.undo`. `[Untested]`
   - `ensure_dir` uses `SafeFileWriter.ensure_dir()` under the existing setup write lock. A newly created project directory is recorded once, either through the writer’s commit callback or through setup’s fallback receipt recording. `[Tested: test_doctor_respects_local_mode_config_and_setup_ensure_dir_records_undo]`
 
+### SETUP-D7: A saved local setup wins until project setup switches it off
+
+- **Where:** `local.py` (`has_saved_local_setup`, `plan_local_switch_off`), `core.py` (`plan_core_setup_actions`).
+- **Problem:** After `setup --mode local`, a `log append` without `--local` wrote into the project.
+- **Chosen design:** A `sk8r.toml` in the state folder means local setup, unless its `[project] mode` is `project`. It wins over a committed `sk8r.toml`, so a team can share its policy while someone keeps their own notes private. `setup --mode project` adds a last step, `core.local_off`, which changes that saved mode and appears in the preview. It runs last so that an interrupted setup stays private. An unreadable saved file raises an error instead of falling back to project files. `[Intent]` `[Tested: test_saved_local_setup_wins_until_project_setup_switches_it_off]` `[Tested: test_local_setup_beside_a_shared_policy_leaks_nothing]`
+- **Ruled out:** Deleting the saved file, which would lose its settings and isn't undoable.
+- **Limits & failure modes:** A saved setup in a custom folder is only found when the same `--state-dir` is passed. `Project` itself doesn't look for it: callers outside the CLI choose `local_mode` themselves.
+
+### SETUP-D8: Show the contents of every file that would be shared
+
+- **Where:** `models.py` (`SetupPlan.shared_files`, `SharedFile`), `validate.py` (`classify_action`).
+- **Problem:** The preview named the project files but not their contents, so a team policy could be shared unread.
+- **Chosen design:** `shared_files()` lists each planned or matching file in the project folder with its exact bytes. `content` is `None` when the file on disk differs from what setup knows, such as an edited `TODO.md`; the caller must then point to the file. Local and external files aren't included. `[Intent]` `[Tested: test_setup_plan_shows_exact_contents_of_shared_files]`
+- **Limits & failure modes:** The approval digest covers planned changes only. It doesn't cover files that setup leaves alone.
+
 ## Subtle invariants & quirks
 
 | ID | Symbol | Quirk | Why |
 | --- | --- | --- | --- |
 | Q1 | `plan_core_setup_actions` | Preserves existing `project.name` and `project.kind` when `ctx.project_name` / `ctx.project_kind` are `None` (defaulting to `"project"` / `"code"` only when unset), and checks `TODO.md` / `log.md` with `.exists()` only | Keeps reruns for guard or mode changes from clobbering existing project metadata or hand-edited `TODO.md` / `log.md` files |
 | Q2 | `SetupEngine.plan_setup` | Special-cases `step.step_id == "core.setup" and step.owner == "core"` to pass `eff_user_path` and `eff_user_data`, bypassing the lambda stored in `self._steps[0].plan_fn` | Allows per-call `user_defaults_path` / `user_data` overrides in `plan_setup()` without storing personal settings paths on `SetupContext` |
-| Q3 | `classify_action` | Replaces `content=None` and sets `already_done=True` when an existing `write_file` or `external_write` target already has the exact same SHA-256 hash | Makes repeated setup runs idempotent without retaining duplicate byte buffers on skipped actions |
+| Q3 | `classify_action` | Sets `already_done=True` when an existing `write_file` or `external_write` target already has the exact same SHA-256 hash, and drops the content of a skipped action that differs from the file on disk | Makes repeated setup runs idempotent, and keeps a template from being shown as the contents of a file you have edited (`SETUP-D8`) |
 | Q4 | `verify_plan_binding` | Recomputes `expected_state` with `local_mode=(plan.context.mode == "local")` alongside checking `project_root` and `plan_digest` | Ensures a plan created for a different project, state directory, or altered action list is rejected even though `self.state_dir` was resolved with `local_mode=False` in `__init__()` |
 | Q5 | `verify_no_drift` | Treats `ensure_dir` as drifted if `target.exists()` is `True`, whereas `write_file` and `external_write` require `current.matches_exact(action.before_snapshot)` including SHA-256 | Catches both an unexpected file/directory appearing before `mkdir(exist_ok=False)` and any size, mtime, inode, or content change between preview and apply |
 | Q6 | `SetupEngine._apply_action` | Runs `self.writer.ensure_dir(..., lock_held=True)` and uses fallback receipt recording only when the writer has no commit callback | Routes directory creation through the same undo recording as file writes |

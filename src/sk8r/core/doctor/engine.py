@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode)
-Date: 2026-12-23
+Written by: Gemini 4 Neon, Claude Opus 5.6
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Gemini Helium (Medium)
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/doctor.md
 """
 
@@ -25,11 +25,14 @@ from sk8r.core.doctor.models import (
     HookSpec,
 )
 from sk8r.core.doctor.private_files import (
+    check_private_history,
     check_staged_private_files,
     check_tracked_private_files,
+    check_unignored_private_files,
 )
+from sk8r.core.doctor.private_names import privacy_rules
 from sk8r.core.doctor.state import check_state_and_undo
-from sk8r.core.paths import is_inside_worktree, resolve_state_dir
+from sk8r.core.paths import resolve_state_dir
 from sk8r.core.settings import SettingsStore
 
 
@@ -131,26 +134,21 @@ class Doctor:
         )
 
         if repo is not None:
-            state_dir_rel: str | None = None
-            if is_inside_worktree(self.project_root, self.state_dir) and self.state_dir != self.project_root:
-                state_dir_rel = self.state_dir.relative_to(self.project_root).as_posix()
-            checks_run.append("private.staged")
-            findings.extend(
-                check_staged_private_files(
-                    repo,
-                    allow_shared_patterns=patterns,
-                    state_dir_rel=state_dir_rel,
-                )
+            rules = privacy_rules(
+                repo.info.root,
+                self.state_dir,
+                allow_shared_patterns=patterns,
+                share_handoffs=loaded is not None and bool(loaded.get("project", "share_handoffs")),
             )
+            status = repo.status()
+            checks_run.extend(("private.staged", "private.unignored"))
+            findings.extend(check_staged_private_files(status, rules))
+            findings.extend(check_unignored_private_files(status, rules))
             if not quick:
-                checks_run.append("private.tracked")
-                findings.extend(
-                    check_tracked_private_files(
-                        repo,
-                        allow_shared_patterns=patterns,
-                        state_dir_rel=state_dir_rel,
-                    )
-                )
+                tracked = repo.ls_files()
+                checks_run.extend(("private.tracked", "private.history"))
+                findings.extend(check_tracked_private_files(tracked, rules))
+                findings.extend(check_private_history(repo, tracked, rules))
 
         checks_run.append("hooks.status")
         hook_statuses, hook_findings = check_hooks(hook_specs)

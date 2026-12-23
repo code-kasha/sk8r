@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Written by: Gemini 4 Neon, Claude Opus 5.6
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (Medium)
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/git.md
 """
 
@@ -29,7 +29,12 @@ _SUBCOMMAND_FLAGS: dict[str, frozenset[str]] = {
     "branch": frozenset({"--list"}),
     "cat-file": frozenset({"-s", "-p", "-e", "-t"}),
     "rev-list": frozenset({"--left-right", "--count"}),
-    "log": frozenset({"--oneline", "--no-merges", "--stat", "--name-only", "--name-status"}),
+    "log": frozenset(
+        {
+            "--oneline", "--no-merges", "--stat", "--name-only", "--name-status",
+            "--branches", "--tags", "--remotes", "--root", "--no-renames", "-c", "-z",
+        }
+    ),
     "diff": frozenset(
         {
             "--stat", "--name-only", "--name-status", "--cached", "--staged",

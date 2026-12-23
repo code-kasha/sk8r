@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Written by: Gemini 4 Neon, Claude Opus 5.6
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (Medium)
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/setup.md
 """
 
@@ -59,6 +59,31 @@ class SetupStepFailure:
 
 
 @dataclass(frozen=True)
+class SharedFile:
+    relative_path: str
+    state: str
+    content: bytes | None
+
+    @property
+    def text(self) -> str | None:
+        if self.content is None:
+            return None
+        try:
+            return self.content.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+
+
+def _shared_file(action: PlannedAction, *, skipped: bool) -> SharedFile | None:
+    if action.kind != "write_file" or action.local_state or action.relative_path is None:
+        return None
+    if skipped:
+        return SharedFile(action.relative_path, "unchanged", action.content)
+    existed = action.before_snapshot is not None and action.before_snapshot.exists
+    return SharedFile(action.relative_path, "changed" if existed else "new", action.content)
+
+
+@dataclass(frozen=True)
 class SetupPlan:
     context: SetupContext
     actions: tuple[PlannedAction, ...]
@@ -80,6 +105,11 @@ class SetupPlan:
             return None
         base = self.context.state_dir if action.local_state else self.context.project_root
         return base.joinpath(*action.relative_path.split("/"))
+
+    def shared_files(self) -> tuple[SharedFile, ...]:
+        found = [_shared_file(action, skipped=False) for action in self.actions]
+        found.extend(_shared_file(action, skipped=True) for action in self.skipped)
+        return tuple(item for item in found if item is not None)
 
     def preview_lines(self) -> tuple[str, ...]:
         lines = [

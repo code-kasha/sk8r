@@ -1,6 +1,8 @@
 # Save a change and undo it safely
 
 This guide covers saving changes, previewing undo, and checking recovery findings with `sk8r doctor`.
+Undo restores files on disk. To remove a private file from earlier commits, see
+[Clean up a private file you already committed](privacy.md#clean-up-a-private-file-you-already-committed).
 
 If an undo entry lacks a required checksum, sk8r reports damaged history and skips that file,
 including earlier changes to it. Other files can still be restored. If you save during a restore,

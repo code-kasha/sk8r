@@ -9,7 +9,7 @@ Run the examples from a throwaway folder called `day-trip`. Check the project lo
 
 ## Review the proposed changes
 
-Choose a mode for your first `setup plan`, `setup check`, or `setup apply`. If you omit the mode after configuring setup, the CLI looks for project settings first, then settings in the state directory.
+Choose a mode for your first `setup plan`, `setup check`, or `setup apply`. If you omit the mode later, a saved local setup is used first, then the project's `sk8r.toml`.
 
 ```sh
 sk8r setup plan --mode project --json
@@ -17,10 +17,13 @@ sk8r setup plan --mode project --json
 
 In an empty project, the preview lists `sk8r.toml` for settings, `TODO.md` for the plan and Pulse,
 and `log.md` for the history. Setup writes these files to the worktree. Staging and committing
-them are separate steps. Outside Git, project mode can also create `.sk8r-state` for internal state.
+them are separate steps. The preview ends with the contents of each project file, so you can read what
+you would share. Outside Git, project mode can also create `.sk8r-state` for internal state, with a
+`.gitignore` that keeps it private if you start using Git.
 
-Local setup creates only `sk8r.toml` in the state directory. Later record commands can use
-that directory with `--local`. Inside Git, the default state directory is under Git metadata,
+Local setup creates only `sk8r.toml` in the state directory. After that, `log`, `pulse` and `handoff`
+commands use that directory, even when the project has a shared `sk8r.toml`. To return to project files,
+run setup with `--mode project`: the preview includes a step that switches the local setup off. Inside Git, the default state directory is under Git metadata,
 including in a linked worktree. Outside Git, provide a state directory outside the project.
 Use the same `--state-dir` for preview, apply, and later commands.
 
@@ -42,6 +45,7 @@ If you request a stricter setting, review the old and new values in the preview 
 Setup preserves comments, spacing and line endings when changing a single-line setting. It leaves
 an unchanged configuration alone. If the value you want to change spans multiple lines or sits
 inside an inline table, setup stops before writing. Edit that value by hand and preview setup again.
+The same applies to a saved local setup: if sk8r can't read it, commands stop instead of writing to the project.
 
 ## Check the project agreement
 
@@ -59,6 +63,8 @@ both model membership and the target path. See the [guard reference](../code/gua
 rules and limits of this read-only check.
 
 ## Before sharing a repository
+
+See [Keep private files out of a shared repository](privacy.md) for what is shared and how to check it.
 
 The planned local workflow keeps existing instructions and hooks intact. If a name is taken, choose
 an unused one. Check that any local notes in the working tree are excluded through Git's local exclude

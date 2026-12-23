@@ -67,6 +67,7 @@ These walkthroughs cover the library and CLI workflows. Interactive chat prompts
 | Guide | Topic |
 | --- | --- |
 | [`using/setup.md`](using/setup.md) | Choose where setup stores settings, review the preview, and check the committed agreement |
+| [`using/privacy.md`](using/privacy.md) | Check what a project shares, keep notes private, and clean up a private file you committed |
 | [`using/records.md`](using/records.md) | Carry a decision into the next chat via Pulse and `log.md` |
 | [`using/handoff.md`](using/handoff.md) | Leave a next action and references, then pick up or close the handoff |
 | [`using/workspace.md`](using/workspace.md) | Check Git state and open handoff counts across projects |
