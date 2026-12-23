@@ -170,7 +170,9 @@ class ClaudeTruckTests(unittest.TestCase):
         if os.name == "nt":
             self.assert_denied(_write(inner / "a.py"), "is missing", Path(f"\\\\?\\{inner}"))
             self.assert_allowed(_write(f"\\\\?\\{outer}\\a.py"), Path(f"\\\\?\\{outer}"))
-            self.assert_denied(_write(f"\\\\.\\{outer}\\a.py"), "device path")
+            self.assert_allowed(_write(f"//?/{outer.as_posix()}/a.py"), outer)
+            for prefix in ("\\\\.\\", "//./"):
+                self.assert_denied(_write(f"{prefix}{outer}\\a.py"), "device path")
 
     def test_claude_hook_failures_block_writes_but_not_sessions(self) -> None:
         for raw in (b"", b"{not json", b"[]", b'{"hook_event_name": "Stop"}'):
@@ -264,8 +266,15 @@ class ClaudeTruckTests(unittest.TestCase):
         weakened = installed.replace('"onFailure": "block"', '"async": true')
         (root / SETTINGS_PATH).write_text(weakened, encoding="utf-8")
         self.assertEqual(doctor()[0][0], "broken")
+        (root / LOCAL_SETTINGS_PATH).write_text("{oops", encoding="utf-8")
+        self.assertIn(f"{LOCAL_SETTINGS_PATH} is not usable JSON", doctor()[0][1])
         (root / LOCAL_SETTINGS_PATH).unlink()
         self.assertIn("changed or removed", doctor()[0][1])
+        shared = json.loads(installed)
+        shared["hooks"]["PreToolUse"][0]["hooks"].append({"type": "command", "command": "./audit.sh"})
+        (root / SETTINGS_PATH).write_text(json.dumps(shared), encoding="utf-8")
+        with mock.patch("sk8r.trucks.claude.setup._check_hook_command", return_value=None):
+            self.assertEqual(doctor(), [])
         (root / SETTINGS_PATH).write_text(installed, encoding="utf-8")
         (root / SKILL_PATH).unlink()
         self.assertIn("not on PATH", doctor(None)[0][1])

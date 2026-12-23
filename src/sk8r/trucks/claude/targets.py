@@ -25,6 +25,7 @@ class WriteTarget:
 
 def _plain_path(raw: str) -> Path:
     if os.name == "nt":
+        raw = raw.replace("/", "\\")
         if raw[:8].upper() == "\\\\?\\UNC\\":
             raw = "\\\\" + raw[8:]
         elif raw.startswith("\\\\?\\"):

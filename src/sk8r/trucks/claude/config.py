@@ -63,22 +63,22 @@ def expected_groups() -> dict[str, dict[str, Any]]:
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result = dict(pairs)
     if len(result) != len(pairs):
-        raise SetupError(f"{SETTINGS_PATH} repeats a key. Remove the duplicate first.")
+        raise ValueError("it repeats a key")
     return result
 
 
 def _reject_constant(value: str) -> None:
-    raise SetupError(f"{SETTINGS_PATH} contains the invalid JSON value {value}.")
+    raise ValueError(f"{value} is not a JSON value")
 
 
 def _exact_float(value: str) -> float:
     number = float(value)
     if Decimal(repr(number)) != Decimal(value):
-        raise SetupError(f"{SETTINGS_PATH} contains the number {value}, which sk8r can't rewrite exactly.")
+        raise ValueError(f"the number {value} can't be rewritten exactly")
     return number
 
 
-def parse_settings(raw: bytes) -> dict[str, Any]:
+def parse_settings(raw: bytes, source: str = SETTINGS_PATH) -> dict[str, Any]:
     try:
         document = json.loads(
             raw.decode("utf-8"),
@@ -87,9 +87,9 @@ def parse_settings(raw: bytes) -> dict[str, Any]:
             parse_float=_exact_float,
         )
     except (ValueError, ArithmeticError, RecursionError) as exc:
-        raise SetupError(f"{SETTINGS_PATH} is not valid JSON: {exc}") from exc
+        raise SetupError(f"{source} is not usable JSON: {exc}") from exc
     if not isinstance(document, dict):
-        raise SetupError(f"{SETTINGS_PATH} must contain a JSON object.")
+        raise SetupError(f"{source} must contain a JSON object.")
     return document
 
 
@@ -121,7 +121,7 @@ def _split_groups(event: str, groups: Any) -> tuple[list[Any], list[Any]]:
         if len(others) == len(handlers):
             kept.append(group)
             continue
-        owned.append(group)
+        owned.append({**group, "hooks": [h for h in handlers if _is_own_handler(h)]})
         if others:
             kept.append({**group, "hooks": others})
     return kept, owned

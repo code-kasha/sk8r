@@ -92,8 +92,17 @@ def _finding(status: str, summary: str, path: str, fix_hint: str = _SETUP_HINT) 
 def _check_disabled(root: Path, settings: bytes) -> dict[str, str] | None:
     path = SETTINGS_PATH
     disabled = parse_settings(settings).get("disableAllHooks")
-    _, local = _read_file(root, LOCAL_SETTINGS_PATH)
-    if local is not None and (choice := parse_settings(local).get("disableAllHooks")) is not None:
+    try:
+        _, local = _read_file(root, LOCAL_SETTINGS_PATH)
+        local_settings = parse_settings(local, LOCAL_SETTINGS_PATH) if local is not None else {}
+    except (Sk8rError, OSError) as exc:
+        return _finding(
+            "broken",
+            f"Could not check the local Claude Code settings: {exc}",
+            LOCAL_SETTINGS_PATH,
+            "Fix this file, then run Doctor again.",
+        )
+    if (choice := local_settings.get("disableAllHooks")) is not None:
         path, disabled = LOCAL_SETTINGS_PATH, choice
     if not disabled:
         return None
