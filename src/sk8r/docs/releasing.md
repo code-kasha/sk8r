@@ -13,7 +13,9 @@ Use this checklist for each code and public docs release until sk8r 2.0 has a de
 `v0.3.0` at `c547b4a` pairs with [public docs at `3bd2ec7`](https://github.com/code-kasha/sk8r-docs/tree/3bd2ec75ed9834ff229f70a4c2699cfe4df2197b).
 The suite passed 49 tests across Python 3.11–3.13 CI with `ruff`, `pyright`, and wheel build green, and all 9 public examples passed on Windows with Python 3.14.5.
 
-## Proposed v0.3.1 scope
+## v0.3.1 candidate
 
-Complete the stdlib CLI with safe local commits (`sk8r commit` over `CoreGit`) and explicit opt-in extension loading (`--ext` / `sk8r ext list|run` via `CoreConnection`), keeping `sk8r.core` untouched and independent of AI clients ahead of `v0.4.x` AI-client trucks.
+The stdlib CLI adds safe local commits (`sk8r commit` over `CoreGit`) and explicit opt-in extension loading (`--ext` / `sk8r ext list|run` via `CoreConnection`). `sk8r.core` stays independent of AI clients ahead of `v0.4.x` AI-client trucks.
 [CLI reference](code/cli.md) · [CoreConnection reference](code/core/connection.md) · [Git reference](code/core/git.md)
+
+Pair the public docs with the code candidate after Akash reviews the release PR.

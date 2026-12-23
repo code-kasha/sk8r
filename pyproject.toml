@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sk8r"
-version = "0.3.0"
+version = "0.3.1"
 description = "Keep your momentum: zero-dependency Python core and CLI for safe file I/O, undo, local Git, and project continuity across AI chats."
 readme = "README.md"
 license = "Apache-2.0"
