@@ -154,6 +154,13 @@ def validate_document(
             message_overrides.update(overrides)
             problems.extend(msg_problems)
             continue
+        if (
+            not allow_messages
+            and top_key in {"agents", "teammates"}
+            and top_key not in specs
+            and isinstance(raw_value, dict)
+        ):
+            continue
         if top_key not in specs:
             problems.append(_unknown_key_problem(catalogue, top_key, top_key, known_sections))
             continue
