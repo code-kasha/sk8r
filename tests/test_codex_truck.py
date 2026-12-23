@@ -1,5 +1,5 @@
 """
-Written by: GPT-6.2 Sol
+Written by: GPT-6.2 Sol, Claude Opus 5.6
 Reviewed by: GPT-6.3 Astra
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/trucks/codex.md
@@ -70,7 +70,31 @@ def _patch(cwd: Path, *hunks: str, model: str | None = "gpt-codex-test") -> dict
     }
 
 
+def _unlink_dir(link: Path) -> None:
+    if os.name == "nt":
+        link.rmdir()
+    else:
+        link.unlink()
+
+
+def _link_dir(link: Path, destination: Path) -> None:
+    if os.name == "nt":
+        command = ["cmd", "/c", "mklink", "/J", str(link), str(destination)]
+        subprocess.run(command, check=True, capture_output=True)
+    else:
+        link.symlink_to(destination, target_is_directory=True)
+
+
 class CodexTruckTests(unittest.TestCase):
+    def assert_patch(self, payload: dict[str, object], expected: str | None) -> None:
+        result = dispatch_hook_payload(payload)
+        if expected is None:
+            self.assertEqual(result, {})
+            return
+        deny = result["hookSpecificOutput"]
+        self.assertEqual(deny["permissionDecision"], "deny")
+        self.assertIn(expected, deny["permissionDecisionReason"])
+
     def test_setup_retains_existing_hooks_and_doctor_reports_drift(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -113,6 +137,11 @@ class CodexTruckTests(unittest.TestCase):
             _git(root, "commit", "--no-gpg-sign", "--allow-empty", "-m", "Confirm setup policy")
             with mock.patch("sk8r.trucks.codex.setup.shutil.which", return_value=HOOK_COMMAND):
                 self.assertEqual(check_codex_setup({"project_root": root}), {"status": "ok"})
+                skill = root / SKILL_PATH
+                skill.write_bytes(skill.read_bytes().replace(b"\n", b"\r\n"))
+                self.assertEqual(check_codex_setup({"project_root": root}), {"status": "ok"})
+            plan = project.setup.plan_setup(mode="project")
+            self.assertEqual((plan.failures, [a for a in plan.actions if a.owner == "codex"]), ((), []))
             config["hooks"]["PreToolUse"][1]["matcher"] = "^wrong-tool$"
             hooks_path.write_text(json.dumps(config), encoding="utf-8")
             self.assertEqual(check_codex_setup({"project_root": root})["status"], "broken")
@@ -133,6 +162,9 @@ class CodexTruckTests(unittest.TestCase):
             plan = project.setup.plan_setup(mode="project")
             self.assertEqual([failure.owner for failure in plan.failures], ["codex"])
             self.assertIn("setup size limit", plan.failures[0].reason)
+            finding = check_codex_setup({"project_root": root})
+            self.assertEqual(finding["status"], "broken")
+            self.assertIn("setup size limit", finding["summary"])
             self.assertFalse([action for action in plan.actions if action.owner == "codex"])
 
     def test_patch_checks_all_files_and_both_sides_of_moves(self) -> None:
@@ -141,6 +173,7 @@ class CodexTruckTests(unittest.TestCase):
             _init_policy(root)
             subdir = root / "src"
             subdir.mkdir()
+            context = (" ***bold***", " *** Delete File: AGENTS.md", " *** End of File")
             cases = (
                 (_patch(subdir, "*** Add File: app.py", "+hello"), None),
                 (_patch(root, "*** Delete File: old.py"), None),
@@ -152,17 +185,18 @@ class CodexTruckTests(unittest.TestCase):
                 (_patch(root, "*** Add File: app.py", "+x", model=None), "active model slug"),
                 (_patch(root, "*** Add File: app.py", "+x", model="unknown"), "active agreement"),
                 (_patch(root, "*** Environment ID: remote", "*** Add File: app.py", "+x"), "directive"),
-                (_patch(root, "*** Add File: ../elsewhere.py", "+x"), ".."),
+                (_patch(root, "*** Add File: ../elsewhere.py", "+x"), "leaves the project"),
+                (_patch(subdir, "*** Add File: ../top.py", "+x"), None),
+                (_patch(subdir, "*** Add File: ../AGENTS.md", "+x"), "AGENTS.md"),
+                (_patch(subdir, "*** Add File: ../../elsewhere.py", "+x"), "leaves the project"),
+                (_patch(root, "*** Add File: src/../top.py", "+x"), ".."),
+                (_patch(root, "*** Update File: a.md", "@@", *context, "-old", "+new"), None),
+                (_patch(root, "*** Update File: a.md", *context, "*** Delete File: AGENTS.md"), "AGENTS.md"),
+                (_patch(root, "*** Delete File: a.md", " *** Delete File: AGENTS.md"), "AGENTS.md"),
             )
             for payload, expected in cases:
                 with self.subTest(payload=payload):
-                    result = dispatch_hook_payload(payload)
-                    if expected is None:
-                        self.assertEqual(result, {})
-                    else:
-                        deny = result["hookSpecificOutput"]
-                        self.assertEqual(deny["permissionDecision"], "deny")
-                        self.assertIn(expected, deny["permissionDecisionReason"])
+                    self.assert_patch(payload, expected)
 
             (root / "AGENTS.md").write_text("Uncommitted changes", encoding="utf-8")
             result = dispatch_hook_payload(_patch(root, "*** Add File: app.py", "+hello"))
@@ -176,6 +210,18 @@ class CodexTruckTests(unittest.TestCase):
             os.link(root / "AGENTS.md", alias)
             result = dispatch_hook_payload(_patch(root, "*** Delete File: alias.md"))
             self.assertIn("hard links", result["hookSpecificOutput"]["permissionDecisionReason"])
+            outside = Path(tmp).resolve().with_name(f"{Path(tmp).name}-alias")
+            (root / "src" / "deep").mkdir(parents=True)
+            for link, destination in ((outside, root), (root / "loop", root), (root / "near", root / "src" / "deep")):
+                _link_dir(link, destination)
+                self.addCleanup(lambda path=link: os.path.lexists(path) and _unlink_dir(path))
+            self.assert_patch(_patch(root, f"*** Add File: {outside / 'ok.py'}", "+x"), None)
+            self.assert_patch(_patch(root, f"*** Add File: {outside / 'sk8r.toml'}", "+x"), "owner-managed")
+            self.assert_patch(_patch(root, f"*** Add File: {root / 'loop' / 'ok.py'}", "+x"), "link")
+            self.assert_patch(_patch(root / "near", "*** Add File: ../ok.py", "+x"), "linked folder")
+            self.assert_patch(_patch(root / "near", "*** Add File: ok.py", "+x"), None)
+            for link in (outside, root / "loop", root / "near"):
+                _unlink_dir(link)
             with mock.patch("sk8r.core.paths.inspect_link_state", return_value=True):
                 result = dispatch_hook_payload(_patch(root, "*** Add File: linked/file.md", "+hello"))
             self.assertIn("link", result["hookSpecificOutput"]["permissionDecisionReason"])
@@ -196,6 +242,7 @@ class CodexTruckTests(unittest.TestCase):
             context = json.loads(output.getvalue())["hookSpecificOutput"]["additionalContext"]
             self.assertIn("Check the build", context)
             self.assertIn("1 open handoff", context)
+            self.assertEqual(dispatch_hook_payload({**payload, "source": "compact"}), {})
             self.assertEqual(sorted(project.state_dir.rglob("*")), state_before)
 
         errors = io.StringIO()

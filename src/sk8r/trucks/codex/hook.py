@@ -1,5 +1,5 @@
 """
-Written by: GPT-6.2 Sol
+Written by: GPT-6.2 Sol, Claude Opus 5.6
 Reviewed by: GPT-6.3 Astra
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/trucks/codex.md
@@ -30,7 +30,8 @@ def _hook_paths(payload: dict[str, Any]) -> tuple[Path, Path]:
     raw_cwd = payload.get("cwd")
     if not isinstance(raw_cwd, str) or not Path(raw_cwd).is_absolute():
         raise UnsafePathError("Codex did not report an absolute working directory.")
-    cwd = Path(raw_cwd).resolve(strict=True)
+    reported = Path(raw_cwd)
+    cwd = reported.resolve(strict=True)
     if not cwd.is_dir():
         raise UnsafePathError("Codex's working directory is unavailable.")
     for candidate in (cwd, *cwd.parents):
@@ -38,8 +39,8 @@ def _hook_paths(payload: dict[str, Any]) -> tuple[Path, Path]:
         if inspect_link_state(git_marker):
             raise UnsafePathError("The Git marker is a link or reparse point.")
         if git_marker.exists():
-            return cwd, candidate
-    return cwd, cwd
+            return reported, candidate
+    return reported, cwd
 
 
 def _deny(reason: str) -> dict[str, Any]:
@@ -92,6 +93,8 @@ def dispatch_hook_payload(payload: dict[str, Any]) -> dict[str, Any]:
             except (Sk8rError, OSError, ValueError) as exc:
                 return _deny(str(exc))
         case "SessionStart":
+            if payload.get("source") == "compact":
+                return {}
             try:
                 _, root = _hook_paths(payload)
                 summary = session_summary(root)

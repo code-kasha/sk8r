@@ -38,9 +38,12 @@ committed agreement. Hook loading and trust still belong to Codex.
 `PreToolUse` uses Codex's `model`, `cwd`, and `tool_input.command` fields. The
 nearest Git worktree anchors the policy and relative patches use the hook's working
 directory. The patch reader recognizes add, update, delete, and move directives, and checks
-both ends of a move. It rejects directives that would make the target uncertain, including
-environment selection headers, and accepts plain patches up to the hook's 1 MiB JSON input
-limit. It checks containment, link and regular-file state, and then loads the committed
+both ends of a move. Like Codex, it treats a line that starts with a space inside an `Update File` section as text,
+and an indented directive after `Add File` or `Delete File` as a real directive. It rejects
+directives that would make the target uncertain, including environment selection headers, and accepts plain patches up to the hook's 1 MiB JSON input
+limit. A relative path may start with `..` when the result stays inside the project and the
+session's folder isn't a link. An absolute path may spell the project folder differently, such as
+with a Windows short name. `..` anywhere else is denied. It checks containment, link and regular-file state, and then loads the committed
 policy once for the whole patch. The active model must be an exact active teammate match.
 The project `.codex/` directory, sk8r skill directory, policy, agreement, and
 `never_create` paths are protected. A denial uses Codex's `permissionDecision` output.

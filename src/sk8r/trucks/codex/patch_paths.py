@@ -1,5 +1,5 @@
 """
-Written by: GPT-6.2 Sol
+Written by: GPT-6.2 Sol, Claude Opus 5.6
 Reviewed by: GPT-6.3 Astra
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/trucks/codex.md
@@ -29,6 +29,9 @@ def _patch_paths(command: str) -> tuple[str, ...]:
     operation = ""
     can_move = False
     for line in lines[1:-1]:
+        if operation == "update" and line.startswith(" "):
+            can_move = False
+            continue
         header = line.strip()
         for prefix, next_operation in _OPERATIONS.items():
             if header.startswith(prefix):
@@ -45,7 +48,7 @@ def _patch_paths(command: str) -> tuple[str, ...]:
             elif operation == "add" and line.startswith("+"):
                 pass
             elif operation != "update" or not (
-                not line or line.startswith((" ", "+", "-", "@@"))
+                not line or line.startswith(("+", "-", "@@"))
             ):
                 raise UnsafePathError("Unrecognized apply_patch hunk.")
             can_move = False
@@ -66,6 +69,36 @@ def _windows_reserved(part: str) -> bool:
     )
 
 
+def _same_dir(left: Path, right: Path) -> bool:
+    try:
+        return os.path.samefile(left, right)
+    except OSError:
+        return False
+
+
+def _project_target(raw: str, *, cwd: Path, root: Path) -> Path:
+    raw_path = Path(raw)
+    if raw_path.anchor and not raw_path.is_absolute():
+        raise UnsafePathError("Drive-relative or rooted patch path has no absolute base.")
+    parts = raw_path.parts
+    if raw_path.is_absolute():
+        if ".." in parts:
+            raise UnsafePathError(f"The absolute patch path `{raw}` contains `..`.")
+        base = next((parent for parent in reversed(raw_path.parents) if _same_dir(parent, root)), None)
+        if base is None:
+            raise UnsafePathError(f"The patch path `{raw}` leaves the project.")
+        return root / raw_path.relative_to(base)
+    folder = cwd.resolve(strict=True)
+    while parts and parts[0] == "..":
+        cwd, folder, parts = cwd.parent, folder.parent, parts[1:]
+        if not _same_dir(cwd, folder):
+            raise UnsafePathError(f"The patch path `{raw}` uses `..` from a linked folder.")
+    target = folder.joinpath(*parts)
+    if not target.is_relative_to(root):
+        raise UnsafePathError(f"The patch path `{raw}` leaves the project.")
+    return target
+
+
 def verified_patch_paths(command: str, *, cwd: Path, root: Path) -> tuple[str, ...]:
     paths: dict[str, None] = {}
     for raw in _patch_paths(command):
@@ -73,13 +106,10 @@ def verified_patch_paths(command: str, *, cwd: Path, root: Path) -> tuple[str, .
             raise UnsafePathError("Ambiguous whitespace or control characters in a patch path.")
         if raw.startswith("~") or (os.name != "nt" and "\\" in raw):
             raise UnsafePathError("Unsupported home-relative or backslash path in a patch.")
-        raw_path = Path(raw)
-        if raw_path.anchor and not raw_path.is_absolute():
-            raise UnsafePathError("Drive-relative or rooted patch path has no absolute base.")
-        target = cwd / raw_path
+        target = _project_target(raw, cwd=cwd, root=root)
         relative = target.relative_to(root)
         validate_relative_path(relative.as_posix())
-        if any(":" in part for part in relative.parts):
+        if os.name == "nt" and any(":" in part for part in relative.parts):
             raise UnsafePathError("Unsupported colon in a patch path.")
         if os.name == "nt" and any(_windows_reserved(part) for part in relative.parts):
             raise UnsafePathError("Reserved or ambiguous Windows patch path.")
