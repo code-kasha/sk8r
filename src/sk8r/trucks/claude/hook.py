@@ -9,9 +9,7 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import sys
-from pathlib import Path
 from typing import Any, BinaryIO, TextIO
 
 from sk8r.core.errors import Sk8rError, UnsafePathError
@@ -20,11 +18,16 @@ from sk8r.guard.baseline import format_leads
 from sk8r.guard.policy.loader import is_active_member, load_agent_policy
 from sk8r.guard.policy.paths import evaluate_target_path
 from sk8r.trucks.agy.hook import handle_session_start as shared_session_start
-from sk8r.trucks.claude.config import LOCAL_SETTINGS_PATH, SETTINGS_PATH, SKILL_DIR
-from sk8r.trucks.claude.targets import is_same_file, resolve_write_target
+from sk8r.trucks.claude.config import LOCAL_SETTINGS_PATH, MANAGED_FILES, SETTINGS_PATH, SKILL_DIR
+from sk8r.trucks.claude.targets import (
+    WriteTarget,
+    find_session_root,
+    is_same_file,
+    resolve_write_target,
+)
 
 _PATH_KEYS = {"Write": "file_path", "Edit": "file_path", "NotebookEdit": "notebook_path"}
-_CONTEXT_SUFFIX_RE = re.compile(r"\[[^\[\]]*\]$")
+_LONG_CONTEXT_SUFFIX = "[1m]"
 _MAX_REASON_CHARS = 600
 
 
@@ -39,15 +42,14 @@ def _deny(*parts: str | None) -> dict[str, Any]:
     }
 
 
-def _session_dir() -> Path | None:
-    raw = os.environ.get("CLAUDE_PROJECT_DIR", "")
-    return Path(raw) if raw and Path(raw).is_absolute() else None
-
-
-def _is_managed_config(relative_path: str) -> bool:
-    key = relative_path.casefold()
+def _is_managed_config(target: WriteTarget) -> bool:
+    key = target.relative_path.casefold()
     skill_dir = SKILL_DIR.casefold()
-    return key in (SETTINGS_PATH, LOCAL_SETTINGS_PATH, skill_dir) or key.startswith(f"{skill_dir}/")
+    return (
+        key in (SETTINGS_PATH, LOCAL_SETTINGS_PATH, skill_dir)
+        or key.startswith(f"{skill_dir}/")
+        or any(is_same_file(target.path, target.root, name) for name in MANAGED_FILES)
+    )
 
 
 def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
@@ -59,7 +61,9 @@ def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
         return _deny("could not identify the target file of this write.")
 
     try:
-        target = resolve_write_target(raw_path, _session_dir())
+        session_dir = os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd")
+        session_root = find_session_root(session_dir) if isinstance(session_dir, str) else None
+        target = resolve_write_target(raw_path, session_root)
     except (UnsafePathError, OSError) as exc:
         return _deny("unsafe write target.", str(exc))
     if target is None:
@@ -79,7 +83,7 @@ def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
         )
     if not any(
         is_active_member(policy.teammates, name)
-        for name in (model, _CONTEXT_SUFFIX_RE.sub("", model))
+        for name in (model, model.removesuffix(_LONG_CONTEXT_SUFFIX))
     ):
         return _deny(
             f"{model} has no active agreement entry in sk8r.toml.",
@@ -90,9 +94,9 @@ def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
     if path_issue is not None:
         return _deny(path_issue.reason, path_issue.next_step)
     for protected in ("sk8r.toml", policy.agreement):
-        if is_same_file(target, protected):
+        if is_same_file(target.path, target.root, protected):
             return _deny(f"{target.relative_path} is the owner-managed {protected}.")
-    if _is_managed_config(target.relative_path):
+    if _is_managed_config(target):
         return _deny(
             f"{target.relative_path} can switch off the sk8r guard, so agents cannot edit it.",
             "Show the user the change and ask them to make it.",

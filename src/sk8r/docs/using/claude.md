@@ -4,6 +4,8 @@ The `claude` extension adds two things to a project: a check before Claude Code 
 
 You need Claude Code 2.1.345 or later, and an installed sk8r build that includes the `claude` extension. `sk8r-claude-hook` must be on the `PATH` of the shell or app that starts Claude Code.
 
+The project owner must also prepare and commit an [agreement](setup.md#check-the-project-agreement): `[agents]` and `[teammates]` in `sk8r.toml`, plus the agreement file. Setup doesn't write these for you, and Claude can't edit files until they are committed.
+
 ## Preview and install
 
 Run these from the project directory:
@@ -42,9 +44,10 @@ To change `.claude/settings.json` yourself, edit it in your own editor.
 
 ## What it doesn't cover
 
+- **Start Claude Code in the repository's root folder.** Claude Code only loads the shared project settings from the folder it starts in, so a session started in a subfolder runs without the check.
 - Shell commands and MCP tools can still write files. The hook only sees Claude Code's file-edit tools.
 - Files that don't belong to a sk8r project, such as Claude's own plans and memory, aren't checked.
-- Doctor reads the project's settings files. It can't see `disableAllHooks` in your user settings or on the command line.
+- Doctor reads the settings files in the project's root folder. It can't see `disableAllHooks` in your user settings, on the command line, or in the main checkout when you work in a worktree.
 
 ## Remove it
 

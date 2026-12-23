@@ -23,6 +23,7 @@ from sk8r.trucks.claude.config import (
     SETTINGS_PATH,
     SKILL_CONTENT,
     SKILL_PATH,
+    guard_state,
     merge_settings,
     parse_settings,
 )
@@ -88,32 +89,20 @@ def _finding(status: str, summary: str, path: str, fix_hint: str = _SETUP_HINT) 
     return {"status": status, "group": status, "summary": summary, "path": path, "fix_hint": fix_hint}
 
 
-def _check_files(root: Path) -> dict[str, str] | None:
+def _check_disabled(root: Path, settings: bytes) -> dict[str, str] | None:
     path = SETTINGS_PATH
-    try:
-        _, settings = _read_file(root, path)
-        if settings is None or merge_settings(settings) != settings:
-            return _finding("tidy", "The sk8r hooks for Claude Code are missing or out of date.", path)
-        disabled = parse_settings(settings).get("disableAllHooks")
-        path = LOCAL_SETTINGS_PATH
-        _, local = _read_file(root, path)
-        local_disabled = parse_settings(local).get("disableAllHooks") if local is not None else None
-        if local_disabled is not None:
-            disabled = local_disabled
-        if disabled:
-            return _finding(
-                "broken",
-                "`disableAllHooks` is on, so Claude Code does not run the sk8r guard.",
-                SETTINGS_PATH if local_disabled is None else LOCAL_SETTINGS_PATH,
-                "Remove `disableAllHooks` or set it to false.",
-            )
-        path = SKILL_PATH
-        _, skill = _read_file(root, path)
-        if not _is_current_skill(skill):
-            return _finding("tidy", "The sk8r skill for Claude Code is missing or out of date.", path)
-    except (Sk8rError, OSError) as exc:
-        return _finding("broken", f"Could not check the Claude Code setup: {exc}", path, "Fix this file, then run Doctor again.")
-    return None
+    disabled = parse_settings(settings).get("disableAllHooks")
+    _, local = _read_file(root, LOCAL_SETTINGS_PATH)
+    if local is not None and (choice := parse_settings(local).get("disableAllHooks")) is not None:
+        path, disabled = LOCAL_SETTINGS_PATH, choice
+    if not disabled:
+        return None
+    return _finding(
+        "broken",
+        "`disableAllHooks` is on, so Claude Code does not run the sk8r guard.",
+        path,
+        "Remove `disableAllHooks` or set it to false.",
+    )
 
 
 def _check_hook_command() -> dict[str, str] | None:
@@ -133,20 +122,46 @@ def _check_hook_command() -> dict[str, str] | None:
     return None
 
 
+def _check_policy(root: Path) -> dict[str, str] | None:
+    policy = check_guard(root)
+    if policy.allowed:
+        return None
+    return _finding(
+        "broken",
+        f"The write guard policy is not ready: {policy.reason}",
+        policy.agreement_path or "sk8r.toml",
+        policy.next_step or "Commit valid sk8r.toml and agreement files.",
+    )
+
+
 def check_claude_setup(context: dict[str, Any]) -> dict[str, str]:
     raw_root = context.get("project_root")
     if not isinstance(raw_root, (str, Path)):
         return _finding("broken", "Doctor did not supply a project root.", SETTINGS_PATH)
     root = Path(raw_root)
-    problem = _check_files(root) or _check_hook_command()
-    if problem is not None:
-        return problem
-    policy = check_guard(root)
-    if not policy.allowed:
+    try:
+        _, settings = _read_file(root, SETTINGS_PATH)
+        state = guard_state(settings)
+        if settings is None or state == "missing":
+            return _finding("tidy", "The sk8r hooks for Claude Code are not installed.", SETTINGS_PATH)
+        problem = _check_disabled(root, settings)
+        if problem is None and state == "weakened":
+            problem = _finding(
+                "broken", "The sk8r write guard for Claude Code was changed or removed.", SETTINGS_PATH
+            )
+        problem = problem or _check_hook_command() or _check_policy(root)
+        if problem is not None:
+            return problem
+        if merge_settings(settings) != settings:
+            return _finding("tidy", "The sk8r hooks for Claude Code are out of date.", SETTINGS_PATH)
+        _, skill = _read_file(root, SKILL_PATH)
+        if not _is_current_skill(skill):
+            return _finding("tidy", "The sk8r skill for Claude Code is missing or out of date.", SKILL_PATH)
+    except (Sk8rError, OSError) as exc:
         return _finding(
             "broken",
-            f"The write guard policy is not ready: {policy.reason}",
-            policy.agreement_path or "sk8r.toml",
-            policy.next_step or "Commit valid sk8r.toml and agreement files.",
+            f"Could not check the Claude Code setup: {exc}",
+            SETTINGS_PATH,
+            "Fix the file named in this message, then run Doctor again.",
         )
     return {"status": "ok"}

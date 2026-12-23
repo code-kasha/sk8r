@@ -19,6 +19,7 @@ from unittest import mock
 
 from sk8r.core.errors import SetupError
 from sk8r.core.project import Project
+from sk8r.handoff import open_handoff_service
 from sk8r.trucks.claude import build_claude_extension
 from sk8r.trucks.claude.config import (
     HOOK_COMMAND,
@@ -80,6 +81,14 @@ def _write(path: Path | str, model: Any = _MODEL, tool: str = "Write", key: str 
     }
 
 
+def _link_dir(link: Path, destination: Path) -> None:
+    if os.name == "nt":
+        command = ["cmd", "/c", "mklink", "/J", str(link), str(destination)]
+        subprocess.run(command, check=True, capture_output=True)
+    else:
+        link.symlink_to(destination, target_is_directory=True)
+
+
 class ClaudeTruckTests(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -101,7 +110,8 @@ class ClaudeTruckTests(unittest.TestCase):
         self.assert_allowed(_write(root / "src" / "new.py", f"{_MODEL}[1m]"))
         self.assert_allowed(_write(root / "a.ipynb", tool="NotebookEdit", key="notebook_path"))
         self.assert_denied(_write(root / "a.py", "claude-haiku-5-5"), _MODEL)
-        self.assert_denied(_write(root / "a.py", f"{_MODEL}-other"), "no active agreement")
+        for suffix in ("-other", "[]", "[unknown]"):
+            self.assert_denied(_write(root / "a.py", f"{_MODEL}{suffix}"), "no active agreement")
         for model in (None, "", 5):
             self.assert_denied(_write(root / "a.py", model), "2.1.345")
         for name in ("sk8r.toml", "AGENTS.md", ".env", "certs/dev.pem", ".git/config"):
@@ -124,12 +134,24 @@ class ClaudeTruckTests(unittest.TestCase):
                 self.assert_denied(_write(f"{root}\\{name}"), "ambiguous on Windows")
         outside = self.base / "outside"
         outside.mkdir()
-        link = root / "link"
-        if os.name == "nt":
-            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(outside)], check=True, capture_output=True)
-        else:
-            link.symlink_to(outside, target_is_directory=True)
-        self.assert_denied(_write(link / "a.py"), "is a link")
+        _link_dir(root / "link", outside)
+        self.assert_denied(_write(root / "link" / "a.py"), "is a link")
+
+    def test_claude_hook_protects_guard_files_behind_links(self) -> None:
+        root = _policy_repo(self.base / "repo")
+        other = _policy_repo(self.base / "other")
+        (root / SKILL_PATH).parent.mkdir(parents=True)
+        for index, name in enumerate((SETTINGS_PATH, LOCAL_SETTINGS_PATH, SKILL_PATH)):
+            with self.subTest(name=name):
+                (root / name).write_text("{}", encoding="utf-8")
+                for folder in (root, other, self.base):
+                    os.link(root / name, folder / f"alias{index}")
+                self.assert_denied(_write(root / f"alias{index}"), "switch off", root)
+                self.assert_denied(_write(other / f"alias{index}"), "is a link to", root)
+                self.assert_denied(_write(self.base / f"alias{index}"), "is a link to", root)
+        _link_dir(root / "joined", other)
+        self.assert_denied(_write(root / "joined" / "settings.json"), "is a link", root)
+        self.assert_allowed(_write(self.base / "other" / "a.py"), root)
 
     def test_claude_hook_uses_the_project_that_owns_the_target(self) -> None:
         outer = _policy_repo(self.base / "outer")
@@ -138,10 +160,17 @@ class ClaudeTruckTests(unittest.TestCase):
         self.assert_denied(_write(inner / "a.py"), "claude-sonnet-5-6", outer)
         self.assert_allowed(_write(self.base / "scratch" / "plan.md"), outer)
 
+        (inner / "src").mkdir()
         (inner / "sk8r.toml").unlink()
-        self.assert_denied(_write(inner / "a.py"), "sk8r.toml", inner)
-        (outer / "sk8r.toml").unlink()
-        self.assert_denied(_write(outer / "src" / "a.py"), "sk8r.toml", outer)
+        for session_dir in (inner, inner / "src"):
+            for name in ("a.py", "src/a.py", SETTINGS_PATH):
+                self.assert_denied(_write(inner / name), "sk8r.toml is missing", session_dir)
+        no_session = {**_write(inner / "a.py"), "cwd": str(inner / "src")}
+        self.assert_denied(no_session, "sk8r.toml is missing")
+        if os.name == "nt":
+            self.assert_denied(_write(inner / "a.py"), "is missing", Path(f"\\\\?\\{inner}"))
+            self.assert_allowed(_write(f"\\\\?\\{outer}\\a.py"), Path(f"\\\\?\\{outer}"))
+            self.assert_denied(_write(f"\\\\.\\{outer}\\a.py"), "device path")
 
     def test_claude_hook_failures_block_writes_but_not_sessions(self) -> None:
         for raw in (b"", b"{not json", b"[]", b'{"hook_event_name": "Stop"}'):
@@ -158,8 +187,12 @@ class ClaudeTruckTests(unittest.TestCase):
         (root / "TODO.md").write_text(
             "# Plan\n\n## Pulse\n- In progress: Build the truck\n- Next: Review it\n", encoding="utf-8"
         )
+        open_handoff_service(Project(root)).create(
+            from_actor=_MODEL, summary="Review it", next_steps=("Run tests",)
+        )
         context = _run_hook(start)[1]["hookSpecificOutput"]["additionalContext"]
         self.assertIn("Build the truck", context)
+        self.assertIn("1 open handoff", context)
         with mock.patch("sk8r.trucks.claude.hook.shared_session_start", side_effect=RuntimeError("boom")):
             self.assertEqual(_run_hook(start), (0, {}, ""))
 
@@ -186,7 +219,18 @@ class ClaudeTruckTests(unittest.TestCase):
         self.assertEqual(json.dumps(repaired).count(HOOK_COMMAND), 1)
         self.assertIn("./beside.sh", json.dumps(repaired))
 
-        for bad in (b"[]", b"{// note\n}", b'{"a": 1, "a": 2}', b'{"hooks": []}', b'{"hooks": {"Stop": {}}}', b"\xff"):
+        lookalikes = [
+            {"type": "command", "command": f"python ./audit.py --check ./bin/{HOOK_COMMAND}"},
+            {"type": "command", "command": f'echo "{HOOK_COMMAND}"'},
+            {"type": "command", "command": "node", "args": [HOOK_COMMAND]},
+            {"type": "prompt", "prompt": "check", "command": HOOK_COMMAND},
+        ]
+        kept = json.loads(merge_settings(json.dumps({"hooks": {"Stop": [{"hooks": lookalikes}]}}).encode()))
+        self.assertEqual(kept["hooks"]["Stop"], [{"hooks": lookalikes}])
+        self.assertIn(b'"ratio": 0.5', merge_settings(b'{"ratio": 0.5}'))
+
+        numbers = (b'{"a": 1e400}', b'{"a": 1e-400}', b'{"a": 0.12345678901234567890}', b'{"a": "\\ud800"}')
+        for bad in (*numbers, b"[]", b"{// note\n}", b'{"a": 1, "a": 2}', b'{"hooks": []}', b'{"hooks": {"Stop": {}}}', b"\xff"):
             with self.subTest(bad=bad), self.assertRaises(SetupError):
                 merge_settings(bad)
 
@@ -216,6 +260,17 @@ class ClaudeTruckTests(unittest.TestCase):
         self.assertIn("exit code", doctor("git")[0][1])
         (root / LOCAL_SETTINGS_PATH).write_text('{"disableAllHooks": true}', encoding="utf-8")
         self.assertIn("disableAllHooks", doctor()[0][1])
+        installed = (root / SETTINGS_PATH).read_text(encoding="utf-8")
+        weakened = installed.replace('"onFailure": "block"', '"async": true')
+        (root / SETTINGS_PATH).write_text(weakened, encoding="utf-8")
+        self.assertEqual(doctor()[0][0], "broken")
+        (root / LOCAL_SETTINGS_PATH).unlink()
+        self.assertIn("changed or removed", doctor()[0][1])
+        (root / SETTINGS_PATH).write_text(installed, encoding="utf-8")
+        (root / SKILL_PATH).unlink()
+        self.assertIn("not on PATH", doctor(None)[0][1])
+        with mock.patch("sk8r.trucks.claude.setup._check_hook_command", return_value=None):
+            self.assertEqual(doctor()[0][0], "tidy")
         (root / SETTINGS_PATH).write_text("{}", encoding="utf-8")
         self.assertEqual(doctor()[0][0], "tidy")
 
