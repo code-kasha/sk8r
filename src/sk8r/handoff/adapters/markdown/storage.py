@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini Carbon (High)
+Reviewed by: Gemini Carbon (High), Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/handoff.md
 """
@@ -150,7 +150,7 @@ class MarkdownHandoffStorage:
             entries = list(folder.iterdir())
         except OSError as exc:
             raise HandoffError(f"Could not list handoffs directory: {exc}") from exc
-        files = [p for p in entries if p.suffix == ".md" and HANDOFF_ID_RE.match(p.stem)]
+        files = [p for p in entries if p.suffix == ".md" and HANDOFF_ID_RE.fullmatch(p.stem)]
         files.sort(key=lambda p: p.stem, reverse=True)
         return files
 
