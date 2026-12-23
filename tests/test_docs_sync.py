@@ -114,14 +114,13 @@ DOCS_LOCAL_PREFIX = "src/sk8r/docs/"
 
 def _source_files_for_code_doc(doc_path: Path) -> tuple[Path, list[Path]]:
     rel = doc_path.relative_to(DOCS_ROOT / "code")
-    base = SRC_CORE if rel.parts[0] == "core" else SRC_PKG
-    folder = base / doc_path.stem
-    if folder.is_dir():
-        return folder, sorted(p for p in folder.rglob("*.py") if p.name != "__init__.py")
-    single = base / f"{doc_path.stem}.py"
+    target = SRC_PKG / rel.with_suffix("")
+    if target.is_dir():
+        return target, sorted(p for p in target.rglob("*.py") if p.name != "__init__.py")
+    single = target.with_suffix(".py")
     if single.is_file():
-        return base, [single]
-    return base, []
+        return single.parent, [single]
+    return target.parent, []
 
 
 def _all_test_names() -> set[str]:

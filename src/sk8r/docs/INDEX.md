@@ -35,6 +35,12 @@ print(sk8r.docs.read("code/core/git.md"))
 | Session handoffs & storage | `src/sk8r/handoff/` | [`code/handoff.md`](code/handoff.md) | `HANDOFF-D#` | Ready |
 | Read-only workspace status | `src/sk8r/workspace/` | [`code/workspace.md`](code/workspace.md) | `WS-D#` | Ready |
 
+## Client trucks (Bucket 2)
+
+| Module | Code | Companion doc | Decision IDs | Status |
+| --- | --- | --- | --- | --- |
+| Google Antigravity (`agy`) | `src/sk8r/trucks/agy/` | [`code/trucks/agy.md`](code/trucks/agy.md) | `AGY-D#` | Ready |
+
 ## Core modules (shipped today)
 
 | Module | Code | Companion doc | Decision IDs | Status |
@@ -63,3 +69,4 @@ These walkthroughs cover the library and CLI workflows. Interactive chat prompts
 | [`using/handoff.md`](using/handoff.md) | Leave a next action and references, then pick up or close the handoff |
 | [`using/workspace.md`](using/workspace.md) | Check Git state and open handoff counts across projects |
 | [`using/recovery.md`](using/recovery.md) | Save changes, handle conflicts, and undo safely |
+| [`using/antigravity.md`](using/antigravity.md) | Preview and install the Antigravity plugin, then check its files |

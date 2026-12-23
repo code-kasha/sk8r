@@ -33,6 +33,9 @@ Issues = "https://github.com/code-kasha/sk8r/issues"
 [project.scripts]
 sk8r = "sk8r.cli:main"
 
+[project.entry-points."sk8r.extensions"]
+agy = "sk8r.trucks.agy:build_agy_extension"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
@@ -50,6 +53,7 @@ target-version = "py311"
 "src/sk8r/core/connection/registry.py" = ["BLE001"]
 "src/sk8r/core/doctor/engine.py" = ["BLE001"]
 "src/sk8r/core/setup/engine.py" = ["BLE001"]
+"src/sk8r/trucks/agy/hook.py" = ["BLE001"]
 
 [tool.pyright]
 typeCheckingMode = "standard"
