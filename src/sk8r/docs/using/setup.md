@@ -1,31 +1,39 @@
 # Set up a project and choose what to share
 
-*Scope: this walkthrough shows the end-user flow powered by `sk8r.core`. The core setup engine ships today (see [`code/core/setup.md`](../code/core/setup.md)); interactive chat prompts and CLI/guard wrappers below are planned separately.*
-
-Start in a throwaway folder called `day-trip`. Use this request with the AI helping you set up sk8r.
-
-> Show me where sk8r would keep the plan and log for this folder. List every file you would create or change.
-> Wait for me to review the list.
-
-Check the project location first. Then decide who needs to see your notes.
+Run the examples from a throwaway folder called `day-trip`. Check the project location first. Then decide where sk8r should keep its settings.
 
 | If you want to… | Choose | What to check |
 | --- | --- | --- |
-| Let a teammate pick up the plan from a fresh copy | Shared records | The team agrees to share the listed records. |
-| Keep your own notes in someone else's repository | Local records | Check the team's AI rules first. Make sure setup leaves existing files alone. |
+| Let a teammate pick up the plan from a fresh copy | `--mode project` | Review which project files to commit and share. |
+| Keep your settings and records local | `--mode local` | Check the team's AI rules and review the state directory. |
 
 ## Review the proposed changes
 
-In an empty shared project, the core proposes three files. Look for `sk8r.toml` for settings,
-`TODO.md` for the plan and Pulse, and `log.md` for the history. Local mode creates settings in
-sk8r's state directory instead. It leaves those three project paths alone. Check both folders shown
-in the preview. Local mode uses Git metadata for storage, including in a linked working copy.
-Outside Git, choose a separate state directory outside your project or local setup will stop.
+Choose a mode for your first `setup plan`, `setup check`, or `setup apply`. If you omit the mode after configuring setup, the CLI looks for project settings first, then settings in the state directory.
+
+```sh
+sk8r setup plan --mode project --json
+```
+
+In an empty project, the preview lists `sk8r.toml` for settings, `TODO.md` for the plan and Pulse,
+and `log.md` for the history. Setup writes these files to the worktree. Staging and committing
+them are separate steps. Outside Git, project mode can also create `.sk8r-state` for internal state.
+
+Local setup creates only `sk8r.toml` in the state directory. Later record commands can use
+that directory with `--local`. Inside Git, the default state directory is under Git metadata,
+including in a linked worktree. Outside Git, provide a state directory outside the project.
+Use the same `--state-dir` for preview, apply, and later commands.
+
+```sh
+sk8r setup plan --mode local --state-dir ../day-trip-state --json
+```
 
 Setup collects the steps in one preview. Check the guard choice and any change outside this project.
 Saving a guard preference alone does not prove the guard is running. If an extension asks to change
 an external file, review its location carefully. Project undo does not restore external settings.
-Approve only the list you reviewed. If a file changes between preview and setup, review the new proposal.
+To apply, keep the same mode and options, pass `--yes`, and give `--expect-digest` the
+`plan_digest` from the JSON preview. If the digest has changed, run `setup plan` again and
+review the new proposal before applying.
 Running setup again with the same choices skips matching steps. Check for failed extension steps
 even when there are no pending changes.
 
@@ -34,6 +42,21 @@ If you request a stricter setting, review the old and new values in the preview 
 Setup preserves comments, spacing and line endings when changing a single-line setting. It leaves
 an unchanged configuration alone. If the value you want to change spans multiple lines or sits
 inside an inline table, setup stops before writing. Edit that value by hand and preview setup again.
+
+## Check the project agreement
+
+`sk8r guard check` checks the repository's committed policy and agreement. The project owner
+prepares and commits `sk8r.toml` with its `[agents]` and `[teammates]` policy and the agreement file
+(default `AGENTS.md`) before an agent relies on the check.
+
+```sh
+sk8r guard check --model your-model-id --path TODO.md --json
+```
+
+Use an active teammate key or its configured model ID, and the project-relative path you intend to change.
+The command reports an allow or deny decision and any next step. Supply both flags to check
+both model membership and the target path. See the [guard reference](../code/guard.md) for the
+rules and limits of this read-only check.
 
 ## Before sharing a repository
 

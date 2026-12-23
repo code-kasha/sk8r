@@ -150,7 +150,7 @@ class CliExtGuardTests(unittest.TestCase):
                 _FakeEntryPoint("dup", "pkg1:dup", lambda: good_ext),
                 _FakeEntryPoint("dup", "pkg2:dup", lambda: good_ext),
             )
-            with patch("sk8r.cli.ext_loader.discover_extension_entry_points", return_value=fake_eps):
+            with patch("sk8r.cli.extensions.loader.discover_extension_entry_points", return_value=fake_eps):
                 code, _, err = _run_cli([*base, "--ext", "good", "--ext", "missing", "ext", "list"])
                 self.assertEqual(code, EXIT_ERROR)
                 self.assertEqual(_parse_json(err)["error"], "ExtensionError")
@@ -162,7 +162,7 @@ class CliExtGuardTests(unittest.TestCase):
 
                 for bad_ext_cmd in (
                     [*base, "--ext", "dup", "ext", "list"],
-                    [*base, "--ext", "badver", "setup", "apply", "--yes"],
+                    [*base, "--ext", "badver", "setup", "apply", "--mode", "project", "--yes"],
                     [*base, "--ext", "wrongname", "status"],
                     [*base, "--ext", "importerr", "status"],
                     [*base, "--ext", "exiter", "status"],
@@ -238,7 +238,7 @@ class CliExtGuardTests(unittest.TestCase):
                 _FakeEntryPoint("flip1", "fake:flip1", lambda: _FlipExt(["flip1", "other"])),
                 _FakeEntryPoint("flip2", "fake:flip2", lambda: _FlipExt(["other", "flip2"])),
             )
-            with patch("sk8r.cli.ext_loader.discover_extension_entry_points", return_value=fake_eps):
+            with patch("sk8r.cli.extensions.loader.discover_extension_entry_points", return_value=fake_eps):
                 code, out, err = _run_cli([*base, "--ext", "xb", "log", "append", "nope"])
                 self.assertEqual((code, out), (EXIT_ERROR, ""))
                 self.assertEqual(_parse_json(err)["error"], "ExtensionError")
@@ -257,22 +257,22 @@ class CliExtGuardTests(unittest.TestCase):
                 self.assertFalse(doc["is_healthy"])
                 self.assertTrue(any(f["code"] == "E01" for f in doc["findings"]))
 
-                code, out, err = _run_cli([*base, "--ext", "xs", "setup", "apply", "--yes"])
+                code, out, err = _run_cli([*base, "--ext", "xs", "setup", "apply", "--mode", "project", "--yes"])
                 self.assertEqual(code, EXIT_ERROR, err)
                 res = _parse_json(out)
                 self.assertFalse(res["ok"])
                 self.assertIn("sys.exit(0)", res["failures"][0]["reason"])
 
-                code, out, err = _run_cli([*base, "--ext", "xn", "setup", "plan"])
+                code, out, err = _run_cli([*base, "--ext", "xn", "setup", "plan", "--mode", "project"])
                 self.assertEqual(code, EXIT_OK, err)
                 self.assertEqual(len(_parse_json(out)["failures"]), 1)
 
                 (root / "demo.txt").write_text("ok\n", encoding="utf-8")
-                code, out, err = _run_cli([*base, "--ext", "xsnap", "setup", "plan"])
+                code, out, err = _run_cli([*base, "--ext", "xsnap", "setup", "plan", "--mode", "project"])
                 self.assertEqual(code, EXIT_OK, err)
                 self.assertEqual(_parse_json(out)["failures"], [])
 
-                code, out, err = _run_cli([*base, "--ext", "xhuge", "setup", "plan"])
+                code, out, err = _run_cli([*base, "--ext", "xhuge", "setup", "plan", "--mode", "project"])
                 self.assertEqual(code, EXIT_OK, err)
                 self.assertEqual(len(_parse_json(out)["failures"]), 1)
 

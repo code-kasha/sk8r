@@ -263,11 +263,11 @@ class CliExtTests(unittest.TestCase):
             self.assertEqual(_parse_json(_run_module([*base, "--ext", "demo", "ext", "run", "demo.greet", "--json", "hi"], [site], cwd=root).stdout)["args"], ["hi"])
             self.assertEqual(_parse_json(_run_module([*base, "--ext", "demo", "ext", "run", "demo.greet", "--json", "--", "--", "--a"], [site], cwd=root).stdout)["args"], ["--", "--a"])
 
-            plan = _run_module([*base, "--ext", "demo", "setup", "plan", "--json"], [site], cwd=root)
+            plan = _run_module([*base, "--ext", "demo", "setup", "plan", "--mode", "project", "--json"], [site], cwd=root)
             self.assertEqual(plan.returncode, EXIT_OK, plan.stderr)
             self.assertEqual(plan.stderr, "")
             self.assertTrue(any(a["description"] == "Write demo" for a in _parse_json(plan.stdout)["actions"]))
-            self.assertEqual(_run_module([*base, "--ext", "demo", "setup", "apply", "--yes"], [site], cwd=root).returncode, EXIT_OK)
+            self.assertEqual(_run_module([*base, "--ext", "demo", "setup", "apply", "--mode", "project", "--yes"], [site], cwd=root).returncode, EXIT_OK)
             doc = _run_module([*base, "--ext", "demo", "doctor", "--json"], [site], cwd=root)
             self.assertEqual(doc.returncode, EXIT_OK, doc.stderr)
             self.assertIn("D01", _parse_json(doc.stdout)["checks_run"])

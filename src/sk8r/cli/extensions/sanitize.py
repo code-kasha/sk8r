@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-from sk8r.cli.ext_guard import run_contained, safe_text
+from sk8r.cli.extensions.guard import run_contained, safe_text
 from sk8r.core.connection.models import (
     CheckSpec,
     CommandSpec,

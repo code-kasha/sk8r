@@ -73,22 +73,22 @@ class CliTests(unittest.TestCase):
             self.assertEqual(Path(_parse_json(out)["root"]), root.resolve())
 
             common = ["--project", str(root), "--state-dir", str(state), "--json"]
-            code, out, err = _run_cli([*common, "setup", "plan"])
+            code, out, err = _run_cli([*common, "setup", "plan", "--mode", "project"])
             self.assertEqual(code, EXIT_OK, err)
             plan_data = _parse_json(out)
             self.assertFalse(plan_data["is_empty"])
 
-            code, out, _ = _run_cli([*common, "setup", "check"])
+            code, out, _ = _run_cli([*common, "setup", "check", "--mode", "project"])
             self.assertEqual(code, EXIT_ERROR)
             self.assertFalse(_parse_json(out)["up_to_date"])
 
-            code, out, err = _run_cli([*common, "setup", "apply", "--dry-run"])
+            code, out, err = _run_cli([*common, "setup", "apply", "--mode", "project", "--dry-run"])
             self.assertEqual(code, EXIT_OK, err)
             self.assertTrue(_parse_json(out)["dry_run"])
             self.assertFalse((root / "sk8r.toml").exists())
 
             code, out, err = _run_cli(
-                [*common, "setup", "apply", "--yes", "--expect-digest", plan_data["plan_digest"]]
+                [*common, "setup", "apply", "--mode", "project", "--yes", "--expect-digest", plan_data["plan_digest"]]
             )
             self.assertEqual(code, EXIT_OK, err)
             self.assertTrue(_parse_json(out)["ok"])
@@ -170,7 +170,7 @@ class CliTests(unittest.TestCase):
             mroot, mstate = Path(tmp) / "mixed", Path(tmp) / "mixed-state"
             mroot.mkdir()
             mbase = ["--project", str(mroot), "--state-dir", str(mstate)]
-            code, _, err = _run_cli([*mbase, "setup", "apply", "--yes"])
+            code, _, err = _run_cli([*mbase, "setup", "apply", "--mode", "project", "--yes"])
             self.assertEqual(code, EXIT_OK, err)
 
             hist = mstate / "undo" / "history.jsonl"

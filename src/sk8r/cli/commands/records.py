@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import argparse
 
-from sk8r.cli.ext_loader import dispatch_after_action, enforce_before_action
+from sk8r.cli.extensions.loader import dispatch_after_action, enforce_before_action
 from sk8r.cli.format import emit_output, log_entry_to_dict, pulse_to_dict
 from sk8r.cli.models import EXIT_OK, CliUsageError
 from sk8r.core.project import Project

@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import argparse
 
-from sk8r.cli.ext_loader import dispatch_after_action, enforce_before_action
+from sk8r.cli.extensions.loader import dispatch_after_action, enforce_before_action
 from sk8r.cli.format import emit_output, setup_plan_to_dict, setup_result_to_dict
 from sk8r.cli.models import EXIT_ERROR, EXIT_OK, CliUsageError
 from sk8r.core.errors import SetupDriftError
+from sk8r.core.paths import resolve_state_dir
 from sk8r.core.project import Project
 
 
@@ -22,7 +23,18 @@ def resolve_setup_mode(args: argparse.Namespace) -> str:
         raise CliUsageError("Cannot combine --local with --mode project.")
     if requested_mode is not None:
         return str(requested_mode)
-    return "local" if args.local else "project"
+    if args.local:
+        return "local"
+    project_root = args.project.resolve(strict=False)
+    if (project_root / "sk8r.toml").is_file():
+        return "project"
+    state_dir = resolve_state_dir(project_root, state_dir=args.state_dir, local_mode=False)
+    if (state_dir / "sk8r.toml").is_file():
+        return "local"
+    raise CliUsageError(
+        "Choose whether to track sk8r.toml in the repo (--mode project) "
+        "or keep it local-only (--mode local / --local)."
+    )
 
 
 def cmd_setup_plan(project: Project, args: argparse.Namespace) -> int:

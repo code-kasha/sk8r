@@ -186,6 +186,12 @@ def build_parser() -> argparse.ArgumentParser:
     doctor_p = _add_subparser(sub, "doctor", help_text="Run read-only project health checks")
     doctor_p.add_argument("--quick", action="store_true")
 
+    guard_p = _add_subparser(sub, "guard", help_text="Verify project agreement and write guard rules")
+    guard_sub = guard_p.add_subparsers(dest="guard_action", required=True)
+    guard_check_p = _add_subparser(guard_sub, "check", depth=2)
+    guard_check_p.add_argument("--model", default=None)
+    guard_check_p.add_argument("--path", default=None)
+
     _add_subparser(sub, "status", help_text="Show Git worktree summary")
 
     commit_p = _add_subparser(sub, "commit", help_text="Make a safe local Git commit")

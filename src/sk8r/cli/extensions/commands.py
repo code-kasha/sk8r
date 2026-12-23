@@ -16,8 +16,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from sk8r.cli.ext_guard import run_contained, trusted_search_paths
-from sk8r.cli.ext_loader import (
+from sk8r.cli.extensions.guard import run_contained, trusted_search_paths
+from sk8r.cli.extensions.loader import (
     EXTENSION_ENTRY_POINT_GROUP,
     discover_extension_entry_points,
     dispatch_after_action,
