@@ -34,10 +34,12 @@ Issues = "https://github.com/code-kasha/sk8r/issues"
 sk8r = "sk8r.cli:main"
 sk8r-agy-hook = "sk8r.trucks.agy.hook:main"
 sk8r-claude-hook = "sk8r.trucks.claude.hook:main"
+sk8r-codex-hook = "sk8r.trucks.codex.hook:main"
 
 [project.entry-points."sk8r.extensions"]
 agy = "sk8r.trucks.agy:build_agy_extension"
 claude = "sk8r.trucks.claude:build_claude_extension"
+codex = "sk8r.trucks.codex:build_codex_extension"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -58,6 +60,7 @@ target-version = "py311"
 "src/sk8r/core/setup/engine.py" = ["BLE001"]
 "src/sk8r/trucks/agy/hook.py" = ["BLE001"]
 "src/sk8r/trucks/claude/hook.py" = ["BLE001"]
+"src/sk8r/trucks/codex/hook.py" = ["BLE001"]
 
 [tool.pyright]
 typeCheckingMode = "standard"

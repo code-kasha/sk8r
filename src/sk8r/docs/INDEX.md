@@ -41,6 +41,7 @@ print(sk8r.docs.read("code/core/git.md"))
 | --- | --- | --- | --- | --- |
 | Google Antigravity (`agy`) | `src/sk8r/trucks/agy/` | [`code/trucks/agy.md`](code/trucks/agy.md) | `AGY-D#` | Ready |
 | Claude Code (`claude`) | `src/sk8r/trucks/claude/` | [`code/trucks/claude.md`](code/trucks/claude.md) | `CLAUDE-D#` | Ready |
+| Codex (`codex`) | `src/sk8r/trucks/codex/` | [`code/trucks/codex.md`](code/trucks/codex.md) | `CODEX-D#` | Ready |
 
 ## Core modules (shipped today)
 
@@ -72,3 +73,4 @@ These walkthroughs cover the library and CLI workflows. Interactive chat prompts
 | [`using/recovery.md`](using/recovery.md) | Save changes, handle conflicts, and undo safely |
 | [`using/antigravity.md`](using/antigravity.md) | Preview and install the Antigravity plugin, then check its files |
 | [`using/claude.md`](using/claude.md) | Preview and install the Claude Code hooks and workflow skill |
+| [`using/codex.md`](using/codex.md) | Preview and install the Codex hooks and workflow skill |
