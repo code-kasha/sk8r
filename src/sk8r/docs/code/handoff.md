@@ -113,7 +113,7 @@ with TemporaryDirectory() as folder:
 - **Problem:** Handoffs often hold internal plans, and `git add -A` committed them.
 - **Chosen design:** Under the same write lock as the handoff, and before it, the Markdown backend adds a `.gitignore` to the handoffs folder. It covers only itself, handoff IDs and sk8r's temporary files, because `[project] handoffs` can point at a folder with other files. `[project] share_handoffs = true` removes it at the next write or close, if its content is still exactly sk8r's. The setting reaches storage through the optional `ShareableStorage` protocol, so other backends keep working unchanged. `[Intent]` `[Tested: test_handoffs_stay_out_of_git_until_shared_and_user_files_are_untouched]` `[Tested: test_simultaneous_handoffs_and_backends_without_sharing_support]`
 - **Ruled out:** Putting the setting in `[safety]`, where a project may only make things stricter. Passing a new keyword to storage factories, which would break existing ones.
-- **Limits & failure modes:** An ignore file doesn't affect handoffs that Git already tracks; Doctor reports those. `open_handoff_service(handoffs_path=...)` doesn't read settings, so it stays private unless `share_handoffs=True` is passed too.
+- **Limits & failure modes:** An ignore file doesn't affect handoffs that Git already tracks; Doctor reports those. `open_handoff_service(handoffs_path=...)` doesn't read settings, so it stays private unless `share_handoffs=True` is passed too. Git ignore patterns can't limit the ID length, so a file whose name starts with a full handoff ID, such as `<handoff id>-notes.md`, is hidden too. A `!` rule to bring it back was ruled out, because it could also expose a file that a parent `.gitignore` hides.
 
 ## Subtle invariants & quirks
 

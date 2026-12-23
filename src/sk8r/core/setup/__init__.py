@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (Medium)
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/setup.md
 """

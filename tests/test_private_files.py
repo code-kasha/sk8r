@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: PENDING
+Reviewed by: Gemini Helium (Medium)
 Date: 2026-12-24
 Docs: src/sk8r/docs/using/privacy.md
 """
@@ -86,6 +86,11 @@ class PrivateFilesTests(unittest.TestCase):
             SafeFileWriter(root, state_dir=state).write_text("plan.txt", str(state))
             self.assertFalse((state / ".gitignore").exists())
         self.assertIn("mixed/mine.txt", _untracked(root))
+        renamed = root / "sub" / ".SK8R-State"
+        renamed.mkdir(parents=True)
+        (renamed / "old.txt").write_text("private", encoding="utf-8")
+        SafeFileWriter(root, state_dir=renamed).write_text("plan.txt", "other case")
+        self.assertNotIn("sub/.SK8R-State/old.txt", _untracked(root))
 
         SafeFileWriter(root).write_text("plan.txt", "in git folder")
         self.assertFalse((root / ".git" / "sk8r" / ".gitignore").exists())
@@ -188,7 +193,7 @@ class PrivateFilesTests(unittest.TestCase):
             "CLAUDE.local.md", ".codex/auth.json", "sub/.claude/agent-memory-local/a/MEMORY.md",
             "x/undo/history.jsonl", f"x/backups/{record}.bak", f"x/backups/{record}.append",
             f"x/unfinished/{record}.part", f"x/unfinished/recovery-{record}.json", "x/locks/write.lock",
-            f"docs/.sk8r-stage-{record}.tmp", ".sk8r/handoffs/20260101T000000Z-abcdef.md",
+            f"docs/.sk8r-stage-{record}.tmp", "a/20260101t000000z-ABCDEF.MD", ".sk8r/handoffs/20260101T000000Z-abcdef.md",
         )
         public = (
             "CLAUDE.md", ".codex/hooks.json", ".claude/agent-memory/a/MEMORY.md", "locks/poetry.lock", "backups/db.bak",
@@ -197,6 +202,8 @@ class PrivateFilesTests(unittest.TestCase):
         self.assertEqual([p for p in private if not is_private_file_path(p)], [])
         self.assertEqual([p for p in public if is_private_file_path(p)], [])
         self.assertFalse(is_private_file_path(private[-1], share_handoffs=True))
+        self.assertTrue(is_private_file_path("TOOLS/mystate/note.txt", state_dir_rel="tools/MyState"))
+        self.assertFalse(is_private_file_path("tools/mystate-notes/note.txt", state_dir_rel="tools/MyState"))
 
         repo = _repo(self.base / "mono")
         root = repo / "app"

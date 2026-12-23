@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (Medium)
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/doctor.md
 """
@@ -65,7 +65,7 @@ _STATE_FILES = {
     "unfinished": re.compile(rf"{_RECORD_ID}\.part|recovery-{_RECORD_ID}\.json"),
 }
 _STAGE_FILE_RE = re.compile(r"\.sk8r-(stage|undo)-.*\.tmp")
-HANDOFF_FILE_RE = re.compile(r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{6,16}\.md")
+HANDOFF_FILE_RE = re.compile(r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{6,16}\.md", re.IGNORECASE)
 
 
 def _match_segments(path_parts: tuple[str, ...], pat_parts: tuple[str, ...]) -> bool:
@@ -136,8 +136,8 @@ def is_private_file_path(
     if ".sk8r-state" in lowered:
         return True
     if state_dir_rel:
-        clean_state = state_dir_rel.replace("\\", "/").strip("/")
-        if clean_state and (norm == clean_state or norm.startswith(f"{clean_state}/")):
+        clean_state = state_dir_rel.replace("\\", "/").strip("/").lower()
+        if clean_state and f"{norm.lower()}/".startswith(f"{clean_state}/"):
             return True
     for pattern in allow_shared_patterns:
         if _matches_shared_pattern(norm, pattern):

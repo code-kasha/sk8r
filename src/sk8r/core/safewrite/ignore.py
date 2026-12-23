@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: PENDING
+Reviewed by: Gemini Helium (Medium)
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/safewrite.md
 """
@@ -29,7 +29,7 @@ def state_needs_ignore(project_root: Path, state_dir: Path) -> bool:
         return False
     if os.path.lexists(state_dir / IGNORE_NAME):
         return False
-    if state_dir.name == STATE_DIR_NAME:
+    if state_dir.name.lower() == STATE_DIR_NAME:
         return True
     try:
         names = {entry.name for entry in state_dir.iterdir()}
