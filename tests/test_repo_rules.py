@@ -71,6 +71,19 @@ class RepoRulesTests(unittest.TestCase):
                 assert module_doc is not None
                 for required in ("Written by:", "Reviewed by:", "Date:", "Docs:"):
                     self.assertIn(required, module_doc)
+                header_map = {
+                    line.split(":", 1)[0].strip(): line.split(":", 1)[1].strip()
+                    for line in module_doc.splitlines()
+                    if ":" in line
+                }
+                author = header_map.get("Written by", "")
+                reviewers = [r.strip() for r in header_map.get("Reviewed by", "").split(",") if r.strip()]
+                self.assertTrue(reviewers, f"Empty Reviewed by header in {rel}")
+                self.assertNotEqual(
+                    reviewers,
+                    [author],
+                    f"Self-only Reviewed by header in {rel}; needs an independent reviewer",
+                )
 
                 for node in ast.walk(tree):
                     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):

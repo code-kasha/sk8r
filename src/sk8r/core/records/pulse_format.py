@@ -11,9 +11,9 @@ import re
 
 from sk8r.core.records.models import PulseWarning
 
-_TASK_LINE_RE = re.compile(r"^\s*-\s*\[([ xX])\]\s+([A-Za-z][A-Za-z0-9._-]*)\b(.*)$")
+_TASK_LINE_RE = re.compile(r"^\s*-\s*\[([ xX])\]\s+((?=[A-Za-z0-9._-]*\d)[A-Za-z][A-Za-z0-9._-]*)\b(.*)$")
 _ONEOFF_ID_RE = re.compile(r"^(o[1-9][0-9]*)\b(?::|\s+)?(.*)$")
-_TASK_REF_RE = re.compile(r"\b([A-Za-z][A-Za-z0-9._-]*)\b")
+_TASK_REF_RE = re.compile(r"\b((?=[A-Za-z0-9._-]*\d)[A-Za-z][A-Za-z0-9._-]*)\b")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 
@@ -58,9 +58,18 @@ def parse_pulse_block(text: str) -> tuple[bool, tuple[str, ...], str | None, tup
 
     in_progress: list[str] = []
     next_step: str | None = None
+    in_html_comment = False
     for raw_line in lines[start_idx + 1 : end_idx]:
         stripped = raw_line.strip()
-        if not stripped or stripped.startswith("<!--"):
+        if in_html_comment:
+            if "-->" in stripped:
+                in_html_comment = False
+            continue
+        if not stripped:
+            continue
+        if stripped.startswith("<!--"):
+            if "-->" not in stripped:
+                in_html_comment = True
             continue
         lowered = stripped.lower()
         if lowered.startswith(("- next:", "next:")):
