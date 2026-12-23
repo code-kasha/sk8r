@@ -200,7 +200,13 @@ def inspect_undo_record(
             return _block(blocked_paths, clean_rel, rec, "it's already gone")
         if not target.is_dir():
             return _block(blocked_paths, clean_rel, rec, "it's no longer a folder")
-        if any(f"{clean_rel}/{child.name}" not in scheduled_removals for child in target.iterdir()):
+        prefix = f"{clean_rel}/"
+        has_restored_child = any(
+            rel.startswith(prefix) and exists for rel, (exists, _, _, _) in virtual_state.items()
+        )
+        if has_restored_child or any(
+            f"{clean_rel}/{child.name}" not in scheduled_removals for child in target.iterdir()
+        ):
             return _block(
                 blocked_paths,
                 clean_rel,

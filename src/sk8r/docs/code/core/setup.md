@@ -6,6 +6,8 @@
 
 Library callers pass the setup mode directly. The [CLI](../cli.md) asks for a mode when it finds no existing configuration, so the caller chooses where `sk8r.toml` goes. Project mode creates or updates it in the worktree. Local mode keeps it in the state directory.
 
+After local setup, run `sk8r --local doctor` with the same `--state-dir` if you supplied one. Doctor checks the state directory’s `sk8r.toml` first in local mode and falls back to the project’s settings file if the local one is absent.
+
 Every setup run produces an immutable `SetupPlan` bound to a specific project root, state directory, and SHA-256 approval digest. Applying a plan requires explicit confirmation, checks every target for drift under the workspace write lock before writing, enforces `local`-mode isolation so project files stay untouched, and requires an explicit opt-in before writing to any path outside the project.
 
 **Layout:** Package (`setup/`) divided into pure data shapes (`models.py`), plan binding & drift checks (`validate.py`), core file planner (`core.py`), and `SetupEngine` orchestration (`engine.py`).
@@ -157,7 +159,7 @@ External callers import the public API (`VALID_GUARD_CHOICES`, `VALID_MODES`, `P
 - **Evidence:** `test_all_seven_core_parts_work_together_in_isolated_worktree` wires `writer.set_commit_callback(...)` to `undo.record_receipt(...)`, applies 3 setup actions, and confirms `undo.apply_undo(undo.plan_undo(), confirmed=True)` removes `sk8r.toml` while leaving `README.md` intact. `[Tested: test_all_seven_core_parts_work_together_in_isolated_worktree]`
 - **Limits & failure modes:**
   - Checking `self.writer.has_commit_callback` assumes any attached commit callback records receipts in `UndoStore`; if a callback does something else, setup writes will not be recorded in `self.undo`. `[Untested]`
-  - Because `ensure_dir` calls `target.mkdir()` directly rather than `self.writer.ensure_dir()` (see Q6), `ensure_dir` receipts are neither forwarded to `self.writer`'s commit callback nor recorded by `self.undo.record_receipt()` when `self.writer.has_commit_callback` is `True`. `[Untested]`
+  - `ensure_dir` uses `SafeFileWriter.ensure_dir()` under the existing setup write lock. A newly created project directory is recorded once, either through the writer’s commit callback or through setup’s fallback receipt recording. `[Tested: test_doctor_respects_local_mode_config_and_setup_ensure_dir_records_undo]`
 
 ## Subtle invariants & quirks
 
@@ -168,7 +170,7 @@ External callers import the public API (`VALID_GUARD_CHOICES`, `VALID_MODES`, `P
 | Q3 | `classify_action` | Replaces `content=None` and sets `already_done=True` when an existing `write_file` or `external_write` target already has the exact same SHA-256 hash | Makes repeated setup runs idempotent without retaining duplicate byte buffers on skipped actions |
 | Q4 | `verify_plan_binding` | Recomputes `expected_state` with `local_mode=(plan.context.mode == "local")` alongside checking `project_root` and `plan_digest` | Ensures a plan created for a different project, state directory, or altered action list is rejected even though `self.state_dir` was resolved with `local_mode=False` in `__init__()` |
 | Q5 | `verify_no_drift` | Treats `ensure_dir` as drifted if `target.exists()` is `True`, whereas `write_file` and `external_write` require `current.matches_exact(action.before_snapshot)` including SHA-256 | Catches both an unexpected file/directory appearing before `mkdir(exist_ok=False)` and any size, mtime, inode, or content change between preview and apply |
-| Q6 | `SetupEngine._apply_action` | Runs `ensure_dir` via `target.mkdir(parents=True, exist_ok=False)` directly instead of `self.writer.ensure_dir()`, and skips `self.undo.record_receipt()` when `self.writer.has_commit_callback` is `True` | Avoids duplicate undo entries on `write_file` when `SafeFileWriter` already invokes `UndoStore`, at the cost of omitting `ensure_dir` from undo whenever `writer` has a commit callback |
+| Q6 | `SetupEngine._apply_action` | Runs `self.writer.ensure_dir(..., lock_held=True)` and uses fallback receipt recording only when the writer has no commit callback | Routes directory creation through the same undo recording as file writes |
 | Q7 | `SetupPlan.destination_for` | Builds preview paths with `base.joinpath(*action.relative_path.split("/"))` without calling `resolve_project_path()` | Pure display helper for `preview_lines()`; security validation and symlink refusal run during `classify_action()` via `resolve_action_target()` |
 | Q8 | `SetupEngine.apply_setup` | Runs `verify_plan_binding()` before `plan.is_empty` and `dry_run`, and checks `plan.external_paths` before `confirmed` / `confirm_fn` | Rejects mismatched or tampered plans even on dry runs, and fails fast on disallowed external writes before invoking an interactive `confirm_fn` |
 
@@ -183,7 +185,7 @@ External callers import the public API (`VALID_GUARD_CHOICES`, `VALID_MODES`, `P
 
 **Remaining untested or best-effort edges:**
 
-- `ensure_dir` and `noop` action kinds (including `ensure_dir` drift detection, `mkdir(parents=True, exist_ok=False)` receipt creation, and `ensure_dir` being omitted from undo when `self.writer.has_commit_callback` is `True`).
+- `noop` actions and drift specific to `ensure_dir` targets.
 - `apply_setup()` `dry_run=True`, `confirm_fn` returning `False` or `True`, and `SetupPlan.preview_lines()` / `SetupPlan.destination_for()` formatting.
 - Tampered `SetupPlan.plan_digest` mismatch on the same `SetupEngine` instance (vs. cross-engine root/state mismatch).
 - Invalid `mode`, invalid `guard_choice`, duplicate `register_step()` IDs, malformed `PlannedAction` returned by an extension step (aborting `plan_setup()` outside the planner `try/except`), and `local` mode rejecting a project-scoped extension action in `resolve_action_target()`.

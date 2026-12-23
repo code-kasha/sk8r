@@ -16,6 +16,7 @@ from sk8r.core.errors import SymlinkRefusedError, UnsafePathError
 from sk8r.core.paths import assert_no_links_within, inspect_link_state
 from sk8r.core.safewrite.snapshot import snapshot_file
 from sk8r.core.setup.models import PlannedAction, SetupContext
+from sk8r.guard import check_guard
 from sk8r.trucks.agy.assets import (
     HOOK_COMMAND,
     PLUGIN_HOOKS_REL,
@@ -179,6 +180,16 @@ def check_agy_plugin(context: dict[str, Any]) -> dict[str, Any]:
             "summary": f"`{HOOK_COMMAND} --check` failed (hooks would fail open).",
             "path": PLUGIN_HOOKS_REL,
             "fix_hint": f"Reinstall `sk8r` so `{HOOK_COMMAND} --check` exits 0.",
+        }
+
+    policy_check = check_guard(project_root, model=None, target_path=None)
+    if not policy_check.allowed:
+        return {
+            "status": "broken",
+            "group": "broken",
+            "summary": f"Antigravity write guard policy is not ready: {policy_check.reason}",
+            "path": policy_check.agreement_path or "sk8r.toml",
+            "fix_hint": policy_check.next_step or "Commit valid `sk8r.toml` and agreement files before running Antigravity.",
         }
 
     return {"status": "ok"}

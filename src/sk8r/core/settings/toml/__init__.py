@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Neon
+Reviewed by: Gemini Carbon (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/settings.md
 """

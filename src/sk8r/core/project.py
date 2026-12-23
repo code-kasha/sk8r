@@ -80,6 +80,7 @@ class Project:
             user_defaults_path=user_defaults_path,
             user_data=user_data,
             allow_shared_patterns=allow_shared_patterns,
+            local_mode=local_mode,
         )
 
     def config_path(self) -> Path | None:
