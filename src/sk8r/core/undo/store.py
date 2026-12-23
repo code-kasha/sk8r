@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode)
+Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/undo.md
 """
 
@@ -12,11 +12,18 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from sk8r.core.errors import ConfirmationRequiredError, UndoError
+from sk8r.core.errors import ConfirmationRequiredError, UndoError, UnsafePathError
 from sk8r.core.paths import resolve_state_dir
 from sk8r.core.safewrite import SafeFileWriter, WriteReceipt
 from sk8r.core.undo.apply import apply_single_record
-from sk8r.core.undo.history import append_history_jsonl, history_digest, load_active_history
+from sk8r.core.undo.history import (
+    append_history_files,
+    append_history_jsonl,
+    history_digest,
+    load_active_history,
+    load_recorded_change_ids,
+    preflight_history_writable,
+)
 from sk8r.core.undo.models import (
     DamagedRecord,
     UndoOutcome,
@@ -25,6 +32,11 @@ from sk8r.core.undo.models import (
     UndoResult,
 )
 from sk8r.core.undo.plan import build_undo_plan
+from sk8r.core.undo.recovery import (
+    build_post_commit_undo_error,
+    clear_recovery_marker,
+    load_recovery_markers,
+)
 
 
 class UndoStore:
@@ -42,6 +54,7 @@ class UndoStore:
         self.history_file = self.undo_dir / "history.jsonl"
         self.last_good_file = self.undo_dir / "history.last_good.jsonl"
         self.backups_dir = self.state_dir / "backups"
+        self.unfinished_dir = self.state_dir / "unfinished"
         self.writer = writer or SafeFileWriter(self.project_root, state_dir=self.state_dir)
         self._before_replace_hook = before_replace_hook
         self._recorded_ids: set[str] = set()
@@ -49,8 +62,19 @@ class UndoStore:
     def set_before_replace_hook(self, hook: Callable[[Path], object] | None) -> None:
         self._before_replace_hook = hook
 
+    def preflight_record(self) -> None:
+        preflight_history_writable(self.undo_dir, self.history_file, self.last_good_file)
+
     def record_receipt(self, receipt: WriteReceipt, *, command: str = "sk8r") -> UndoRecord | None:
         if receipt.local_only or not receipt.committed or receipt.record_id in self._recorded_ids:
+            return None
+        try:
+            existing_ids = load_recorded_change_ids(self.history_file)
+        except UnsafePathError:
+            existing_ids = set()
+        if receipt.record_id in existing_ids:
+            self._recorded_ids.add(receipt.record_id)
+            clear_recovery_marker(self.unfinished_dir, receipt.record_id)
             return None
         backup_name = receipt.backup_path.name if receipt.backup_path is not None else None
         record = UndoRecord(
@@ -85,9 +109,24 @@ class UndoStore:
             entry["append_length"] = record.append_length
         if record.append_sha256 is not None:
             entry["append_sha256"] = record.append_sha256
-        append_history_jsonl(self.undo_dir, self.history_file, self.last_good_file, entry)
-        self._recorded_ids.add(record.record_id)
-        return record
+
+        primary_ok, redundancy_ok, exc = append_history_files(
+            self.undo_dir, self.history_file, self.last_good_file, entry
+        )
+        if primary_ok and redundancy_ok:
+            self._recorded_ids.add(record.record_id)
+            clear_recovery_marker(self.unfinished_dir, record.record_id)
+            return record
+        if primary_ok:
+            self._recorded_ids.add(record.record_id)
+            clear_recovery_marker(self.unfinished_dir, record.record_id)
+        raise build_post_commit_undo_error(
+            self.unfinished_dir,
+            receipt,
+            command=command,
+            primary_recorded=primary_ok,
+            exc=exc,
+        ) from exc
 
     def record_planned(
         self,
@@ -116,10 +155,30 @@ class UndoStore:
         )
 
     def load_active_records(self) -> tuple[tuple[UndoRecord, ...], tuple[DamagedRecord, ...]]:
-        return load_active_history(self.history_file, self.last_good_file)
+        active, damaged = load_active_history(self.history_file, self.last_good_file)
+        recorded_ids = load_recorded_change_ids(self.history_file)
+        markers, corrupt = load_recovery_markers(self.unfinished_dir, recorded_ids=recorded_ids)
+        extra_damaged = [
+            DamagedRecord(
+                line_number=0,
+                reason=f"unresolved unrecorded mutation ({m.record_id}, {m.kind}); resolve recovery first",
+                raw_preview=m.record_id,
+                relative_path=m.relative_path,
+            )
+            for m in markers
+        ]
+        extra_damaged.extend(
+            DamagedRecord(
+                line_number=0,
+                reason=f"unreadable recovery marker `{path.name}`",
+                raw_preview=path.name,
+            )
+            for path in corrupt
+        )
+        return active, (*damaged, *extra_damaged)
 
     def plan_undo(self) -> UndoPlan:
-        digest = history_digest(self.history_file, self.last_good_file)
+        digest = history_digest(self.history_file, self.last_good_file, unfinished_dir=self.unfinished_dir)
         active, damaged = self.load_active_records()
         return build_undo_plan(
             self.project_root,
@@ -177,11 +236,19 @@ class UndoStore:
         outcomes: list[UndoOutcome] = []
         blocked_paths = {d.relative_path for d in current_plan.damaged if d.relative_path}
         with self.writer.lock("write"):
-            if current_plan.history_digest and history_digest(self.history_file, self.last_good_file) != current_plan.history_digest:
+            if (
+                current_plan.history_digest
+                and history_digest(
+                    self.history_file, self.last_good_file, unfinished_dir=self.unfinished_dir
+                )
+                != current_plan.history_digest
+            ):
                 raise UndoError(
                     "sk8r: undo history changed after you reviewed the plan. Run undo again to review the updated list.",
                     message_id="core.20k",
                 )
+            if any(item.will_undo for item in current_plan.items):
+                self.preflight_record()
             for item in current_plan.items:
                 rec = item.record
                 if not item.will_undo:
@@ -199,12 +266,22 @@ class UndoStore:
                 )
                 outcomes.append(outcome)
                 if outcome.undone:
-                    append_history_jsonl(
-                        self.undo_dir,
-                        self.history_file,
-                        self.last_good_file,
+                    rev_ok, red_ok, rev_exc = append_history_files(
+                        self.undo_dir, self.history_file, self.last_good_file,
                         {"type": "reversed", "reverses": rec.record_id, "reversed_at_ns": time.time_ns()},
                     )
+                    if not rev_ok or not red_ok:
+                        raise UndoError(
+                            f"sk8r: `{rec.relative_path}` was restored on disk, but recording the undo reversal failed ({rev_exc}).",
+                            message_id="core.20k",
+                            details={
+                                "committed": True, "operation": "undo_reversal",
+                                "status": "incomplete_redundancy" if rev_ok else "unrecorded",
+                                "record_id": rec.record_id, "relative_path": rec.relative_path,
+                                "backup_path": str(outcome.backup_path) if outcome.backup_path else None,
+                                "primary_recorded": rev_ok, "redundancy_recorded": red_ok,
+                            },
+                        ) from rev_exc
                 else:
                     blocked_paths.add(rec.relative_path)
 

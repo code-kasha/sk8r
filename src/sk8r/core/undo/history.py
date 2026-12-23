@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Claude Opus 5.6
+Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/undo.md
 """
 
@@ -10,17 +10,27 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import uuid
 from pathlib import Path
 from typing import Any
 
-from sk8r.core.errors import UndoError
+from sk8r.core.errors import NonRegularFileError, UndoError, UnsafePathError
+from sk8r.core.paths import assert_safe_private_path, ensure_private_dir
 from sk8r.core.undo.models import VALID_UNDO_KINDS, DamagedRecord, UndoRecord
+from sk8r.core.undo.recovery import RECOVERY_PREFIX, RECOVERY_SUFFIX
 from sk8r.core.undo.verify import validate_committed_integrity
 
 
-def history_digest(history_file: Path, last_good_file: Path) -> str:
+def history_digest(
+    history_file: Path,
+    last_good_file: Path,
+    *,
+    unfinished_dir: Path | None = None,
+) -> str:
+    state_dir = history_file.parent.parent
     hasher = hashlib.sha256()
     for path in (history_file, last_good_file):
+        assert_safe_private_path(state_dir, path, check_target=True)
         if path.exists():
             try:
                 data = path.read_bytes()
@@ -33,6 +43,27 @@ def history_digest(history_file: Path, last_good_file: Path) -> str:
             hasher.update(data)
         else:
             hasher.update(b"0:")
+    if unfinished_dir is not None:
+        assert_safe_private_path(state_dir, unfinished_dir, check_target=True)
+        if unfinished_dir.is_dir():
+            try:
+                entries = sorted(unfinished_dir.iterdir())
+            except OSError as exc:
+                raise UndoError(
+                    f"sk8r: can't inspect `{unfinished_dir}` for recovery markers: {exc}.",
+                    message_id="core.20k",
+                ) from exc
+            for marker in entries:
+                if not (marker.name.startswith(RECOVERY_PREFIX) and marker.name.endswith(RECOVERY_SUFFIX)):
+                    continue
+                assert_safe_private_path(state_dir, marker, check_target=True)
+                hasher.update(b"m:")
+                hasher.update(marker.name.encode("utf-8"))
+                hasher.update(b":")
+                try:
+                    hasher.update(marker.read_bytes())
+                except OSError:
+                    hasher.update(b"err:")
     return hasher.hexdigest()
 
 
@@ -40,7 +71,7 @@ def parse_history_line(idx: int, raw_line: bytes) -> UndoRecord | str | DamagedR
     preview = raw_line[:80].decode("utf-8", errors="replace")
     try:
         obj = json.loads(raw_line.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (UnicodeDecodeError, ValueError) as exc:
         return DamagedRecord(line_number=idx, reason=f"unreadable JSON ({exc})", raw_preview=preview)
     if not isinstance(obj, dict):
         return DamagedRecord(line_number=idx, reason="entry isn't a JSON object", raw_preview=preview)
@@ -101,35 +132,107 @@ def parse_history_line(idx: int, raw_line: bytes) -> UndoRecord | str | DamagedR
     return rec
 
 
+def preflight_history_writable(
+    undo_dir: Path,
+    history_file: Path,
+    last_good_file: Path,
+) -> None:
+    state_dir = undo_dir.parent
+    try:
+        ensure_private_dir(state_dir, undo_dir)
+    except (OSError, NonRegularFileError) as exc:
+        raise UndoError(
+            f"sk8r: can't prepare undo folder `{undo_dir}`: {exc}; nothing was written.",
+            message_id="core.20k",
+            details={"committed": False, "stage": "preflight", "primary_recorded": False, "redundancy_recorded": False},
+        ) from exc
+    for target_file in (history_file, last_good_file):
+        assert_safe_private_path(state_dir, target_file, check_target=True)
+        if target_file.exists():
+            try:
+                with target_file.open("r+b"):
+                    pass
+            except OSError as exc:
+                raise UndoError(
+                    f"sk8r: undo history `{target_file}` isn't readable and writable ({exc}); nothing was written.",
+                    message_id="core.20k",
+                    details={"committed": False, "stage": "preflight", "primary_recorded": False, "redundancy_recorded": False},
+                ) from exc
+    probe_path = assert_safe_private_path(state_dir, undo_dir / f".preflight-{uuid.uuid4().hex}.tmp", check_target=True)
+    try:
+        fd = os.open(probe_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        os.close(fd)
+        probe_path.unlink(missing_ok=True)
+    except OSError as exc:
+        try:
+            probe_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise UndoError(
+            f"sk8r: undo folder `{undo_dir}` isn't writable ({exc}); nothing was written.",
+            message_id="core.20k",
+            details={"committed": False, "stage": "preflight", "primary_recorded": False, "redundancy_recorded": False},
+        ) from exc
+
+
+def _append_single_jsonl(state_dir: Path, target_file: Path, line: bytes) -> None:
+    assert_safe_private_path(state_dir, target_file, check_target=True)
+    needs_nl = False
+    if target_file.exists():
+        with target_file.open("rb") as probe:
+            probe.seek(0, os.SEEK_END)
+            if probe.tell() > 0:
+                probe.seek(-1, os.SEEK_END)
+                needs_nl = probe.read(1) != b"\n"
+    with target_file.open("ab") as handle:
+        handle.write((b"\n" + line) if needs_nl else line)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def append_history_files(
+    undo_dir: Path,
+    history_file: Path,
+    last_good_file: Path,
+    payload: dict[str, Any],
+) -> tuple[bool, bool, Exception | None]:
+    state_dir = undo_dir.parent
+    line = (json.dumps(payload, separators=(",", ":"), sort_keys=True) + "\n").encode()
+    try:
+        ensure_private_dir(state_dir, undo_dir)
+        _append_single_jsonl(state_dir, history_file, line)
+    except (OSError, NonRegularFileError, UnsafePathError) as exc:
+        return False, False, exc
+    try:
+        _append_single_jsonl(state_dir, last_good_file, line)
+    except (OSError, NonRegularFileError, UnsafePathError) as exc:
+        return True, False, exc
+    return True, True, None
+
+
 def append_history_jsonl(
     undo_dir: Path,
     history_file: Path,
     last_good_file: Path,
     payload: dict[str, Any],
 ) -> None:
-    line = (json.dumps(payload, separators=(",", ":"), sort_keys=True) + "\n").encode()
-    try:
-        undo_dir.mkdir(parents=True, exist_ok=True)
-        for target_file in (history_file, last_good_file):
-            needs_nl = False
-            if target_file.exists():
-                with target_file.open("rb") as probe:
-                    probe.seek(0, os.SEEK_END)
-                    if probe.tell() > 0:
-                        probe.seek(-1, os.SEEK_END)
-                        needs_nl = probe.read(1) != b"\n"
-            with target_file.open("ab") as handle:
-                handle.write((b"\n" + line) if needs_nl else line)
-                handle.flush()
-                os.fsync(handle.fileno())
-    except OSError as exc:
+    primary_ok, redundancy_ok, exc = append_history_files(undo_dir, history_file, last_good_file, payload)
+    if not primary_ok or not redundancy_ok:
         raise UndoError(
             "sk8r: can't write the undo history in the project's `.git` folder. Let your chat write in the project, `.git` included, or run the command in a terminal.",
             message_id="core.20k",
+            details={"primary_recorded": primary_ok, "redundancy_recorded": redundancy_ok},
         ) from exc
 
 
+def load_recorded_change_ids(history_file: Path) -> set[str]:
+    records, _, _ = load_entries_from(history_file)
+    return {rec.record_id for rec in records if rec.committed}
+
+
 def load_entries_from(path: Path) -> tuple[list[UndoRecord], set[str], list[DamagedRecord]]:
+    state_dir = path.parent.parent
+    assert_safe_private_path(state_dir, path, check_target=True)
     records: list[UndoRecord] = []
     reversed_ids: set[str] = set()
     damaged: list[DamagedRecord] = []

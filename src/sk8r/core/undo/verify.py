@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode)
+Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/undo.md
 """
 
@@ -10,7 +10,8 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from sk8r.core.paths import is_link_or_reparse
+from sk8r.core.errors import UnsafePathError
+from sk8r.core.paths import assert_safe_private_path, inspect_link_state
 from sk8r.core.safewrite.snapshot import sha256_bytes
 from sk8r.core.undo.models import UndoRecord, is_valid_sha256
 
@@ -37,7 +38,13 @@ def read_slice(path: Path, offset: int, length: int) -> bytes:
 def safe_backup_path(backups_dir: Path, backup_name: str | None) -> Path | None:
     if not backup_name or any(bad in backup_name for bad in ("/", "\\", "..", "\x00")):
         return None
-    candidate = (backups_dir / backup_name).resolve(strict=False)
+    try:
+        assert_safe_private_path(backups_dir.parent, backups_dir, check_target=True)
+        raw_candidate = backups_dir / backup_name
+        assert_safe_private_path(backups_dir.parent, raw_candidate, check_target=True)
+    except UnsafePathError:
+        return None
+    candidate = raw_candidate.resolve(strict=False)
     try:
         candidate.relative_to(backups_dir.resolve(strict=False))
     except ValueError:
@@ -51,7 +58,14 @@ def verify_backup(
 ) -> tuple[bool, bytes | None, str | None]:
     if not is_valid_sha256(expected_sha256):
         return False, None, "its backup checksum is missing or damaged"
-    if backup_path is None or is_link_or_reparse(backup_path) or not backup_path.is_file():
+    if backup_path is None:
+        return False, None, "its backup is missing"
+    try:
+        if inspect_link_state(backup_path):
+            return False, None, "its backup is a link"
+    except UnsafePathError:
+        return False, None, "its backup can't be verified"
+    if not backup_path.is_file():
         return False, None, "its backup is missing"
     try:
         data = backup_path.read_bytes()

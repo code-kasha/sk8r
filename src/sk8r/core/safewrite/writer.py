@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode)
+Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/safewrite.md
 """
 
@@ -45,6 +45,7 @@ class SafeFileWriter:
         self._commit_callbacks: list[Callable[[WriteReceipt], object]] = (
             [on_commit] if on_commit is not None else []
         )
+        self._preflight_callbacks: list[Callable[[], object]] = []
         self._before_replace_hook = before_replace_hook
         self._backup_verifier = backup_verifier
 
@@ -54,6 +55,15 @@ class SafeFileWriter:
     def add_commit_callback(self, callback: Callable[[WriteReceipt], object]) -> None:
         if callback not in self._commit_callbacks:
             self._commit_callbacks.append(callback)
+
+    def add_preflight_callback(self, callback: Callable[[], object]) -> None:
+        if callback not in self._preflight_callbacks:
+            self._preflight_callbacks.append(callback)
+
+    def _run_preflight(self, *, local_state: bool) -> None:
+        if not local_state:
+            for callback in tuple(self._preflight_callbacks):
+                callback()
 
     @property
     def has_commit_callback(self) -> bool:
@@ -97,6 +107,7 @@ class SafeFileWriter:
     ) -> WriteReceipt:
         with nullcontext() if lock_held else self.lock("write"):
             base, target, rel = self._resolve_target(relative_path, local_state=local_state)
+            self._run_preflight(local_state=local_state)
             receipt = write_atomic_bytes(
                 base, target, rel, content,
                 backups_dir=self.backups_dir, unfinished_dir=self.unfinished_dir,
@@ -137,6 +148,7 @@ class SafeFileWriter:
             raise Sk8rError("sk8r: nothing to append.", message_id="core.09d")
         with self.lock("write"):
             base, target, rel = self._resolve_target(relative_path, local_state=local_state)
+            self._run_preflight(local_state=local_state)
             before = snapshot_file(target, include_hash=False)
             if not before.exists:
                 receipt = write_atomic_bytes(
@@ -159,6 +171,7 @@ class SafeFileWriter:
     def ensure_dir(self, relative_path: str, *, local_state: bool = False) -> WriteReceipt | None:
         with self.lock("write"):
             base, target, rel = self._resolve_target(relative_path, local_state=local_state)
+            self._run_preflight(local_state=local_state)
             receipt = ensure_dir_unlocked(base, target, rel, local_state=local_state)
             if receipt is not None:
                 self._notify_commit(receipt)
@@ -174,6 +187,7 @@ class SafeFileWriter:
     ) -> WriteReceipt:
         with nullcontext() if lock_held else self.lock("write"):
             base, target, rel = self._resolve_target(relative_path, local_state=local_state)
+            self._run_preflight(local_state=local_state)
             receipt = remove_file_unlocked(
                 base, target, rel, backups_dir=self.backups_dir,
                 expected_snapshot=expected_snapshot, local_state=local_state,

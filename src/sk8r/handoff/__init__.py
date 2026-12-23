@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Neon
+Reviewed by: GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), GPT-6.3 Astra, Claude Opus 5.5, Claude Opus 5.6
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/handoff.md
 """
@@ -33,7 +33,7 @@ from sk8r.handoff.protocol import (
     list_storage_backends,
     register_storage_backend,
 )
-from sk8r.handoff.service import HandoffService
+from sk8r.handoff.service import HandoffService, open_handoff_service
 
 __all__ = [
     "CLOSE_STATUSES",
@@ -50,6 +50,7 @@ __all__ = [
     "get_storage_backend",
     "handoff_to_summary",
     "list_storage_backends",
+    "open_handoff_service",
     "parse_handoff_markdown",
     "parse_handoff_summary",
     "register_storage_backend",

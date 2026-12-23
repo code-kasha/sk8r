@@ -6,7 +6,7 @@
 
 It is strictly provider-independent: core checks cover Git, `sk8r.toml`, `TODO.md`/`log.md`, staged and tracked private files, six-state hook health, locks/unfinished writes, and undo history/backups, while AI-client adapters ("trucks") and extensions plug in custom checks through `CoreConnection.checks()`.
 
-**Layout:** Package (`doctor/`) split by diagnostic domain — pure report/finding models (`models.py`), staged & tracked private-file leak checks (`private_files.py`), six-state hook classifier (`hooks.py`), read-only repo/config/records/state checks (`checks.py`), and the `Doctor` orchestrator (`engine.py`).
+**Layout:** Package (`doctor/`) split by diagnostic domain — pure report/finding models (`models.py`), staged & tracked private-file leak checks (`private_files.py`), six-state hook classifier (`hooks.py`), read-only repo/config/records checks (`checks.py`), state/lock/recovery/undo checks (`state.py`), and the `Doctor` orchestrator (`engine.py`).
 
 ## Minimal runnable example
 
@@ -68,7 +68,7 @@ External callers import the public API (`VALID_DOCTOR_GROUPS`, `VALID_HOOK_STATE
 | `check_git_repo` | `checks.py` | DOC-D1, DOC-D2 |
 | `check_settings_file` | `checks.py` | DOC-D1, DOC-D2 |
 | `check_records_readonly` | `checks.py` | DOC-D1, Q2 |
-| `check_state_and_undo` | `checks.py` | DOC-D1, DOC-D2 |
+| `check_state_and_undo` | `state.py` | DOC-D1, DOC-D2 |
 | `Doctor` | `engine.py` | DOC-D1, DOC-D2, DOC-D5 |
 | `Doctor.run` | `engine.py` | DOC-D1, DOC-D2, DOC-D5, Q5 |
 

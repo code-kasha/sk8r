@@ -76,6 +76,7 @@ with TemporaryDirectory() as folder:
 | `HandoffService.list_summaries` | `service.py` | HANDOFF-D2 |
 | `HandoffService.count_open` | `service.py` | HANDOFF-D2 |
 | `HandoffService.close` | `service.py` | HANDOFF-D1 |
+| `open_handoff_service` | `service.py` | HANDOFF-D2 |
 
 ## Conscious decisions
 

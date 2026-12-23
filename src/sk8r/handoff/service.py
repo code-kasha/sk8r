@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Neon
+Reviewed by: GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), GPT-6.3 Astra, Claude Opus 5.5, Claude Opus 5.6
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/handoff.md
 """
@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import datetime
 
+from sk8r.core.project import Project
 from sk8r.handoff.models import (
     Handoff,
     HandoffSummary,
@@ -18,7 +19,7 @@ from sk8r.handoff.models import (
     validate_handoff,
     validate_handoff_status,
 )
-from sk8r.handoff.protocol import HandoffStorage
+from sk8r.handoff.protocol import HandoffStorage, get_storage_backend
 
 
 class HandoffService:
@@ -81,3 +82,24 @@ class HandoffService:
     def close(self, handoff_id: str, *, status: str = "done") -> Handoff:
         target_status = validate_handoff_status(status, close_only=True)
         return self.storage.update_status(handoff_id, target_status)
+
+
+def open_handoff_service(
+    project: Project,
+    *,
+    handoffs_path: str | None = None,
+    backend: str = "markdown",
+) -> HandoffService:
+    resolved_handoffs = handoffs_path
+    if resolved_handoffs is None:
+        loaded = project.load_settings()
+        resolved_handoffs = str(loaded.get("project", "handoffs"))
+    factory = get_storage_backend(backend)
+    storage = factory(
+        project.project_root,
+        handoffs_rel=resolved_handoffs,
+        state_dir=project.state_dir,
+        writer=project.writer,
+        local_mode=project.local_mode,
+    )
+    return HandoffService(storage)

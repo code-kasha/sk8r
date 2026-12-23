@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode)
+Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/doctor.md
 """
 
@@ -16,7 +16,6 @@ from sk8r.core.doctor.checks import (
     check_git_repo,
     check_records_readonly,
     check_settings_file,
-    check_state_and_undo,
 )
 from sk8r.core.doctor.hooks import check_hooks
 from sk8r.core.doctor.models import (
@@ -29,6 +28,7 @@ from sk8r.core.doctor.private_files import (
     check_staged_private_files,
     check_tracked_private_files,
 )
+from sk8r.core.doctor.state import check_state_and_undo
 from sk8r.core.paths import is_inside_worktree, resolve_state_dir
 from sk8r.core.settings import SettingsStore
 
