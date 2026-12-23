@@ -32,7 +32,7 @@ with TemporaryDirectory() as folder:
 
 ## Reading order & file guide
 
-Read the five implementation files in this order:
+Read the six implementation files in this order:
 
 1. `models.py` — `VALID_DOCTOR_GROUPS` (`broken`, `tidy`), `VALID_HOOK_STATES` (`working`, `absent`, `disabled`, `untrusted`, `failed`, `stale`), and frozen dataclasses (`DoctorFinding`, `HookSpec`, `HookStatus`, `DoctorReport`). Pure data shapes; `format_lines()` sanitizes all display text (`Q1`).
 2. `private_files.py` *(high-stakes leak detector)* — `is_sanitized_template_path()`, `is_private_file_path()`, `check_staged_private_files()`, and `check_tracked_private_files()`.
@@ -40,11 +40,12 @@ Read the five implementation files in this order:
    - **Safe edit boundaries:** Adding new private filename patterns or template markers is safe when paired with positive and negative tests; never match `sk8r.toml` or `.example`/`.sample`/`.template` files.
    - **Verify:** `test_staged_and_tracked_private_files_detected_with_zero_false_positives_on_sanitized_configs`.
 3. `hooks.py` — `classify_hook()` and `check_hooks()`, classifying provider-independent `HookSpec` descriptors into the exact six states (`working`, `absent`, `disabled`, `untrusted`, `failed`, `stale`) (`DOC-D3`, `Q3`).
-4. `checks.py` *(high-stakes read-only boundary)* — `MAX_DOCTOR_PLAN_BYTES`, `check_git_repo()`, `check_settings_file()`, `check_records_readonly()`, and `check_state_and_undo()`.
+4. `checks.py` *(high-stakes read-only boundary)* — `MAX_DOCTOR_PLAN_BYTES`, `check_git_repo()`, `check_settings_file()`, and `check_records_readonly()`.
    - **Invariants:** Zero disk writes anywhere in `project_root`, `.git`, or `state_dir` — uses `parse_pulse_block()`/`collect_pulse_warnings()` directly instead of `RecordsStore.read_pulse()` (which writes `pulse_notices.json`) and never creates lockfiles (`DOC-D1`, `Q2`).
    - **Safe edit boundaries:** Adding new read-only checks is safe; never call any `SafeFileWriter` mutating method or `RecordsStore.read_pulse()`.
    - **Verify:** `test_doctor_is_strictly_read_only_and_separates_broken_from_tidy_and_quick_mode`.
-5. `engine.py` — `Doctor`, the public facade orchestrating `quick` vs full runs and dispatching `CoreConnection.checks()` with per-check exception isolation (`DOC-D2`, `DOC-D5`, `Q5`).
+5. `state.py` — `check_state_and_undo()` checks state paths, lock diagnostics, unfinished writes, and undo history. It reports unresolved recovery markers as `undo.unresolved_recovery` and leaves locks and markers in place.
+6. `engine.py` — `Doctor`, the public facade orchestrating `quick` vs full runs and dispatching `CoreConnection.checks()` with per-check exception isolation (`DOC-D2`, `DOC-D5`, `Q5`).
 
 External callers import the public API (`VALID_DOCTOR_GROUPS`, `VALID_HOOK_STATES`, `Doctor`, `DoctorFinding`, `DoctorReport`, `HookSpec`, `HookStatus`) from `sk8r.core.doctor` (`__init__.py`).
 
