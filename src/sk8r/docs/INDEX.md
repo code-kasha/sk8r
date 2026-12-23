@@ -4,6 +4,7 @@ These companion docs ship inside the `sk8r.docs` Python package (`src/sk8r/docs/
 
 **Scope of this repo:** `sk8r` is a zero-dependency Python 3.11+ library (`sk8r.core`) with a thin stdlib CLI (`sk8r.cli`). Python files stay comment-free and free of inner docstrings so the code reads cleanly; the conscious choices, ruled-out alternatives, Git/OS quirks, and test gaps live here instead — locked to the exact same commit as the code.
 
+**AI agents:** start with [`agents.md`](agents.md), the short version.
 See the [licensing decision](licensing.md) for the MIT and Apache-2.0 release boundary.
 Use the [paired release checklist](releasing.md) to keep the code and public docs aligned.
 
