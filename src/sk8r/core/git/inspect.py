@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Written by: Gemini 4 Neon, Claude Opus 5.6
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (Medium)
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/git.md
 """
 
@@ -96,6 +96,19 @@ def recent_commits(run: GitRunner, *, limit: int = 10, ref: str = "HEAD") -> tup
         if len(fields) == 4:
             items.append(CommitInfo(sha=fields[0], subject=fields[1], author_name=fields[2], author_date=fields[3]))
     return tuple(items)
+
+
+def history_paths(run: GitRunner) -> frozenset[str]:
+    head = ("HEAD",) if has_commits(run) else ()
+    proc = run(
+        "log", "--branches", "--tags", "--remotes", "--root", "-c", "--no-renames",
+        "--name-only", "-z", "--format=", *head,
+    )
+    return frozenset(
+        item.lstrip(b"\n").decode("utf-8", errors="surrogateescape")
+        for item in proc.stdout.split(b"\x00")
+        if item.strip(b"\n")
+    )
 
 
 def ls_files(run: GitRunner, *paths: str) -> tuple[str, ...]:

@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Written by: Gemini 4 Neon, Claude Opus 5.6
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (Medium)
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/settings.md
 """
 
@@ -77,6 +77,13 @@ def default_core_specs() -> tuple[SettingSpec, ...]:
             kind="path",
             default=".sk8r/handoffs",
             description="Relative path to the project handoffs folder",
+        ),
+        SettingSpec(
+            section="project",
+            key="share_handoffs",
+            kind="bool",
+            default=False,
+            description="Whether handoffs may be committed; when off, sk8r keeps them out of Git",
         ),
         SettingSpec(
             section="safety",

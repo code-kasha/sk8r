@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (High)
-Date: 2026-12-23
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/cli.md
 """
 
@@ -34,6 +34,7 @@ from sk8r.cli.commands import (
     cmd_undo_resolve,
     cmd_undo_restore,
     cmd_workspace_status,
+    follows_local_setup,
     resolve_setup_mode,
 )
 from sk8r.cli.extensions import cmd_ext_list, cmd_ext_run, load_requested_extensions
@@ -43,15 +44,24 @@ from sk8r.cli.parser import build_parser
 from sk8r.core.errors import ConfirmationRequiredError, Sk8rError
 from sk8r.core.project import Project
 
+_LOCAL_SETUP_COMMANDS = frozenset({"handoff", "log", "pulse"})
+
+
+def _uses_local_mode(args: argparse.Namespace) -> bool:
+    if args.command == "setup":
+        return resolve_setup_mode(args) == "local"
+    if args.command in _LOCAL_SETUP_COMMANDS:
+        return follows_local_setup(args)
+    return bool(args.local)
+
 
 def build_project(args: argparse.Namespace) -> Project:
     if not args.project.is_dir():
         raise CliUsageError(f"Project path is not an existing directory: {args.project}")
-    local_mode = resolve_setup_mode(args) == "local" if args.command == "setup" else bool(args.local)
     project = Project(
         args.project,
         state_dir=args.state_dir,
-        local_mode=local_mode,
+        local_mode=_uses_local_mode(args),
     )
     strict_ext = not (args.command == "ext" and getattr(args, "ext_action", None) == "list")
     load_requested_extensions(

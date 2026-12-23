@@ -14,11 +14,26 @@ the handoff with the sender and recipient identifiers your team uses.
 sk8r handoff write --from planner --to travel-helper --summary "Museum visit moved to Sunday." --next "Check Sunday trains. Do not book." --ref TODO.md --ref log.md
 ```
 
-By default, project handoffs are Markdown files under `.sk8r/handoffs/`. To keep a handoff in
-local state, pass `--local` when you write, read, or close it. If you chose a custom state
-directory, pass the same `--state-dir` each time. For a handoff another checkout should see,
-agree on what to share before committing the project handoff file. Review the summary, notes,
-and references before sharing.
+By default, project handoffs are Markdown files under `.sk8r/handoffs/`, and Git ignores them.
+To keep a handoff out of the project folder, use [local setup](privacy.md#keep-your-notes-private),
+or pass `--local` when you write, read, or close it. If you chose a custom state directory, pass
+the same `--state-dir` each time.
+
+## Share handoffs with your team
+
+Agree on what to share first, then add this to the project's `sk8r.toml`:
+
+```toml
+[project]
+share_handoffs = true
+```
+
+The next `handoff write` or `handoff close` removes the ignore file that sk8r added, and you can commit
+the handoffs. Review the summaries, notes and references of all of them, including old ones. If you
+changed that ignore file, sk8r leaves it alone, so edit it yourself.
+
+If your project already has committed handoffs, Doctor reports each as `private.tracked` until you turn
+sharing on or stop tracking them.
 
 ## Pick up the work
 

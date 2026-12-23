@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Carbon (High), Gemini Helium (High)
-Date: 2026-12-23
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/handoff.md
 """
 
@@ -35,6 +35,13 @@ from sk8r.handoff.models import (
 from sk8r.handoff.protocol import register_storage_backend
 
 DEFAULT_HANDOFFS_REL = ".sk8r/handoffs"
+HANDOFFS_IGNORE_CONTENT = (
+    "# Written by sk8r: handoffs stay out of Git unless `share_handoffs = true` is set under\n"
+    "# `[project]` in sk8r.toml. Other files in this folder are not affected.\n"
+    "/.gitignore\n"
+    "/.sk8r-*.tmp\n"
+    f"/{'[0-9]' * 8}T{'[0-9]' * 6}Z-{'[a-f0-9]' * 6}*.md\n"
+).encode()
 _MAX_HEADER_BYTES = 8192
 _MAX_HANDOFF_BYTES = 131072
 
@@ -103,11 +110,32 @@ class MarkdownHandoffStorage:
         )
         self.handoffs_rel = handoffs_rel
         self.local_mode = local_mode
+        self.share_handoffs = False
         self.writer = writer or SafeFileWriter(
             self.project_root,
             state_dir=self.state_dir,
             local_mode=local_mode,
         )
+
+    def set_share_handoffs(self, share: bool) -> None:
+        self.share_handoffs = share
+
+    def _write_rendered(self, handoff: Handoff, expected: FileSnapshot) -> None:
+        with self.writer.lock("write"):
+            if not self.local_mode:
+                self.writer.sync_ignore_file(
+                    self.handoffs_rel.rstrip("/\\"),
+                    HANDOFFS_IGNORE_CONTENT,
+                    share=self.share_handoffs,
+                    lock_held=True,
+                )
+            self.writer.write_text(
+                self._relative_file_path(handoff.handoff_id),
+                render_handoff_markdown(handoff),
+                expected_snapshot=expected,
+                local_state=self.local_mode,
+                lock_held=True,
+            )
 
     def _base_dir(self) -> Path:
         return self.state_dir if self.local_mode else self.project_root
@@ -156,14 +184,7 @@ class MarkdownHandoffStorage:
 
     def write(self, handoff: Handoff) -> Handoff:
         clean = validate_handoff(handoff)
-        rel = self._relative_file_path(clean.handoff_id)
-        rendered = render_handoff_markdown(clean)
-        self.writer.write_text(
-            rel,
-            rendered,
-            expected_snapshot=FileSnapshot(exists=False),
-            local_state=self.local_mode,
-        )
+        self._write_rendered(clean, FileSnapshot(exists=False))
         return clean
 
     def read(self, handoff_id: str) -> Handoff:
@@ -236,13 +257,7 @@ class MarkdownHandoffStorage:
             head_commit=existing.head_commit,
             notes=existing.notes,
         )
-        rel = self._relative_file_path(hid)
-        self.writer.write_text(
-            rel,
-            render_handoff_markdown(updated),
-            expected_snapshot=snap,
-            local_state=self.local_mode,
-        )
+        self._write_rendered(updated, snap)
         return updated
 
 

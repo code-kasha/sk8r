@@ -1,13 +1,15 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-23
+Written by: Gemini 4 Neon, Claude Opus 5.6
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (Medium)
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/cli.md
 """
 
 from __future__ import annotations
 
 import argparse
+import os
+import shlex
 import unicodedata
 from collections.abc import Sequence
 from typing import Any
@@ -16,10 +18,12 @@ from sk8r.cli.extensions.loader import dispatch_after_action, enforce_before_act
 from sk8r.cli.format import emit_output
 from sk8r.cli.models import EXIT_OK, CliUsageError
 from sk8r.core.connection.models import ExtensionFailure
+from sk8r.core.doctor import PrivacyRules, privacy_rules, staged_private_paths
 from sk8r.core.errors import (
     ConfirmationRequiredError,
     GitError,
     GitOperationForbiddenError,
+    SettingsError,
     UnsafePathError,
 )
 from sk8r.core.git.models import RepoInfo, RepoStatus
@@ -113,6 +117,38 @@ def _check_commit_paths(repo: CoreGit, paths: Sequence[str] | None) -> None:
             )
 
 
+def _commit_privacy_rules(project: Project, repo: CoreGit) -> PrivacyRules:
+    try:
+        share_handoffs = bool(project.load_settings().get("project", "share_handoffs"))
+    except SettingsError:
+        share_handoffs = False
+    return privacy_rules(repo.info.root, project.state_dir, share_handoffs=share_handoffs)
+
+
+def _refuse_private_files(
+    repo: CoreGit,
+    status: RepoStatus,
+    paths: Sequence[str] | None,
+    rules: PrivacyRules,
+) -> None:
+    if paths is None:
+        found = staged_private_paths(status, rules)
+        unstage = "git restore --staged" if repo.has_commits() else "git rm --cached"
+        remedy = f"Unstage with `{unstage} -- {shlex.join(found)}`"
+    else:
+        found = tuple(
+            rel for rel in paths if rules.is_private(rel) and os.path.lexists(repo.info.root / rel)
+        )
+        remedy = "Leave them out of `--path`"
+    if found:
+        listed = ", ".join(f"`{rel}`" for rel in found)
+        raise GitOperationForbiddenError(
+            f"sk8r: nothing was committed, because these files look private: {listed}. {remedy}. "
+            "To share one on purpose, commit it with Git directly.",
+            message_id="core.10f",
+        )
+
+
 def _resolve_branch(repo: CoreGit) -> str | None:
     branch = repo.current_branch()
     if branch is not None:
@@ -172,6 +208,8 @@ def cmd_commit(project: Project, args: argparse.Namespace) -> int:
     _check_commit_paths(repo, clean_paths)
     branch = _resolve_branch(repo)
     status = repo.status()
+    rules = _commit_privacy_rules(project, repo)
+    _refuse_private_files(repo, status, clean_paths, rules)
     branch_label = branch or "detached"
 
     if args.dry_run:
@@ -212,6 +250,7 @@ def cmd_commit(project: Project, args: argparse.Namespace) -> int:
         "staged": tuple(status.staged),
     }
     enforce_before_action(project, "commit", action_payload)
+    _refuse_private_files(repo, repo.status(), clean_paths, rules)
 
     sha = repo.commit(
         message,
