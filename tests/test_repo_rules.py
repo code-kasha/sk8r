@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-21
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode)
+Date: 2026-12-23
 Docs: src/sk8r/docs/INDEX.md
 """
 
@@ -75,6 +75,37 @@ class RepoRulesTests(unittest.TestCase):
                 for node in ast.walk(tree):
                     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                         self.assertIsNone(ast.get_docstring(node), f"Inner docstring on {node.name} in {rel}")
+
+    def test_core_does_not_import_sibling_application_packages(self) -> None:
+        forbidden = ("sk8r.cli", "sk8r.guard", "sk8r.handoff", "sk8r.workspace")
+        core_dir = REPO_ROOT / "src" / "sk8r" / "core"
+        for path in sorted(core_dir.rglob("*.py")):
+            rel = str(path.relative_to(REPO_ROOT))
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        for prefix in forbidden:
+                            self.assertFalse(
+                                alias.name == prefix or alias.name.startswith(f"{prefix}."),
+                                f"{rel} imports forbidden sibling package `{alias.name}`",
+                            )
+                elif isinstance(node, ast.ImportFrom):
+                    target = node.module or ""
+                    if node.level > 0:
+                        pkg_parts = path.relative_to(REPO_ROOT / "src").with_suffix("").parts[:-1]
+                        up = pkg_parts[: max(0, len(pkg_parts) - node.level + 1)]
+                        target = ".".join((*up, target)) if target else ".".join(up)
+                    candidates = [target] if target else []
+                    for alias in node.names:
+                        if alias.name != "*":
+                            candidates.append(f"{target}.{alias.name}" if target else alias.name)
+                    for imported in candidates:
+                        for prefix in forbidden:
+                            self.assertFalse(
+                                imported == prefix or imported.startswith(f"{prefix}."),
+                                f"{rel} imports forbidden sibling package `{imported}`",
+                            )
 
 
 if __name__ == "__main__":

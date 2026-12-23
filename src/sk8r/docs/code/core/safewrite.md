@@ -67,6 +67,8 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
 
 | Symbol | File | Decision / Quirk |
 | --- | --- | --- |
+| `MAX_LOCK_BYTES` | `lock.py` | SW-D5 |
+| `inspect_lock_file` | `lock.py` | SW-D5, Q6 |
 | `WorkspaceLock` | `lock.py` | SW-D1, SW-D5 |
 | `WorkspaceLock.acquire` | `lock.py` | SW-D5, Q6 |
 | `WorkspaceLock.release` | `lock.py` | SW-D5 |
@@ -94,6 +96,7 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
 | `SafeFileWriter` | `writer.py` | SW-D1, SW-D6 |
 | `SafeFileWriter.set_commit_callback` | `writer.py` | SW-D7 |
 | `SafeFileWriter.add_commit_callback` | `writer.py` | SW-D7 |
+| `SafeFileWriter.add_preflight_callback` | `writer.py` | SW-D7 |
 | `SafeFileWriter.has_commit_callback` | `writer.py` | SW-D7 |
 | `SafeFileWriter.lock` | `writer.py` | SW-D5 |
 | `SafeFileWriter.write_bytes` | `writer.py` | SW-D3, SW-D5 |
@@ -172,8 +175,8 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
 - **Where:** `lock.py` (`WorkspaceLock`), `writer.py` (`SafeFileWriter.lock`, `SafeFileWriter.write_bytes`, `SafeFileWriter.write_text`, `SafeFileWriter.append_bytes`, `SafeFileWriter.ensure_dir`, `SafeFileWriter.remove_file`).
 - **Problem:** Concurrent `sk8r` commands or threads writing to the same workspace can interleave snapshots, backups, and replacements; meanwhile, multi-step core operations (such as undo or setup) need to hold the workspace `"write"` lock across several `SafeFileWriter` calls without deadlocking on themselves.
 - **Chosen design:**
-  - `WorkspaceLock.acquire()` creates `state_dir/locks/<name>.lock` atomically via `os.open(..., os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)`, writes diagnostic `pid`, `time_ns`, and `uuid` metadata, and calls `os.fsync()`.
-  - On `FileExistsError` (and transient `PermissionError` on Windows `os.name == "nt"`), it polls every `poll_interval` (`0.01s`) until `time.monotonic() >= deadline`, raising `LockBusyError` on expiry (default `timeout_seconds=0.0` fails immediately). `release()` closes the fd and unlinks the lockfile. `[Tested: test_safewrite_lock_permission_retry_newline_and_multi_callbacks]`
+  - `WorkspaceLock.acquire()` validates private-state paths, creates `state_dir/locks/<name>.lock` atomically via `os.open(..., os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)`, writes JSON identity metadata (`id`, `pid`, `host`, `os`, `pid_ns`, `time_ns`), and calls `os.fsync()`.
+  - On `FileExistsError` (and transient `PermissionError` on Windows `os.name == "nt"`), it polls every `poll_interval` (`0.01s`) until `time.monotonic() >= deadline`, then calls `inspect_lock_file()` and raises `LockBusyError` with structured diagnostics (`state`, `pid`, `host`, `guidance`) without automatically removing the lockfile. `release()` verifies the lock `id` before unlinking and retries briefly on Windows `PermissionError` so a concurrent reader (such as `_busy_error()` or `Doctor`) cannot orphan the lockfile. `[Tested: test_safewrite_lock_permission_retry_newline_and_multi_callbacks]` `[Tested: test_lock_diagnostics_for_live_stale_malformed_and_handoff_helper]`
   - `SafeFileWriter.write_bytes()`, `write_text()`, and `remove_file()` accept `lock_held: bool = False`, using `nullcontext()` when a caller already holds `writer.lock("write")`. `[Intent]` `[Tested: test_lock_contention_readonly_replace_and_concurrent_appends]`
 - **Ruled out:** Platform-specific advisory file locks (`fcntl.flock` / `msvcrt.locking`), whose cross-process and close-time semantics differ between POSIX and Windows. `[OS behavior]`
 - **Evidence:** `test_lock_contention_readonly_replace_and_concurrent_appends` confirms immediate `LockBusyError` when `lock_timeout_seconds=0.0` and serialized completion across 6 worker threads when `lock_timeout_seconds=5.0`. `[Tested: test_lock_contention_readonly_replace_and_concurrent_appends]`
@@ -204,7 +207,7 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
 - **Problem:** Undo history (`UndoStore`) must record every completed project mutation (creates, modifies, appends, deletes, and new directories) without recording aborted writes, no-op `ensure_dir()` calls, or `sk8r`'s own internal state writes (which would infinitely recurse when `UndoStore` appends to its history file through `SafeFileWriter`).
 - **Chosen design:**
   - Completed operations return a frozen `WriteReceipt` (`committed=True`, `kind` in `"created"`, `"modified"`, `"appended"`, `"deleted"`, `"dir_created"`, before/after snapshots, `backup_path`, `local_only`, and append metadata for `"appended"`).
-  - `_notify_commit()` invokes all registered commit callbacks (`add_commit_callback()` / `set_commit_callback()`) strictly after the disk mutation completes, and suppresses callbacks whenever `receipt.local_only` is `True`. `[Tested: test_safewrite_lock_permission_retry_newline_and_multi_callbacks]`
+  - `_run_preflight()` invokes registered preflight callbacks (`add_preflight_callback()`) under the write lock before mutating non-local targets so unwritable undo state fails before touching the target file. `_notify_commit()` invokes all registered commit callbacks (`add_commit_callback()` / `set_commit_callback()`) strictly after the disk mutation completes, and suppresses callbacks whenever `receipt.local_only` is `True`. `[Tested: test_safewrite_lock_permission_retry_newline_and_multi_callbacks]` `[Tested: test_undo_preflight_and_post_commit_primary_secondary_and_marker_failures]`
   - `ensure_dir()` returns `None` without notifying when the directory already exists, emitting a `"dir_created"` receipt only when it creates the folder.
   - `remove_file()` backs up the target via `backup_existing_file()`, re-checks symlinks and exact snapshot after `before_replace_hook`, clears read-only, unlinks the file, and emits a `"deleted"` receipt. `[Intent]` `[Tested: test_backup_verification_and_write_failure_abort_untouched]` `[Tested: test_confirmation_required_and_chained_create_modify_append_undo_cleanly]`
 - **Ruled out:** Notifying before the mutation commits (pollutes undo history with failed writes) or notifying for `local_state=True` writes (causes recursive undo logging).

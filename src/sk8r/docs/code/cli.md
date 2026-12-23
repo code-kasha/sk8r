@@ -86,7 +86,7 @@ External callers import the public API (`CliUsageError`, `EXIT_ERROR`, `EXIT_OK`
 | `sk8r doctor [--quick]` | Run read-only health checks; exit `1` if broken findings exist | `Project.doctor.run` |
 | `sk8r guard check` | Verify committed `sk8r.toml` + agreement, optional `--model` and `--path`; exit `0` allow, `1` deny | `sk8r.guard.check_guard` |
 | `sk8r status [--workspace [PATH]]` | Show Git worktree summary, or read-only multi-project workspace status from `.workspace/workspace.toml` | `Project.git()`, `sk8r.workspace.inspect_workspace_status` |
-| `sk8r handoff write\|latest\|list\|read\|close` | Create, inspect, list summaries of, or close session handoffs | `Project.handoffs()` |
+| `sk8r handoff write\|latest\|list\|read\|close` | Create, inspect, list summaries of, or close session handoffs | `sk8r.handoff.open_handoff_service` |
 | `sk8r commit` | Make a safe local commit (`-m/--message`, repeatable `--path`, optional `--author-name`/`--author-email`, `--yes` unless `--dry-run`; blocked in `--local` mode) | `CoreGit.commit` |
 | `sk8r ext list` | List installed `sk8r.extensions` entry points (metadata only), loaded `--ext` extensions, and any load/register failures | `Project.connection` |
 | `sk8r ext run <cmd> [args...]` | Run a command registered by an explicitly loaded `--ext` extension | `CoreConnection.run_command` |

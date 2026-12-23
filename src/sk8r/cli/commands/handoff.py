@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Neon
+Reviewed by: GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), GPT-6.3 Astra, Claude Opus 5.5, Claude Opus 5.6
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/cli.md
 """
@@ -15,7 +15,7 @@ from sk8r.cli.format import emit_output
 from sk8r.cli.models import EXIT_OK, CliUsageError
 from sk8r.core.errors import GitError
 from sk8r.core.project import Project
-from sk8r.handoff import Handoff, HandoffSummary
+from sk8r.handoff import Handoff, HandoffSummary, open_handoff_service
 
 
 def handoff_summary_to_dict(summary: HandoffSummary) -> dict[str, Any]:
@@ -89,7 +89,7 @@ def cmd_handoff_write(project: Project, args: argparse.Namespace) -> int:
         "summary": args.summary,
     }
     enforce_before_action(project, "handoff write", action_payload)
-    created = project.handoffs().create(
+    created = open_handoff_service(project).create(
         from_actor=args.from_actor,
         to_actor=args.to_actor,
         summary=args.summary,
@@ -116,7 +116,7 @@ def cmd_handoff_write(project: Project, args: argparse.Namespace) -> int:
 
 
 def cmd_handoff_latest(project: Project, args: argparse.Namespace) -> int:
-    found = project.handoffs().latest(to_actor=args.to_actor, status=args.status)
+    found = open_handoff_service(project).latest(to_actor=args.to_actor, status=args.status)
     if found is None:
         emit_output(["No matching handoff."], {"found": False, "handoff": None}, as_json=args.json)
         return EXIT_OK
@@ -131,7 +131,7 @@ def cmd_handoff_latest(project: Project, args: argparse.Namespace) -> int:
 def cmd_handoff_list(project: Project, args: argparse.Namespace) -> int:
     if args.limit < 1:
         raise CliUsageError("--limit must be at least 1.")
-    summaries = project.handoffs().list_summaries(
+    summaries = open_handoff_service(project).list_summaries(
         status=args.status,
         to_actor=args.to_actor,
         limit=args.limit,
@@ -153,7 +153,7 @@ def cmd_handoff_list(project: Project, args: argparse.Namespace) -> int:
 
 
 def cmd_handoff_read(project: Project, args: argparse.Namespace) -> int:
-    found = project.handoffs().read(args.handoff_id)
+    found = open_handoff_service(project).read(args.handoff_id)
     emit_output(_format_handoff_lines(found), handoff_to_dict(found), as_json=args.json)
     return EXIT_OK
 
@@ -166,7 +166,7 @@ def cmd_handoff_close(project: Project, args: argparse.Namespace) -> int:
         "status": args.status,
     }
     enforce_before_action(project, "handoff close", action_payload)
-    updated = project.handoffs().close(args.handoff_id, status=args.status)
+    updated = open_handoff_service(project).close(args.handoff_id, status=args.status)
     after_failures = dispatch_after_action(project, action_payload)
     lines = _format_handoff_lines(updated)
     for failure in after_failures:
