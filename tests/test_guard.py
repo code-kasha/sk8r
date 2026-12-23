@@ -150,6 +150,12 @@ class GuardTests(unittest.TestCase):
                 self.assertFalse(res.allowed, f"Expected {forbidden} to be blocked")
                 self.assertEqual(res.code, "forbidden_path")
 
+            root_only = _POLICY_TOML.replace('never_create = [".env", "**/*.pem"]', 'never_create = ["*.pem"]')
+            scoped = Path(tmp) / "scoped"
+            _make_committed_repo(scoped, policy=root_only)
+            self.assertFalse(check_guard(scoped, model="gemini-4-neon", target_path="key.pem").allowed)
+            self.assertTrue(check_guard(scoped, model="gemini-4-neon", target_path="certs/dev.pem").allowed)
+
     def test_cli_guard_check_and_explicit_setup_mode(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repo"

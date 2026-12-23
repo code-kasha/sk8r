@@ -6,7 +6,7 @@
 
 It is strictly read-only, zero-dependency, and independent of any AI client: every truck's `PreToolUse` hook and `sk8r guard check` can call the same fail-closed engine and receive a structured `GuardDecision` naming the project lead(s) and next step on refusal.
 
-**Layout:** Package (`guard/`) split into data shapes (`models.py`), Git baseline verification (`baseline.py`), policy and path evaluation (`policy.py`), and curated re-exports (`__init__.py`).
+**Layout:** Package (`guard/`) split into data shapes (`models.py`), Git baseline verification (`baseline.py`), the `policy/` subpackage (`policy/loader.py`, `policy/paths.py`, `policy/evaluate.py`), and curated re-exports (`__init__.py`).
 
 ## Minimal runnable example
 
@@ -24,7 +24,9 @@ print(decision.allowed, decision.code, decision.reason)
 
 1. `models.py` — `AgentPolicy` and `GuardDecision` frozen dataclasses (`GUARD-D1`, `GUARD-D3`).
 2. `baseline.py` *(high-stakes safety boundary)* — `format_leads()` and `verify_committed_file()`. Uses `CoreGit`'s sanitized Git environment and empty hooks directory (`BASE_GIT_OVERRIDES`, `empty_hooks_dir()`, `sanitized_git_env()`) so inspecting `HEAD` and the index never executes repository hooks or filters (`GUARD-D1`).
-3. `policy.py` *(high-stakes safety boundary)* — `load_agent_policy()` and `check_guard()`. Validates `[agents]`/`[teammates]`, enforces owner-managed file and `never_create` protection, and returns actionable `GuardDecision` results naming project leads (`GUARD-D1`, `GUARD-D2`, `GUARD-D3`).
+3. `policy/loader.py` *(high-stakes safety boundary)* — `is_active_member()` and `load_agent_policy()`. Parses committed `sk8r.toml`, validates `[agents]`/`[teammates]` and `never_create` glob patterns, and verifies the agreement file (`GUARD-D1`).
+4. `policy/paths.py` *(high-stakes safety boundary)* — `matches_glob_pattern()` and `evaluate_target_path()`. Evaluates relative paths segment by segment with `fnmatchcase` (case-folded on Windows, exact on POSIX, `**` matching zero or more whole segments so `*` never crosses `/`) and protects owner-managed files (`GUARD-D2`).
+5. `policy/evaluate.py` — `check_guard()`. Composes policy loading, model authorization, and path evaluation into an actionable `GuardDecision` (`GUARD-D2`, `GUARD-D3`).
    - **Verify:** `test_guard_allows_listed_model_and_blocks_unlisted_naming_leads`, `test_guard_detects_missing_uncommitted_tampered_and_symlinked_policy`, `test_guard_blocks_owner_managed_and_never_create_paths`.
 
 ## Symbol map
@@ -35,8 +37,11 @@ print(decision.allowed, decision.code, decision.reason)
 | `GuardDecision` | `models.py` | GUARD-D3 |
 | `format_leads` | `baseline.py` | GUARD-D3 |
 | `verify_committed_file` | `baseline.py` | GUARD-D1 |
-| `load_agent_policy` | `policy.py` | GUARD-D1 |
-| `check_guard` | `policy.py` | GUARD-D2, GUARD-D3 |
+| `is_active_member` | `policy/loader.py` | GUARD-D1 |
+| `load_agent_policy` | `policy/loader.py` | GUARD-D1 |
+| `matches_glob_pattern` | `policy/paths.py` | GUARD-D2 |
+| `evaluate_target_path` | `policy/paths.py` | GUARD-D2 |
+| `check_guard` | `policy/evaluate.py` | GUARD-D2, GUARD-D3 |
 
 ## Conscious decisions
 
@@ -50,9 +55,9 @@ print(decision.allowed, decision.code, decision.reason)
 
 ### GUARD-D2: Owner-managed policy files and `never_create` path protection
 
-- **Where:** `policy.py` (`check_guard`).
-- **Problem:** Even an authorized teammate must not silently edit `sk8r.toml`, the project's agreement file, secret-like files matching `never_create`, or paths escaping the project root.
-- **Chosen design:** When `target_path` is provided, `check_guard()` validates it via `validate_relative_path()`, blocks `sk8r.toml` and `policy.agreement` (case-insensitively on Windows) with `code="protected_path"`, and blocks any `never_create` glob match with `code="forbidden_path"`. `[Intent]` `[Tested: test_guard_blocks_owner_managed_and_never_create_paths]`
+- **Where:** `policy/paths.py` (`matches_glob_pattern`, `evaluate_target_path`), `policy/evaluate.py` (`check_guard`).
+- **Problem:** Even an authorized teammate must not silently edit `sk8r.toml`, the project's agreement file, secret-like files matching `never_create`, or paths escaping the project root. Naive `fnmatchcase` on full paths also lets `*` cross `/` boundaries.
+- **Chosen design:** When `target_path` is provided, `evaluate_target_path()` validates it via `validate_relative_path()`, blocks `sk8r.toml` and `policy.agreement` (case-insensitively on Windows) with `code="protected_path"`, and matches `never_create` patterns segment by segment using `fnmatch.fnmatchcase` (case-folded on Windows, exact on POSIX, with `**` matching zero or more whole path segments) returning `code="forbidden_path"`. `[Intent]` `[Tested: test_guard_blocks_owner_managed_and_never_create_paths]`
 - **Ruled out:** Relying only on prompt instructions to keep agents away from policy and secret files.
 
 ### GUARD-D3: Actionable refusals naming project leads and next steps

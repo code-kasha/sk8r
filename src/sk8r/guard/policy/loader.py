@@ -7,38 +7,17 @@ Docs: src/sk8r/docs/code/guard.md
 
 from __future__ import annotations
 
-import fnmatch
-import os
 import tomllib
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
 from sk8r.core.errors import UnsafePathError
-from sk8r.core.paths import resolve_project_path, validate_relative_path
-from sk8r.guard.baseline import format_leads, verify_committed_file
+from sk8r.core.paths import resolve_project_path, validate_glob_pattern, validate_relative_path
+from sk8r.guard.baseline import verify_committed_file
 from sk8r.guard.models import AgentPolicy, GuardDecision
 
 
-def _same_rel_path(left: str, right: str) -> bool:
-    if os.name == "nt":
-        return left.casefold() == right.casefold()
-    return left == right
-
-
-def _matches_never_create(rel_path: str, pattern: str) -> bool:
-    norm_rel = rel_path.casefold() if os.name == "nt" else rel_path
-    norm_pat = pattern.replace("\\", "/")
-    norm_pat = norm_pat.casefold() if os.name == "nt" else norm_pat
-    if PurePosixPath(norm_rel).match(norm_pat):
-        return True
-    if fnmatch.fnmatchcase(norm_rel, norm_pat):
-        return True
-    if norm_pat.startswith("**/") and fnmatch.fnmatchcase(norm_rel, norm_pat[3:]):
-        return True
-    return False
-
-
-def _is_active_member(teammates: dict[str, dict[str, Any]], actor: str) -> bool:
+def is_active_member(teammates: dict[str, dict[str, Any]], actor: str) -> bool:
     return any(
         member.get("active", True) and actor in (identifier, member.get("model"))
         for identifier, member in teammates.items()
@@ -97,7 +76,7 @@ def load_agent_policy(project_root: Path) -> tuple[AgentPolicy | None, GuardDeci
 
     leads = tuple(raw_leads)
     for item in leads:
-        if not _is_active_member(teammates, item):
+        if not is_active_member(teammates, item):
             return None, GuardDecision(
                 allowed=False,
                 code="invalid_policy",
@@ -140,84 +119,25 @@ def load_agent_policy(project_root: Path) -> tuple[AgentPolicy | None, GuardDeci
             leads=leads,
             next_step="Ask the owner to fix agents.never_create in sk8r.toml.",
         )
+    validated_never: list[str] = []
+    for raw_pattern in raw_never:
+        try:
+            validated_never.append(validate_glob_pattern(raw_pattern))
+        except UnsafePathError:
+            return None, GuardDecision(
+                allowed=False,
+                code="invalid_policy",
+                reason=f"agents.never_create contains invalid pattern `{raw_pattern}`.",
+                leads=leads,
+                next_step="Ask the owner to use forward-slash relative patterns in agents.never_create.",
+            )
 
     return (
         AgentPolicy(
             leads=leads,
             agreement=rel_agreement,
-            never_create=tuple(raw_never),
+            never_create=tuple(validated_never),
             teammates=teammates,
         ),
         None,
-    )
-
-
-def check_guard(
-    project_root: Path,
-    *,
-    model: str | None = None,
-    target_path: str | None = None,
-) -> GuardDecision:
-    policy, issue = load_agent_policy(project_root)
-    if issue is not None or policy is None:
-        assert issue is not None
-        return issue
-
-    lead_label = format_leads(policy.leads)
-    if model is not None and not _is_active_member(policy.teammates, model):
-        return GuardDecision(
-            allowed=False,
-            code="unlisted_model",
-            reason=f"{model} has no active agreement entry in sk8r.toml.",
-            leads=policy.leads,
-            next_step=f"Stop writing. Send a read-only proposal or draft to {lead_label}.",
-            agreement_path=policy.agreement,
-            target_path=target_path,
-        )
-
-    rel_target: str | None = None
-    if target_path is not None:
-        try:
-            rel_target = validate_relative_path(target_path)
-        except UnsafePathError as exc:
-            return GuardDecision(
-                allowed=False,
-                code="forbidden_path",
-                reason=str(exc),
-                leads=policy.leads,
-                next_step="Choose a relative path inside the project root.",
-                agreement_path=policy.agreement,
-                target_path=target_path,
-            )
-
-        if _same_rel_path(rel_target, "sk8r.toml") or _same_rel_path(rel_target, policy.agreement):
-            return GuardDecision(
-                allowed=False,
-                code="protected_path",
-                reason=f"{rel_target} is owner-managed and cannot be edited by an agent.",
-                leads=policy.leads,
-                next_step=f"Prepare a read-only proposal and route it to the owner or {lead_label}.",
-                agreement_path=policy.agreement,
-                target_path=rel_target,
-            )
-
-        for pattern in policy.never_create:
-            if _matches_never_create(rel_target, pattern):
-                return GuardDecision(
-                    allowed=False,
-                    code="forbidden_path",
-                    reason=f"{rel_target} matches never_create pattern `{pattern}`.",
-                    leads=policy.leads,
-                    next_step=f"Leave {rel_target} untouched or ask the owner / {lead_label}.",
-                    agreement_path=policy.agreement,
-                    target_path=rel_target,
-                )
-
-    return GuardDecision(
-        allowed=True,
-        code="ok",
-        reason="Agreement and write guard checks passed.",
-        leads=policy.leads,
-        agreement_path=policy.agreement,
-        target_path=rel_target,
     )
