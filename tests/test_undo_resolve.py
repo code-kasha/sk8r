@@ -149,7 +149,7 @@ class UndoResolveTests(unittest.TestCase):
         with mock.patch(reader, side_effect=PermissionError("busy")), self.assertRaises(UndoError) as failed:
             project.undo.record_receipt(receipt)
         self.assertFalse(failed.exception.details["recovery_written"])
-        self.assertEqual(failed.exception.details["recovery_conflict"], str(marker))
+        self.assertEqual(failed.exception.details["recovery_conflict"], str(marker.resolve()))
         self.assertIn("wrong.txt", marker.read_text(encoding="utf-8"))
         self.assertEqual(len(history.read_bytes().splitlines()), 1)
         self.assertIsNone(project.undo.record_receipt(receipt))

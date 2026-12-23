@@ -199,7 +199,7 @@ class CoreReviewFixesTests(unittest.TestCase):
             )
             valid_markers, corrupt_markers = project.undo.list_recovery_markers()
             self.assertEqual(valid_markers, ())
-            self.assertIn(mismatch_marker, corrupt_markers)
+            self.assertIn(mismatch_marker.resolve(), corrupt_markers)
             mismatch_marker.unlink()
 
             marker_path = state / "unfinished" / "recovery-wr-rec-1.json"
