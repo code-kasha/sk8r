@@ -7,12 +7,13 @@ Docs: src/sk8r/docs/code/handoff.md
 
 from __future__ import annotations
 
-from sk8r.handoff.markdown_codec import (
+from sk8r.handoff.adapters.markdown import (
+    DEFAULT_HANDOFFS_REL,
+    MarkdownHandoffStorage,
     parse_handoff_markdown,
     parse_handoff_summary,
     render_handoff_markdown,
 )
-from sk8r.handoff.markdown_storage import DEFAULT_HANDOFFS_REL, MarkdownHandoffStorage
 from sk8r.handoff.models import (
     CLOSE_STATUSES,
     HANDOFF_STATUSES,

@@ -18,7 +18,7 @@ from sk8r.core.errors import (
 )
 from sk8r.core.paths import resolve_project_path, resolve_state_dir
 from sk8r.core.safewrite import SafeFileWriter
-from sk8r.handoff.markdown_codec import (
+from sk8r.handoff.adapters.markdown.codec import (
     parse_handoff_markdown,
     parse_handoff_summary,
     render_handoff_markdown,

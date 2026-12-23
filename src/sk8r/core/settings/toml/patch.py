@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import Any
 
 from sk8r.core.errors import SetupError
-from sk8r.core.settings.toml_layout import scan_toml_layout
-from sk8r.core.settings.toml_render import toml_key, toml_value
+from sk8r.core.settings.toml.layout import scan_toml_layout
+from sk8r.core.settings.toml.render import toml_key, toml_value
 
 
 def _flatten_updates(

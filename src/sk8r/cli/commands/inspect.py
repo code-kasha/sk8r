@@ -15,11 +15,7 @@ from sk8r import docs as sk8r_docs
 from sk8r.cli.format import doctor_report_to_dict, emit_output, status_to_dict
 from sk8r.cli.models import EXIT_ERROR, EXIT_OK, CliUsageError
 from sk8r.core.project import Project
-from sk8r.workspace import (
-    WorkspaceStatusReport,
-    format_workspace_status_lines,
-    inspect_workspace_status,
-)
+from sk8r.workspace import WorkspaceStatusReport, inspect_workspace_status
 
 
 def cmd_doctor(project: Project, args: argparse.Namespace) -> int:
@@ -77,6 +73,36 @@ def workspace_status_to_dict(report: WorkspaceStatusReport) -> dict[str, Any]:
             for p in report.projects
         ],
     }
+
+
+def format_workspace_status_lines(report: WorkspaceStatusReport) -> list[str]:
+    host_part = f" ({report.host})" if report.host else ""
+    lines = [
+        f"Workspace: {report.workspace_name} [{report.workspace_id}]{host_part}",
+        f"Root: {report.root}",
+        f"Projects: {len(report.projects)}",
+    ]
+    for item in report.projects:
+        if not item.exists:
+            git_part = "missing"
+        elif not item.is_git:
+            git_part = "no-git"
+        else:
+            branch_label = item.branch or "detached"
+            clean_label = (
+                "clean"
+                if item.is_clean
+                else "dirty"
+                if item.is_clean is False
+                else "unknown"
+            )
+            git_part = f"{branch_label} ({clean_label})"
+        handoff_part = f" · handoffs={item.open_handoffs}" if item.open_handoffs else ""
+        err_part = f" · error={item.error}" if item.error else ""
+        lines.append(
+            f"- {item.name} [{item.state}, {item.kind}]: {git_part}{handoff_part}{err_part}"
+        )
+    return lines
 
 
 def cmd_workspace_status(args: argparse.Namespace) -> int:
