@@ -168,8 +168,14 @@ class SafeFileWriter:
             self._notify_commit(receipt)
             return receipt
 
-    def ensure_dir(self, relative_path: str, *, local_state: bool = False) -> WriteReceipt | None:
-        with self.lock("write"):
+    def ensure_dir(
+        self,
+        relative_path: str,
+        *,
+        local_state: bool = False,
+        lock_held: bool = False,
+    ) -> WriteReceipt | None:
+        with nullcontext() if lock_held else self.lock("write"):
             base, target, rel = self._resolve_target(relative_path, local_state=local_state)
             self._run_preflight(local_state=local_state)
             receipt = ensure_dir_unlocked(base, target, rel, local_state=local_state)

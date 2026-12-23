@@ -18,19 +18,24 @@ Copy the `plan_digest` from the preview and use it in place of `PLAN_DIGEST`.
 
 ```sh
 sk8r --ext agy setup apply --mode project --yes --expect-digest PLAN_DIGEST
+```
+
+Have the project owner commit a valid `sk8r.toml` policy and agreement file, usually
+`AGENTS.md`. If setup changed the policy, review and commit those changes before running Doctor.
+
+```sh
 sk8r --ext agy doctor
 sk8r --ext agy ext run agy-info
 ```
 
-Doctor compares the installed files with the versions shipped in your sk8r build and verifies
-that `sk8r-agy-hook --check` succeeds on `PATH`. If files differ, review a fresh
+Doctor compares the installed files with the versions shipped in your sk8r build, runs
+`sk8r-agy-hook --check`, and checks the committed policy and agreement. If plugin files differ, review a fresh
 setup plan before applying updates. Confirm that Antigravity has loaded the plugin and can
 run its hook in the client’s environment before relying on it.
 
 ## What to expect in a session
 
-The project owner needs to commit the project policy and its agreement. For covered file-edit
-tools, the hook denies writes when it cannot determine a single safe target or the client
+For covered file-edit tools, the hook denies writes when it cannot determine a single safe target or the client
 omits the model identity. It also denies writes to the installed plugin directory and checks
 named models against the project’s active teammates. When the client explicitly reports
 `auto`, a write that passes the path and policy checks still needs approval.

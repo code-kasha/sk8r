@@ -81,9 +81,11 @@ class Doctor:
         user_defaults_path: Path | None = None,
         user_data: dict[str, Any] | None = None,
         allow_shared_patterns: tuple[str, ...] = (),
+        local_mode: bool = False,
     ) -> None:
         self.project_root = Path(project_root).resolve(strict=False)
-        self.state_dir = resolve_state_dir(self.project_root, state_dir=state_dir)
+        self.local_mode = local_mode
+        self.state_dir = resolve_state_dir(self.project_root, state_dir=state_dir, local_mode=local_mode)
         self.settings = settings or (connection.settings if connection is not None else SettingsStore())
         self.connection = connection
         self._user_defaults_path = user_defaults_path
@@ -112,6 +114,7 @@ class Doctor:
             self.settings,
             user_defaults_path=self._user_defaults_path,
             user_data=self._user_data,
+            local_mode=self.local_mode,
         )
         findings.extend(cfg_findings)
 

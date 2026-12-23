@@ -62,35 +62,33 @@ def check_settings_file(
     *,
     user_defaults_path: Path | None = None,
     user_data: dict[str, Any] | None = None,
+    local_mode: bool = False,
 ) -> tuple[LoadedSettings | None, str, list[DoctorFinding]]:
     project_cfg = project_root / "sk8r.toml"
     local_cfg = state_dir / "sk8r.toml"
-    if is_link_or_reparse(project_cfg):
-        return None, "project", [
-            DoctorFinding(
-                "config.symlink",
-                "broken",
-                "Config is a link",
-                "`sk8r.toml` is a symlink or reparse point, which sk8r refuses.",
-                path="sk8r.toml",
-            )
-        ]
-    if project_cfg.exists():
-        cfg_path, mode = project_cfg, "project"
-    elif is_link_or_reparse(local_cfg):
-        return None, "local", [
-            DoctorFinding(
-                "config.symlink",
-                "broken",
-                "Config is a link",
-                "Local `sk8r.toml` is a symlink or reparse point, which sk8r refuses.",
-                path=str(local_cfg),
-            )
-        ]
-    elif local_cfg.exists():
-        cfg_path, mode = local_cfg, "local"
-    else:
-        return None, "project", [
+    candidates = (
+        ((local_cfg, "local", str(local_cfg)), (project_cfg, "project", "sk8r.toml"))
+        if local_mode
+        else ((project_cfg, "project", "sk8r.toml"), (local_cfg, "local", str(local_cfg)))
+    )
+    cfg_path: Path | None = None
+    mode = "local" if local_mode else "project"
+    for cand_path, cand_mode, label in candidates:
+        if is_link_or_reparse(cand_path):
+            return None, cand_mode, [
+                DoctorFinding(
+                    "config.symlink",
+                    "broken",
+                    "Config is a link",
+                    f"`{label}` is a symlink or reparse point, which sk8r refuses.",
+                    path=label,
+                )
+            ]
+        if cand_path.exists():
+            cfg_path, mode = cand_path, cand_mode
+            break
+    if cfg_path is None:
+        return None, mode, [
             DoctorFinding(
                 "config.missing",
                 "tidy",

@@ -120,12 +120,19 @@ class AgyTruckTests(unittest.TestCase):
                 return real_run(cmd, *a, **kw)
 
             probe_rc = 0
+            p_which = mock.patch("sk8r.trucks.agy.setup_and_checks.shutil.which", return_value="sk8r-agy-hook")
+            p_run = mock.patch("sk8r.trucks.agy.setup_and_checks.subprocess.run", side_effect=_fake_probe)
+            with p_which, p_run:
+                uncommitted_agy = [f for f in project.doctor.run(quick=False).broken if f.code == "agy.plugin"]
+            self.assertEqual(len(uncommitted_agy), 1)
+            self.assertIn("policy", uncommitted_agy[0].summary.lower())
+
+            _git(root, "add", "sk8r.toml")
+            _git(root, "commit", "-m", "commit updated sk8r.toml")
+
             second_plan = project.setup.plan_setup(mode="project")
             self.assertEqual([a for a in second_plan.actions if a.owner == "agy"], [])
-            with (
-                mock.patch("sk8r.trucks.agy.setup_and_checks.shutil.which", return_value="sk8r-agy-hook"),
-                mock.patch("sk8r.trucks.agy.setup_and_checks.subprocess.run", side_effect=_fake_probe),
-            ):
+            with p_which, p_run:
                 self.assertEqual([f for f in project.doctor.run(quick=False).findings if f.code == "agy.plugin"], [])
 
             hooks["sk8r"]["enabled"] = False
@@ -139,13 +146,9 @@ class AgyTruckTests(unittest.TestCase):
             self.assertEqual(len(link_agy), 1)
             self.assertIn("symlink", link_agy[0].summary.lower())
 
-            plan_repair = project.setup.plan_setup(mode="project")
-            project.setup.apply_setup(plan_repair, confirmed=True)
+            project.setup.apply_setup(project.setup.plan_setup(mode="project"), confirmed=True)
             probe_rc = 1
-            with (
-                mock.patch("sk8r.trucks.agy.setup_and_checks.shutil.which", return_value="sk8r-agy-hook"),
-                mock.patch("sk8r.trucks.agy.setup_and_checks.subprocess.run", side_effect=_fake_probe),
-            ):
+            with p_which, p_run:
                 py_agy = [f for f in project.doctor.run(quick=False).broken if f.code == "agy.plugin"]
             self.assertEqual(len(py_agy), 1)
             self.assertIn("--check", py_agy[0].summary)

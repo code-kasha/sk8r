@@ -91,7 +91,7 @@ with TemporaryDirectory() as folder:
 | ID | Symbol | Quirk | Why |
 | --- | --- | --- | --- |
 | Q1 | `sanitize_display_text` | Strips ANSI CSI/OSC, bidi/zero-width, and control chars; `PulseState.format_line()` calls it defensively | Prevents terminal injection and Trojan-Source bidi spoofing from hand-edited plans |
-| Q2 | `parse_pulse_block` | Ends `## Pulse` at the next `#` or `##` heading and ignores HTML comments and empty placeholders | Tolerates hand-edited Markdown while `update_pulse_action()` splices only the Pulse span |
-| Q3 | `collect_pulse_warnings` | Matches identifier tokens against `parse_task_statuses()`, stopping at the first finished task per field | Surfaces stale Pulse entries without emitting repetitive duplicate warnings |
+| Q2 | `parse_pulse_block` | Ends `## Pulse` at the next visible `#` or `##` heading and skips HTML comments, including comments spanning several lines, and empty placeholders | Commented-out headings and bullets stay out of Pulse discovery |
+| Q3 | `collect_pulse_warnings` | Matches task IDs containing at least one digit against `parse_task_statuses()`, stopping at the first finished task per field | A reference like `T2` can trigger a warning. A word like `Add` in a plain-English checkbox cannot serve as a task ID. |
 | Q4 | `read_pulse_action` | Writes `state_dir/pulse_notices.json` through `SafeFileWriter(..., local_state=True)` and clears `chat_id` when warnings clear | Remembers seen warning signatures across restarts without touching project files |
 | Q5 | `read_log_tail_action` | Drops the first line whenever `position > 0` after reverse-seeking `max_bytes`, and splits with `split("|", 3)` | Avoids returning a truncated mid-line slice and keeps `|` characters inside `message` intact |

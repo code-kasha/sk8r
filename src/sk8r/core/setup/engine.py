@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from sk8r.core.errors import ConfirmationRequiredError, SetupError
-from sk8r.core.paths import assert_no_links_within, resolve_project_path, resolve_state_dir
+from sk8r.core.paths import resolve_project_path, resolve_state_dir
 from sk8r.core.safewrite import SafeFileWriter
 from sk8r.core.safewrite.snapshot import FileSnapshot, WriteReceipt, new_record_id
 from sk8r.core.settings import SettingsStore
@@ -248,23 +248,25 @@ class SetupEngine:
     def _apply_action(self, plan: SetupPlan, action: PlannedAction) -> WriteReceipt:
         if action.kind == "ensure_dir":
             assert action.relative_path is not None
-            base = plan.context.state_dir if action.local_state else plan.context.project_root
-            target = resolve_project_path(
-                base, action.relative_path, allow_git_dir=action.local_state, check_target_symlink=True
+            receipt = self.writer.ensure_dir(
+                action.relative_path, local_state=action.local_state, lock_held=True
             )
-            assert_no_links_within(base, target.parent, check_target=True)
-            target.mkdir(parents=True, exist_ok=False)
-            receipt = WriteReceipt(
-                record_id=new_record_id("setup-dir"),
-                relative_path=action.relative_path,
-                target_path=target,
-                kind="dir_created",
-                before_snapshot=FileSnapshot(exists=False),
-                after_snapshot=FileSnapshot(exists=True),
-                backup_path=None,
-                committed=True,
-                local_only=action.local_state,
-            )
+            if receipt is None:
+                base = plan.context.state_dir if action.local_state else plan.context.project_root
+                target = resolve_project_path(
+                    base, action.relative_path, allow_git_dir=action.local_state, check_target_symlink=True
+                )
+                receipt = WriteReceipt(
+                    record_id=new_record_id("setup-dir"),
+                    relative_path=action.relative_path,
+                    target_path=target,
+                    kind="dir_created",
+                    before_snapshot=FileSnapshot(exists=False),
+                    after_snapshot=FileSnapshot(exists=True),
+                    backup_path=None,
+                    committed=True,
+                    local_only=action.local_state,
+                )
         elif action.kind == "write_file":
             assert action.relative_path is not None and action.content is not None
             receipt = self.writer.write_bytes(
