@@ -206,6 +206,9 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
   - A crash while publishing can leave a small `.<name>.lock.<id>.tmp` file in `locks/`. It never blocks anything and can be deleted. `[Untested]`
   - A hard link to a file that itself holds a valid sk8r stamp is still written to. `[Untested]`
   - Turns aren't shared out fairly. On Windows, a 0.4.0 process that takes the lock again and again can keep this version waiting until its timeout. `[Untested]`
+    - **Impact:** Small. sk8r's own commands don't wait for a busy lock (`lock_timeout_seconds=0.0`), so only Python callers that set a timeout are affected, and only while 0.4.0 runs nonstop. With 0.25s between turns, both versions got equal turns.
+    - **Cause:** This version prepares its lockfile (about 1.5 to 2 ms) only after it sees that the path is free, and 0.4.0 creates its own file first.
+    - **Possible fix, not applied:** Prepare the staged lockfile while waiting, and poll every 1 ms instead of 10 ms. Both changes are needed. In a prototype on 2026-12-24 (two processes of each version, 7s, Windows), turns went from about 440 for 0.4.0 and 35 for this version to about 130 and 505, with no overlaps or timeouts. It still needs a less one-sided poll interval, cleanup of the staged file on failure, a test, Linux checks and a review.
   - `WorkspaceLock` coordinates only callers sharing the same `state_dir/locks/<name>.lock`; external editors and Git processes ignore it.
   - `append_bytes()` does not accept `lock_held`, so invoking it while already holding `writer.lock("write")` will raise `LockBusyError` (or block until timeout). `[Untested]`
 
