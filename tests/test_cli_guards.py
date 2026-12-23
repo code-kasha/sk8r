@@ -59,12 +59,12 @@ class CliGuardTests(unittest.TestCase):
                 self.assertEqual(_run_cli(bad_argv)[0], EXIT_USAGE)
             self.assertFalse((root / "sk8r.toml").exists())
 
-            code, _, err = _run_cli([*common, "setup", "apply"])
+            code, _, err = _run_cli([*common, "setup", "apply", "--mode", "project"])
             self.assertEqual(code, EXIT_USAGE)
             self.assertEqual(_parse_json(err)["error"], "ConfirmationRequiredError")
             self.assertEqual(_parse_json(err)["message_id"], "core.08b")
 
-            code, _, err = _run_cli([*common, "setup", "apply", "--yes", "--expect-digest", "bad"])
+            code, _, err = _run_cli([*common, "setup", "apply", "--mode", "project", "--yes", "--expect-digest", "bad"])
             self.assertEqual(code, EXIT_ERROR)
             self.assertEqual(_parse_json(err)["error"], "SetupDriftError")
             self.assertFalse((root / "sk8r.toml").exists())
@@ -79,7 +79,7 @@ class CliGuardTests(unittest.TestCase):
                 )
             )
             with patch("sk8r.cli.app.build_project", return_value=project):
-                code, out, err = _run_cli([*common, "setup", "apply", "--yes"])
+                code, out, err = _run_cli([*common, "setup", "apply", "--mode", "project", "--yes"])
             self.assertEqual(code, EXIT_ERROR, err)
             res = _parse_json(out)
             self.assertFalse(res["ok"])
@@ -97,7 +97,7 @@ class CliGuardTests(unittest.TestCase):
             self.assertEqual(code, EXIT_OK, err)
             self.assertEqual(_parse_json(out)["undone_count"], 0)
 
-            self.assertEqual(_run_cli([*common, "setup", "apply", "--yes"])[0], EXIT_OK)
+            self.assertEqual(_run_cli([*common, "setup", "apply", "--mode", "project", "--yes"])[0], EXIT_OK)
             self.assertEqual(_run_cli([*common, "log", "append", "Undo me"])[0], EXIT_OK)
             original_todo = (root / "TODO.md").read_bytes()
 

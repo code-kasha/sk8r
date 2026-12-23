@@ -29,7 +29,7 @@ with TemporaryDirectory() as folder:
 
     buf = io.StringIO()
     with redirect_stdout(buf):
-        code = main([*common, "setup", "apply", "--yes"])
+        code = main([*common, "setup", "apply", "--mode", "project", "--yes"])
     assert code == EXIT_OK
     assert json.loads(buf.getvalue())["applied_count"] == 3
 
@@ -50,8 +50,8 @@ Read the thirteen implementation files (plus `src/sk8r/__main__.py`) in this ord
 4. `inspect_cmds.py` *(strictly read-only boundary)* — `cmd_doctor()`, `cmd_status()`, `cmd_docs_list()`, and `cmd_docs_read()`. Never mutates disk; `docs` commands bypass `Project` construction completely (`CLI-D1`, `Q2`).
    - **Verify:** `test_cli_global_flags_and_json_output`, `test_cli_text_output_sanitization_and_local_mode_isolation`.
 5. `setup_cmds.py` *(high-stakes safety boundary)* — `resolve_setup_mode()`, `cmd_setup_plan()`, `cmd_setup_check()`, and `cmd_setup_apply()`.
-   - **Invariants:** Rejects `--local` combined with `--mode project`; checks `--expect-digest` against `plan.plan_digest` (`SetupDriftError`); enforces `before_action` hooks before mutating; never bypasses `SetupEngine.apply_setup()` confirmation (`--yes` / `--dry-run`) or `--allow-external` gates (`CLI-D3`, `CLI-D6`, `Q3`).
-   - **Verify:** `test_cli_setup_confirmation_and_failure_exit_codes`, `test_cli_text_output_sanitization_and_local_mode_isolation`.
+   - **Invariants:** Rejects `--local` combined with `--mode project`; requires an explicit `--mode project` or `--mode local`/`--local` choice on fresh projects where `sk8r.toml` does not yet exist; checks `--expect-digest` against `plan.plan_digest` (`SetupDriftError`); enforces `before_action` hooks before mutating; never bypasses `SetupEngine.apply_setup()` confirmation (`--yes` / `--dry-run`) or `--allow-external` gates (`CLI-D3`, `CLI-D6`, `Q3`).
+   - **Verify:** `test_cli_setup_confirmation_and_failure_exit_codes`, `test_cli_text_output_sanitization_and_local_mode_isolation`, `test_cli_guard_check_and_explicit_setup_mode`.
 6. `records_cmds.py` — `cmd_pulse_read()`, `cmd_pulse_set()`, `cmd_log_read()`, and `cmd_log_append()`. Rejects empty `pulse set` calls and `log read --limit < 1` with `CliUsageError` before touching disk and enforces `before_action` hooks on writes (`CLI-D3`, `CLI-D4`, `CLI-D6`, `Q4`).
 7. `undo_cmds.py` *(high-stakes safety boundary)* — `cmd_undo_list()`, `cmd_undo_preview()`, and `cmd_undo_restore()`.
    - **Invariants:** Refuses `undo restore` in `--local` mode (`UnsafePathError`, `core.09d`) so project files stay untouched; checks `--expect-digest` against `undo_plan_digest(plan)` (`UndoError`, `core.20k`), binding both `history_digest` and the reviewed actionable item decisions; enforces `before_action` hooks before mutating; delegates confirmation (`--yes` / `--dry-run`), backup verification, and human-edit protection directly to `UndoStore.apply_undo()` (`CLI-D3`, `CLI-D6`).
@@ -83,6 +83,7 @@ External callers import the public API (`CliUsageError`, `EXIT_ERROR`, `EXIT_OK`
 | `sk8r setup check` | Exit `0` when up to date, `1` when actions or failures remain | `Project.setup.plan_setup` |
 | `sk8r setup apply` | Apply setup actions (`--yes` unless `--dry-run` or empty; optional `--expect-digest`) | `Project.setup.apply_setup` |
 | `sk8r doctor [--quick]` | Run read-only health checks; exit `1` if broken findings exist | `Project.doctor.run` |
+| `sk8r guard check` | Verify committed `sk8r.toml` + agreement, optional `--model` and `--path`; exit `0` allow, `1` deny | `sk8r.guard.check_guard` |
 | `sk8r status` | Show Git worktree root, branch, HEAD, and status counts | `Project.git()` |
 | `sk8r commit` | Make a safe local commit (`-m/--message`, repeatable `--path`, optional `--author-name`/`--author-email`, `--yes` unless `--dry-run`; blocked in `--local` mode) | `CoreGit.commit` |
 | `sk8r ext list` | List installed `sk8r.extensions` entry points (metadata only), loaded `--ext` extensions, and any load/register failures | `Project.connection` |
@@ -118,6 +119,8 @@ Global flags (`--project`, `--state-dir`, `--local`, `--json`, repeatable `--ext
 | `undo_record_to_dict` | `format.py` | CLI-D2 |
 | `damaged_record_to_dict` | `format.py` | CLI-D2 |
 | `undo_plan_digest` | `format.py` | CLI-D2, CLI-D3 |
+| `guard_decision_to_dict` | `guard_cmds.py` | CLI-D2 |
+| `cmd_guard_check` | `guard_cmds.py` | CLI-D1, CLI-D4 |
 | `undo_plan_to_dict` | `format.py` | CLI-D2, CLI-D3 |
 | `undo_result_to_dict` | `format.py` | CLI-D2, CLI-D4 |
 | `cmd_doctor` | `inspect_cmds.py` | CLI-D1, CLI-D2, CLI-D4 |

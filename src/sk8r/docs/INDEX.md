@@ -31,6 +31,7 @@ print(sk8r.docs.read("code/core/git.md"))
 | Module | Code | Companion doc | Decision IDs | Status |
 | --- | --- | --- | --- | --- |
 | CLI entry point | `src/sk8r/cli/` | [`code/cli.md`](code/cli.md) | `CLI-D#` | Ready |
+| Agreement & write guard | `src/sk8r/guard/` | [`code/guard.md`](code/guard.md) | `GUARD-D#` | Ready |
 
 ## Core modules (shipped today)
 

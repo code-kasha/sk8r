@@ -14,6 +14,7 @@ from sk8r.cli.ext_cmds import cmd_ext_list, cmd_ext_run
 from sk8r.cli.ext_loader import load_requested_extensions
 from sk8r.cli.format import emit_error
 from sk8r.cli.git_cmds import cmd_commit
+from sk8r.cli.guard_cmds import cmd_guard_check
 from sk8r.cli.inspect_cmds import cmd_docs_list, cmd_docs_read, cmd_doctor, cmd_status
 from sk8r.cli.models import EXIT_ERROR, EXIT_USAGE, CliUsageError
 from sk8r.cli.parser import build_parser
@@ -65,6 +66,8 @@ def dispatch(args: argparse.Namespace) -> int:
         return cmd_setup_apply(project, args)
     if args.command == "doctor":
         return cmd_doctor(project, args)
+    if args.command == "guard":
+        return cmd_guard_check(project, args)
     if args.command == "status":
         return cmd_status(project, args)
     if args.command == "commit":
