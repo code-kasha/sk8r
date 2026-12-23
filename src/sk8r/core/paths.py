@@ -75,7 +75,7 @@ def assert_safe_private_path(
     *,
     check_target: bool = True,
 ) -> Path:
-    base = Path(state_dir)
+    base = state_dir if isinstance(state_dir, Path) else Path(state_dir)
     if inspect_link_state(base):
         raise SymlinkRefusedError(
             f"sk8r: `{base}` is a link, and sk8r doesn't use links for private state. Replace it with a regular folder first.",
@@ -83,7 +83,7 @@ def assert_safe_private_path(
         )
     if target is None:
         return base
-    candidate = Path(target)
+    candidate = target if isinstance(target, Path) else Path(target)
     try:
         rel = candidate.relative_to(base)
         walk_base = base
@@ -124,7 +124,7 @@ def ensure_private_dir(state_dir: Path, subdir: Path | None = None) -> Path:
                 f"sk8r: `{base}` isn't a folder; nothing was written.",
                 message_id="core.09b",
             )
-    if subdir is None or Path(subdir) == base:
+    if subdir is None or (subdir if isinstance(subdir, Path) else Path(subdir)) == base:
         return base
     target = assert_safe_private_path(base, subdir, check_target=True)
     current = base

@@ -130,7 +130,7 @@ def _parse_lock_payload(raw: bytes) -> dict[str, Any] | None:
 
 
 def inspect_lock_file(lock_file: Path) -> dict[str, Any]:
-    path = Path(lock_file)
+    path = lock_file if isinstance(lock_file, Path) else Path(lock_file)
     info: dict[str, Any] = {"lock_path": str(path)}
     try:
         if inspect_link_state(path):
