@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: PENDING
+Reviewed by: GPT-6.3 Astra
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/undo.md
 """
@@ -144,6 +144,13 @@ class UndoResolveTests(unittest.TestCase):
                     store.record_receipt(receipt)
                 self.assertTrue(failed.exception.details["recovery_written"])
                 self.assertTrue(marker.is_file())
+        saved = marker.read_text(encoding="utf-8")
+        marker.write_text(saved.replace("a.txt", "wrong.txt"), encoding="utf-8")
+        with mock.patch(reader, side_effect=PermissionError("busy")), self.assertRaises(UndoError) as failed:
+            project.undo.record_receipt(receipt)
+        self.assertFalse(failed.exception.details["recovery_written"])
+        self.assertEqual(failed.exception.details["recovery_conflict"], str(marker))
+        self.assertIn("wrong.txt", marker.read_text(encoding="utf-8"))
         self.assertEqual(len(history.read_bytes().splitlines()), 1)
         self.assertIsNone(project.undo.record_receipt(receipt))
         self.assertFalse(marker.exists())
@@ -174,6 +181,11 @@ class UndoResolveTests(unittest.TestCase):
         os.mkfifo(pipe)
         _marker(self.state, "one")
         self.assertEqual(self._resolve("--dry-run")[0], EXIT_ERROR)
+
+        pipe.rename(pipe.with_name("history.last_good.jsonl"))
+        with self.assertRaises(UndoError) as failed:
+            UndoStore(self.root, state_dir=self.state).record_planned(record_id="p", relative_path="p.txt", kind="created")
+        self.assertTrue(failed.exception.details["primary_recorded"])
 
 
 if __name__ == "__main__":

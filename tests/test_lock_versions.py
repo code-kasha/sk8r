@@ -1,12 +1,13 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: PENDING
+Reviewed by: GPT-6.3 Astra
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/safewrite.md
 """
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import socket
@@ -43,11 +44,20 @@ class LockVersionTests(unittest.TestCase):
             self.assertEqual(busy.exception.details.get("state"), "live")
             self.assertEqual(path.read_bytes(), payload)
 
-            path.write_bytes(b"")
-            with self.assertRaises(LockBusyError) as starting:
-                WorkspaceLock(path, timeout_seconds=0.1).acquire()
-            self.assertEqual(starting.exception.details.get("state"), "unstamped")
-            self.assertEqual(path.read_bytes(), b"")
+            for content, state in ((b"", "unstamped"), (payload[:12], "malformed")):
+                path.write_bytes(content)
+                with self.assertRaises(LockBusyError) as starting:
+                    WorkspaceLock(path, timeout_seconds=0.05).acquire()
+                self.assertEqual(starting.exception.details.get("state"), state)
+                self.assertEqual(path.read_bytes(), content)
+
+            path.unlink()
+            notes = Path(tmp) / "notes.txt"
+            notes.write_bytes(b"important")
+            os.link(notes, path)
+            with self.assertRaises(LockBusyError):
+                WorkspaceLock(path).acquire()
+            self.assertEqual(notes.read_bytes(), b"important")
 
             path.unlink()
             with WorkspaceLock(path):
@@ -66,6 +76,14 @@ class LockVersionTests(unittest.TestCase):
             with mock.patch("sk8r.core.safewrite.lock.os.fsync", side_effect=OSError("disk")), self.assertRaises(Sk8rError):
                 WorkspaceLock(path).acquire()
             self.assertEqual(list(path.parent.iterdir()), [])
+
+            refuse_link = mock.patch.object(os, "link", side_effect=OSError(errno.ENOTSUP, "no hard links"))
+            for written in ((0,), (1024, 0)):
+                if os.name == "nt" and len(written) > 1:
+                    continue
+                with refuse_link, mock.patch("sk8r.core.safewrite.os_lock.os.write", side_effect=written), self.assertRaises(Sk8rError):
+                    WorkspaceLock(path).acquire()
+                self.assertEqual(list(path.parent.iterdir()), [])
 
             if os.name == "nt":
                 held = WorkspaceLock(path)

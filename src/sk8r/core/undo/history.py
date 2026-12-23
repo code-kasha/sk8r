@@ -7,9 +7,11 @@ Docs: src/sk8r/docs/code/core/undo.md
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
+import stat
 import uuid
 from pathlib import Path
 from typing import Any
@@ -178,17 +180,24 @@ def preflight_history_writable(
 
 def _append_single_jsonl(state_dir: Path, target_file: Path, line: bytes) -> None:
     assert_safe_private_path(state_dir, target_file, check_target=True)
-    needs_nl = False
-    if target_file.exists():
-        with target_file.open("rb") as probe:
-            probe.seek(0, os.SEEK_END)
-            if probe.tell() > 0:
-                probe.seek(-1, os.SEEK_END)
-                needs_nl = probe.read(1) != b"\n"
-    with target_file.open("ab") as handle:
-        handle.write((b"\n" + line) if needs_nl else line)
-        handle.flush()
-        os.fsync(handle.fileno())
+    flags = os.O_RDWR | os.O_CREAT | os.O_APPEND
+    for name in ("O_BINARY", "O_NOFOLLOW", "O_NONBLOCK"):
+        flags |= getattr(os, name, 0)
+    fd = os.open(target_file, flags, 0o666)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EINVAL, "not a regular file", str(target_file))
+        with os.fdopen(fd, "r+b", closefd=False) as handle:
+            needs_nl = False
+            if handle.seek(0, os.SEEK_END) > 0:
+                handle.seek(-1, os.SEEK_END)
+                needs_nl = handle.read(1) != b"\n"
+            handle.seek(0, os.SEEK_END)
+            handle.write((b"\n" + line) if needs_nl else line)
+            handle.flush()
+            os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def append_history_files(

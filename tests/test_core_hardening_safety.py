@@ -268,6 +268,7 @@ class CoreHardeningSafetyTests(unittest.TestCase):
             self.assertEqual(inspect_lock_file(lock_path)["state"], "malformed")
             lock_path.write_text(json.dumps({"pid": 10**40, "time_ns": 10**400}), encoding="utf-8")
             self.assertEqual(inspect_lock_file(lock_path)["state"], "malformed")
+            lock_path.unlink()
 
             held = WorkspaceLock(lock_path, timeout_seconds=0.0)
             held.acquire()

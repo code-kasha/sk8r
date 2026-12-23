@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: PENDING
+Reviewed by: GPT-6.3 Astra
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/safewrite.md
 """
@@ -27,7 +27,7 @@ _MAX_PID = (1 << 31) - 1
 _MAX_TIME_NS = (1 << 63) - 1
 _WIN_PROCESS_QUERY_LIMITED_INFO = 0x1000
 _WIN_STILL_ACTIVE = 259
-_RECLAIMABLE_STATES = frozenset({"idle", "stale_pid", "malformed"})
+_RECLAIMABLE_STATES = frozenset({"idle", "stale_pid"})
 
 
 def current_pid_namespace() -> str | None:
@@ -140,7 +140,7 @@ def describe_lock_bytes(path: Path, raw: bytes) -> dict[str, Any]:
         return {
             **info,
             "state": "malformed",
-            "guidance": f"Lockfile `{path}` is malformed; the next write reclaims it automatically.",
+            "guidance": f"sk8r doesn't recognise what is in lockfile `{path}`, so it leaves the file alone. sk8r 0.4.0 or earlier may still hold it; wait for other sk8r commands to finish, then run this again. If this stays, close every sk8r command for this project, then delete `{path}`.",
         }
 
     info.update(parsed)

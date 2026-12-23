@@ -45,6 +45,16 @@ def sha256_file(path: Path) -> tuple[str, int]:
     return digest.hexdigest(), total
 
 
+def read_descriptor(fd: int, limit: int | None = None) -> bytes:
+    data = bytearray()
+    while limit is None or len(data) < limit:
+        chunk = os.read(fd, 1 << 20 if limit is None else limit - len(data))
+        if not chunk:
+            break
+        data += chunk
+    return bytes(data)
+
+
 def read_regular_bytes(path: Path, limit: int | None = None) -> bytes:
     flags = os.O_RDONLY
     for name in ("O_BINARY", "O_NOFOLLOW", "O_NONBLOCK"):
@@ -61,13 +71,7 @@ def read_regular_bytes(path: Path, limit: int | None = None) -> bytes:
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError(errno.EINVAL, "not a regular file", str(path))
-        data = bytearray()
-        while limit is None or len(data) < limit:
-            chunk = os.read(fd, 1 << 20 if limit is None else limit - len(data))
-            if not chunk:
-                break
-            data += chunk
-        return bytes(data)
+        return read_descriptor(fd, limit)
     finally:
         os.close(fd)
 

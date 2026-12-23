@@ -26,6 +26,7 @@ from sk8r.core.safewrite.snapshot import WriteReceipt, read_regular_bytes, sha25
 RECOVERY_PREFIX = "recovery-"
 RECOVERY_SUFFIX = ".json"
 MARKER_TYPE = "unrecorded_mutation"
+_ABOUT_THE_WRITE = frozenset({"type", "command", "created_at_ns", "reason"})
 VALID_RECORD_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
@@ -73,11 +74,14 @@ def build_post_commit_undo_error(
         command=command,
         reason=str(exc),
     )
-    marker_note = (
-        f"Recovery marker saved at `{recovery_path}`."
-        if recovery_path is not None
-        else "No recovery marker could be written."
-    )
+    conflict = None
+    if recovery_path is not None:
+        marker_note = f"Recovery marker saved at `{recovery_path}`."
+    elif os.path.lexists(_marker_path(unfinished_dir, receipt.record_id)):
+        conflict = _marker_path(unfinished_dir, receipt.record_id)
+        marker_note = f"No recovery marker could be written: `{conflict}` is damaged or describes a different change, so sk8r left it alone."
+    else:
+        marker_note = "No recovery marker could be written."
     return UndoError(
         f"sk8r: `{receipt.relative_path}` was updated, but undo history could not be recorded ({exc}). {_backup_note(receipt)} {marker_note}",
         message_id="core.20k",
@@ -88,6 +92,7 @@ def build_post_commit_undo_error(
             "redundancy_recorded": False,
             "recovery_path": str(recovery_path) if recovery_path is not None else None,
             "recovery_written": recovery_path is not None,
+            "recovery_conflict": str(conflict) if conflict is not None else None,
         },
     )
 
@@ -113,6 +118,10 @@ class RecoveryMarker:
     content_sha256: str
 
 
+def _marker_path(unfinished_dir: Path, record_id: str) -> Path:
+    return unfinished_dir / f"{RECOVERY_PREFIX}{record_id}{RECOVERY_SUFFIX}"
+
+
 def write_recovery_marker(
     unfinished_dir: Path,
     receipt: WriteReceipt,
@@ -125,7 +134,7 @@ def write_recovery_marker(
         ensure_private_dir(state_dir, unfinished_dir)
         marker_path = assert_safe_private_path(
             state_dir,
-            unfinished_dir / f"{RECOVERY_PREFIX}{receipt.record_id}{RECOVERY_SUFFIX}",
+            _marker_path(unfinished_dir, receipt.record_id),
             check_target=True,
         )
     except (OSError, NonRegularFileError, UnsafePathError):
@@ -150,14 +159,18 @@ def write_recovery_marker(
             os.fsync(handle.fileno())
         return marker_path
     except FileExistsError:
-        return marker_path if _load_marker(marker_path) is not None else None
+        existing = _load_marker(marker_path)
+        if existing is None:
+            return None
+        same = all(getattr(existing, key) == value for key, value in payload.items() if key not in _ABOUT_THE_WRITE)
+        return marker_path if same else None
     except OSError:
         return None
 
 
 def clear_recovery_marker(unfinished_dir: Path, record_id: str) -> bool:
     state_dir = unfinished_dir.parent
-    marker_path = unfinished_dir / f"{RECOVERY_PREFIX}{record_id}{RECOVERY_SUFFIX}"
+    marker_path = _marker_path(unfinished_dir, record_id)
     try:
         assert_safe_private_path(state_dir, marker_path, check_target=True)
     except UnsafePathError:

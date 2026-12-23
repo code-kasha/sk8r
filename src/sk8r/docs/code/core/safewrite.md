@@ -44,7 +44,7 @@ with TemporaryDirectory() as folder:
 
 Read the nine implementation files in this order:
 
-1. `os_lock.py` — OS-managed non-blocking lock primitives (`WIN_LOCK_OFFSET`, `try_lock_fd()`, `unlock_fd()`, `read_lock_bytes()`) and `publish_lockfile()`, using `fcntl.flock` on POSIX and `msvcrt.locking` at byte offset `65536` on Windows (`SW-D5`).
+1. `os_lock.py` — OS-managed non-blocking lock primitives (`WIN_LOCK_OFFSET`, `try_lock_fd()`, `unlock_fd()`, `read_lock_bytes()`, `write_whole()`) and `publish_lockfile()`, using `fcntl.flock` on POSIX and `msvcrt.locking` at byte offset `65536` on Windows (`SW-D5`).
 2. `lock_info.py` — Lockfile parsing and diagnosis: `inspect_lock_file()`, `describe_lock_bytes()`, and `held_by_older_version()`. Advise deleting a lockfile only when nothing else can clear it (`SW-D5`).
 2. `lock.py` — `WorkspaceLock` (OS-managed crash-releasing lockfile acquisition, JSON identity stamp, and release). Keep lockfile acquisition fail-fast by default (`SW-D5`).
 2. `snapshot.py` — Frozen dataclasses (`FileSnapshot`, `WriteReceipt`), `snapshot_file()`, hashing/tail-digest helpers, `clear_readonly()`, and `fsync_directory()`. Keep torn-read detection (`Q3`) and symlink/regular-file checks (`SW-D6`) intact.
@@ -73,6 +73,7 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
 | `try_lock_fd` | `os_lock.py` | SW-D5 |
 | `unlock_fd` | `os_lock.py` | SW-D5 |
 | `read_lock_bytes` | `os_lock.py` | SW-D5 |
+| `write_whole` | `os_lock.py` | SW-D5 |
 | `publish_lockfile` | `os_lock.py` | SW-D5 |
 | `MAX_LOCK_BYTES` | `lock_info.py` | SW-D5 |
 | `OS_LOCK_MARK` | `lock_info.py` | SW-D5 |
@@ -88,6 +89,7 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
 | `new_record_id` | `snapshot.py` | SW-D1, Q1 |
 | `sha256_bytes` | `snapshot.py` | SW-D2, SW-D4 |
 | `sha256_file` | `snapshot.py` | SW-D3, Q3 |
+| `read_descriptor` | `snapshot.py` | SW-D5, SW-D6 |
 | `read_regular_bytes` | `snapshot.py` | SW-D6 |
 | `read_tail_digest` | `snapshot.py` | SW-D4 |
 | `fsync_directory` | `snapshot.py` | SW-D2, SW-D3, Q5 |
@@ -189,7 +191,7 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
 - **Problem:** Concurrent `sk8r` commands or threads writing to the same workspace can interleave snapshots, backups, and replacements; exclusive-create lockfiles (`O_CREAT | O_EXCL`) survive hard process termination (`SIGKILL` / `TerminateProcess`) and permanently block later runs. Meanwhile, multi-step core operations (such as undo or setup) need to hold the workspace `"write"` lock across several `SafeFileWriter` calls without deadlocking on themselves.
 - **Chosen design:**
   - `WorkspaceLock.acquire()` validates private-state paths, opens `state_dir/locks/<name>.lock` (`O_RDWR`, with `O_NOFOLLOW` on POSIX), and acquires a non-blocking OS-managed lock via `try_lock_fd()` (`fcntl.flock(LOCK_EX | LOCK_NB)` on POSIX, `msvcrt.locking(LK_NBLCK, 1)` at `WIN_LOCK_OFFSET = 65536` on Windows so unbuffered diagnostic reads of bytes `0..4095` via `read_lock_bytes()` succeed while locked).
-  - sk8r 0.4.0 and earlier hold the lock by the lockfile existing, without an OS lock. A stamp without `"lock":"os"` comes from such a version, so `held_by_older_version()` reports busy unless that process is confirmed dead or the stamp is malformed. An older version creates its lockfile empty before stamping it, so an empty lockfile always counts as held. This version never leaves one: `publish_lockfile()` writes `RELEASED_STAMP` to a staged file and moves it into place without replacing anything (`os.link` on POSIX, `os.rename` on Windows), and stamps are padded to a fixed size and overwritten in one write. `[Tested: test_lock_waits_for_older_version_and_leaves_no_lockfile_behind]`
+  - sk8r 0.4.0 and earlier hold the lock by the lockfile existing, without an OS lock. A stamp without `"lock":"os"` comes from such a version, so `held_by_older_version()` reports busy unless that process is confirmed dead. An older version creates its lockfile empty, then stamps it without checking that the whole stamp was written, so an empty lockfile, or one with contents sk8r doesn't recognise, always counts as held and is never written to. That also protects an ordinary file hard-linked to the lockfile path. This version never leaves one: `publish_lockfile()` writes `RELEASED_STAMP` to a staged file and moves it into place without replacing anything (`os.link` on POSIX, `os.rename` on Windows), and stamps are padded to a fixed size and overwritten in one write. An incomplete write is an error, and the file it created is removed. `[Tested: test_lock_waits_for_older_version_and_leaves_no_lockfile_behind]`
   - On POSIX it then confirms that the path still names the file it locked, and retries if another command removed or replaced it.
   - Once locked, it writes JSON identity metadata (`lock`, `id`, `pid`, `host`, `os`, `pid_ns`, `time_ns`) and calls `os.fsync()`. On contention, it closes its FD and polls every `poll_interval` (`0.01s`) until `time.monotonic() >= deadline`, then calls `inspect_lock_file()` and raises `LockBusyError` with structured diagnostics (`state`, `pid`, `host`, `guidance`).
   - `release()`, and an acquire that fails after locking, write `RELEASED_STAMP` and remove the lockfile, so older versions aren't blocked by a leftover. POSIX unlinks while still holding the OS lock, and only if the path still names the locked file; the check after locking closes the `flock`+`unlink` race. Windows unlinks after closing, retrying for about `0.25s` while the released stamp is still there. `[Tested: test_release_keeps_a_lockfile_that_replaced_the_original]`
@@ -198,9 +200,12 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
 - **Evidence:** `test_os_lock_releases_immediately_after_subprocess_hard_kill` kills a subprocess holding `WorkspaceLock` and confirms immediate re-acquisition with `timeout_seconds=0.0`; `test_lock_contention_readonly_replace_and_concurrent_appends` confirms immediate `LockBusyError` when `lock_timeout_seconds=0.0` and serialized completion across 6 worker threads when `lock_timeout_seconds=5.0`. `[Tested: test_os_lock_releases_immediately_after_subprocess_hard_kill]` `[Tested: test_lock_contention_readonly_replace_and_concurrent_appends]`
 - **Limits & failure modes:**
   - OS kernel locks are per-host, per-OS: mixed native-Windows + WSL processes or network filesystems (SMB/NFS) remain best-effort. `[OS behavior]` `[Untested]`
-  - Deleting the lockfile by hand while a command runs lets a second command in on POSIX; Windows refuses the deletion. Guidance suggests deletion only for a link, an empty lockfile, a stamp from 0.4.0 or earlier, or a released leftover that blocks 0.4.0.
+  - Deleting the lockfile by hand while a command runs lets a second command in on POSIX; Windows refuses the deletion. Guidance suggests deletion only for a link, an empty or unrecognised lockfile, a stamp from 0.4.0 or earlier, or a released leftover that blocks 0.4.0.
   - After a crash of this version, the leftover stamp still blocks 0.4.0 until this version writes again. The same happens on Windows if another program keeps the lockfile open for longer than the `0.25s` of removal retries. `Doctor` reports the leftover. `[Tested: test_lockfile_is_never_empty_and_failed_acquire_or_open_reader_is_not_hidden]`
-  - An empty lockfile left by a crashed older version must be deleted by hand, as with 0.4.0 itself. A filesystem without hard links falls back to an exclusive create, where a crash can leave an empty lockfile too. `[Untested]`
+  - An empty or unrecognised lockfile left by a crashed older version must be deleted by hand, as with 0.4.0 itself. This version can leave one too: if a crash interrupts the exclusive create used where hard links don't exist, or if the disk refuses both a stamp and its cleanup. `[Untested]`
+  - A crash while publishing can leave a small `.<name>.lock.<id>.tmp` file in `locks/`. It never blocks anything and can be deleted. `[Untested]`
+  - A hard link to a file that itself holds a valid sk8r stamp is still written to. `[Untested]`
+  - Turns aren't shared out fairly. On Windows, a 0.4.0 process that takes the lock again and again can keep this version waiting until its timeout. `[Untested]`
   - `WorkspaceLock` coordinates only callers sharing the same `state_dir/locks/<name>.lock`; external editors and Git processes ignore it.
   - `append_bytes()` does not accept `lock_held`, so invoking it while already holding `writer.lock("write")` will raise `LockBusyError` (or block until timeout). `[Untested]`
 

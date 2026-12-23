@@ -33,7 +33,14 @@ from sk8r.core.safewrite.lock_info import (
     held_by_older_version,
     inspect_lock_file,
 )
-from sk8r.core.safewrite.os_lock import publish_lockfile, read_lock_bytes, try_lock_fd, unlock_fd
+from sk8r.core.safewrite.os_lock import (
+    publish_lockfile,
+    read_lock_bytes,
+    try_lock_fd,
+    unlock_fd,
+    write_whole,
+)
+from sk8r.core.safewrite.snapshot import read_descriptor
 
 __all__ = ["WorkspaceLock", "inspect_lock_file"]
 
@@ -50,8 +57,7 @@ def _padded(stamp: bytes) -> bytes:
 def _write_stamp(fd: int, stamp: bytes) -> None:
     content = _padded(stamp)
     os.lseek(fd, 0, os.SEEK_SET)
-    if os.write(fd, content) != len(content):
-        raise OSError(errno.EIO, "incomplete lockfile write")
+    write_whole(fd, content)
     os.ftruncate(fd, len(content))
 
 
@@ -104,7 +110,7 @@ class WorkspaceLock:
         if not self._is_current(fd):
             return "replaced"
         os.lseek(fd, 0, os.SEEK_SET)
-        if held_by_older_version(self.lock_file, os.read(fd, MAX_LOCK_BYTES)):
+        if held_by_older_version(self.lock_file, read_descriptor(fd, MAX_LOCK_BYTES)):
             return "busy"
         assert_safe_private_path(state_base, self.lock_file, check_target=True)
         stamp = {
@@ -122,6 +128,9 @@ class WorkspaceLock:
     def _retire(self, fd: int) -> None:
         try:
             _write_stamp(fd, RELEASED_STAMP)
+        except OSError:
+            pass
+        try:
             if os.name != "nt" and self._is_current(fd):
                 os.unlink(self.lock_file)
         except OSError:

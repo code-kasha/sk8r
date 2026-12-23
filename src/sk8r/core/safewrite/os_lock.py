@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini 4 Helium, GPT-6.2 Sol, Gemini Helium (High)
+Reviewed by: Gemini 4 Helium, GPT-6.2 Sol, Gemini Helium (High), GPT-6.3 Astra
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/safewrite.md
 """
@@ -69,19 +69,37 @@ def read_lock_bytes(path: Path, max_bytes: int) -> bytes:
     return read_regular_bytes(path, min(max_bytes, WIN_LOCK_OFFSET))
 
 
+def write_whole(fd: int, content: bytes) -> None:
+    if os.write(fd, content) != len(content):
+        raise OSError(errno.EIO, "incomplete lockfile write")
+
+
 def _write_exclusive(path: Path, content: bytes) -> None:
     fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0), 0o600)
+    created = os.fstat(fd)
+    written = False
     try:
-        os.write(fd, content)
+        write_whole(fd, content)
         os.fsync(fd)
+        written = True
     finally:
         os.close(fd)
+        if not written:
+            _unlink_if_same(path, created)
+
+
+def _unlink_if_same(path: Path, created: os.stat_result) -> None:
+    try:
+        if os.path.samestat(os.lstat(path), created):
+            os.unlink(path)
+    except OSError:
+        pass
 
 
 def publish_lockfile(path: Path, content: bytes) -> None:
     staged = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    _write_exclusive(staged, content)
     try:
-        _write_exclusive(staged, content)
         if os.name == "nt":
             os.rename(staged, path)
             return
