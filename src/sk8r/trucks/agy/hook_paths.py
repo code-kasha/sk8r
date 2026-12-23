@@ -114,7 +114,7 @@ def _normalize_single_target(
             raise UnsafePathError(
                 "Relative target path cannot be verified when cwd is outside the project root."
             )
-        base = cwd if cwd is not None else resolved_root
+        base = cwd.resolve(strict=False) if cwd is not None else resolved_root
         raw_target = base / Path(raw_value.replace("\\", "/"))
 
     try:
