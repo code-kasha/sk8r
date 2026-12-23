@@ -16,6 +16,11 @@ from sk8r.cli.commands import (
     cmd_docs_read,
     cmd_doctor,
     cmd_guard_check,
+    cmd_handoff_close,
+    cmd_handoff_latest,
+    cmd_handoff_list,
+    cmd_handoff_read,
+    cmd_handoff_write,
     cmd_log_append,
     cmd_log_read,
     cmd_pulse_read,
@@ -27,6 +32,7 @@ from sk8r.cli.commands import (
     cmd_undo_list,
     cmd_undo_preview,
     cmd_undo_restore,
+    cmd_workspace_status,
     resolve_setup_mode,
 )
 from sk8r.cli.extensions import cmd_ext_list, cmd_ext_run, load_requested_extensions
@@ -63,6 +69,10 @@ def dispatch(args: argparse.Namespace) -> int:
         if args.docs_action == "list":
             return cmd_docs_list(args)
         return cmd_docs_read(args)
+    if args.command == "status" and args.workspace is not None:
+        if args.ext:
+            raise CliUsageError("Cannot use --ext with read-only `status --workspace`.")
+        return cmd_workspace_status(args)
 
     project = build_project(args)
     if args.command == "setup":
@@ -91,6 +101,16 @@ def dispatch(args: argparse.Namespace) -> int:
         if args.log_action == "read":
             return cmd_log_read(project, args)
         return cmd_log_append(project, args)
+    if args.command == "handoff":
+        if args.handoff_action == "write":
+            return cmd_handoff_write(project, args)
+        if args.handoff_action == "latest":
+            return cmd_handoff_latest(project, args)
+        if args.handoff_action == "list":
+            return cmd_handoff_list(project, args)
+        if args.handoff_action == "read":
+            return cmd_handoff_read(project, args)
+        return cmd_handoff_close(project, args)
     if args.command == "undo":
         if args.undo_action == "list":
             return cmd_undo_list(project, args)

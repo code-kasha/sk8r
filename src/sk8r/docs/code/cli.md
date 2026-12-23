@@ -85,7 +85,8 @@ External callers import the public API (`CliUsageError`, `EXIT_ERROR`, `EXIT_OK`
 | `sk8r setup apply` | Apply setup actions (`--yes` unless `--dry-run` or empty; optional `--expect-digest`) | `Project.setup.apply_setup` |
 | `sk8r doctor [--quick]` | Run read-only health checks; exit `1` if broken findings exist | `Project.doctor.run` |
 | `sk8r guard check` | Verify committed `sk8r.toml` + agreement, optional `--model` and `--path`; exit `0` allow, `1` deny | `sk8r.guard.check_guard` |
-| `sk8r status` | Show Git worktree root, branch, HEAD, and status counts | `Project.git()` |
+| `sk8r status [--workspace [PATH]]` | Show Git worktree summary, or read-only multi-project workspace status from `.workspace/workspace.toml` | `Project.git()`, `sk8r.workspace.inspect_workspace_status` |
+| `sk8r handoff write\|latest\|list\|read\|close` | Create, inspect, list summaries of, or close session handoffs | `Project.handoffs()` |
 | `sk8r commit` | Make a safe local commit (`-m/--message`, repeatable `--path`, optional `--author-name`/`--author-email`, `--yes` unless `--dry-run`; blocked in `--local` mode) | `CoreGit.commit` |
 | `sk8r ext list` | List installed `sk8r.extensions` entry points (metadata only), loaded `--ext` extensions, and any load/register failures | `Project.connection` |
 | `sk8r ext run <cmd> [args...]` | Run a command registered by an explicitly loaded `--ext` extension | `CoreConnection.run_command` |
@@ -126,6 +127,15 @@ Global flags (`--project`, `--state-dir`, `--local`, `--json`, repeatable `--ext
 | `undo_result_to_dict` | `format.py` | CLI-D2, CLI-D4 |
 | `cmd_doctor` | `commands/inspect.py` | CLI-D1, CLI-D2, CLI-D4 |
 | `cmd_status` | `commands/inspect.py` | CLI-D1, CLI-D2 |
+| `workspace_status_to_dict` | `commands/inspect.py` | CLI-D2 |
+| `cmd_workspace_status` | `commands/inspect.py` | CLI-D1, CLI-D2, Q2 |
+| `handoff_summary_to_dict` | `commands/handoff.py` | CLI-D2 |
+| `handoff_to_dict` | `commands/handoff.py` | CLI-D2 |
+| `cmd_handoff_write` | `commands/handoff.py` | CLI-D2, CLI-D3, CLI-D6 |
+| `cmd_handoff_latest` | `commands/handoff.py` | CLI-D1, CLI-D2 |
+| `cmd_handoff_list` | `commands/handoff.py` | CLI-D2, CLI-D4 |
+| `cmd_handoff_read` | `commands/handoff.py` | CLI-D1, CLI-D2 |
+| `cmd_handoff_close` | `commands/handoff.py` | CLI-D2, CLI-D3, CLI-D6 |
 | `cmd_docs_list` | `commands/inspect.py` | CLI-D1, CLI-D2, Q2 |
 | `cmd_docs_read` | `commands/inspect.py` | CLI-D1, CLI-D2, CLI-D4, Q2 |
 | `resolve_setup_mode` | `commands/setup.py` | CLI-D3, Q3 |

@@ -14,6 +14,7 @@ Single composition root (`Project`) wiring `MessageCatalogue`, `SettingsStore`, 
 | `Project.config_path` | `project.py` | PROJ-D1 |
 | `Project.load_settings` | `project.py` | PROJ-D1 |
 | `Project.records` | `project.py` | PROJ-D1 |
+| `Project.handoffs` | `project.py` | PROJ-D1 |
 | `Project.git` | `project.py` | PROJ-D1, Q1 |
 
 ## Conscious decisions
