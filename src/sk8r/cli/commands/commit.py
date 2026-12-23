@@ -12,7 +12,7 @@ import unicodedata
 from collections.abc import Sequence
 from typing import Any
 
-from sk8r.cli.ext_loader import dispatch_after_action, enforce_before_action
+from sk8r.cli.extensions.loader import dispatch_after_action, enforce_before_action
 from sk8r.cli.format import emit_output
 from sk8r.cli.models import EXIT_OK, CliUsageError
 from sk8r.core.connection.models import ExtensionFailure

@@ -117,7 +117,7 @@ def _source_files_for_code_doc(doc_path: Path) -> tuple[Path, list[Path]]:
     base = SRC_CORE if rel.parts[0] == "core" else SRC_PKG
     folder = base / doc_path.stem
     if folder.is_dir():
-        return folder, sorted(p for p in folder.glob("*.py") if p.name != "__init__.py")
+        return folder, sorted(p for p in folder.rglob("*.py") if p.name != "__init__.py")
     single = base / f"{doc_path.stem}.py"
     if single.is_file():
         return base, [single]
@@ -222,7 +222,9 @@ class DocsSyncTests(unittest.TestCase):
             self.assertGreater(len(rows), 0, f"Empty Symbol map in {doc_path.name}")
 
             base_dir, source_files = _source_files_for_code_doc(doc_path)
-            symbols_by_file = {p.name: _collect_symbols(p) for p in source_files}
+            symbols_by_file = {
+                p.relative_to(base_dir).as_posix(): _collect_symbols(p) for p in source_files
+            }
             mapped_by_file: dict[str, set[str]] = {}
 
             for symbol, filename, refs in rows:
