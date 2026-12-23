@@ -6,7 +6,7 @@
 
 Every project write is treated as reversible and potentially racing against a human editor or another process: unsafe paths, symlinks/junctions, and non-regular files are refused, existing files are backed up and read-back verified before mutation, stale snapshots reject overwrites while preserving unfinished bytes, and `on_commit` callbacks fire only after completed non-local mutations.
 
-**Layout:** Package (`safewrite/`) divided by mutation primitive — lockfile (`lock.py`) and its diagnosis (`lock_info.py`), snapshots/digests (`snapshot.py`), verified backups (`backup.py`), unlocked dir/delete ops (`file_ops.py`), atomic staged replacement (`atomic.py`), O(chunk) in-place append (`append.py`), and the `SafeFileWriter` facade (`writer.py`).
+**Layout:** Package (`safewrite/`) divided by mutation primitive — lockfile (`lock.py`) and its diagnosis (`lock_info.py`), ignore files for private folders (`ignore.py`), snapshots/digests (`snapshot.py`), verified backups (`backup.py`), unlocked dir/delete ops (`file_ops.py`), atomic staged replacement (`atomic.py`), O(chunk) in-place append (`append.py`), and the `SafeFileWriter` facade (`writer.py`).
 
 ## Minimal runnable example
 
@@ -61,7 +61,8 @@ Read the nine implementation files in this order:
    - **Invariants:** Always write a verified `.append` chunk backup before opening `"r+b"`, re-verify tail digest and EOF offset (`handle.tell() == before.size`), and truncate back to `before.size` on `OSError` (`SW-D4`).
    - **Safe edit boundaries:** Tuning `APPEND_TAIL_WINDOW_BYTES` is safe; never switch appends back to O(N) full-file copies.
    - **Verify:** `test_lock_contention_readonly_replace_and_concurrent_appends`, `test_log_tail_is_bounded_and_append_scales_linearly`.
-7. `writer.py` — `SafeFileWriter`, the public facade enforcing `local_mode` containment, workspace locking, dispatch to `atomic.py`/`append.py`/`file_ops.py`, and post-commit `on_commit` callbacks (`SW-D6`, `SW-D7`).
+7. `ignore.py` — decides when a state folder gets a `*` ignore file, and adds or removes the one in the handoffs folder. Never overwrite an existing `.gitignore` (`SW-D8`).
+8. `writer.py` — `SafeFileWriter`, the public facade enforcing `local_mode` containment, workspace locking, dispatch to `atomic.py`/`append.py`/`file_ops.py`, and post-commit `on_commit` callbacks (`SW-D6`, `SW-D7`).
 
 External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `WriteReceipt`, `WorkspaceLock`, `new_record_id`, `read_tail_digest`, `sha256_bytes`, `sha256_file`, `snapshot_file`) from `sk8r.core.safewrite` (`__init__.py`).
 
@@ -121,6 +122,14 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
 | `SafeFileWriter.remove_file` | `writer.py` | SW-D5, SW-D7 |
 | `SafeFileWriter._resolve_target` | `writer.py` | SW-D6, Q9 |
 | `SafeFileWriter._notify_commit` | `writer.py` | SW-D7 |
+| `SafeFileWriter.sync_ignore_file` | `writer.py` | SW-D8 |
+| `IGNORE_NAME` | `ignore.py` | SW-D8 |
+| `STATE_DIR_NAME` | `ignore.py` | SW-D8 |
+| `STATE_IGNORE_CONTENT` | `ignore.py` | SW-D8 |
+| `state_needs_ignore` | `ignore.py` | SW-D8 |
+| `add_ignore_file` | `ignore.py` | SW-D8 |
+| `remove_ignore_file` | `ignore.py` | SW-D8 |
+| `sync_folder_ignore` | `ignore.py` | SW-D8 |
 
 ## Conscious decisions
 
@@ -242,6 +251,14 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
   - If `_on_commit(receipt)` raises an exception, the disk change has already happened and is not rolled back. `[Untested]`
   - `remove_file_unlocked()` calls `target.unlink()` without wrapping `OSError` into `Sk8rError`, and `remove_file()` has no dedicated unit test in `tests/test_safewrite.py`. `[Untested]`
   - When `ensure_dir_unlocked()` creates multiple missing parent folders via `ensure_parents_safe()`, only the leaf `target` receives a `"dir_created"` receipt. `[Untested]`
+
+### SW-D8: Ignore files that keep private folders out of Git
+
+- **Where:** `ignore.py` (`state_needs_ignore`, `add_ignore_file`, `sync_folder_ignore`), `writer.py` (`SafeFileWriter.lock`, `SafeFileWriter.sync_ignore_file`).
+- **Problem:** A state folder inside the project holds backups of project files, and `git add -A` committed them.
+- **Chosen design:** `SafeFileWriter.lock()` is the one step every write goes through that knows both the project and the state folder. It checks the folder before taking the lock and writes a `*` ignore file, which also hides itself, once the lock is held. It does so only if sk8r is about to create the folder, or the folder is empty, is named `.sk8r-state`, or holds nothing but sk8r's own entries including `locks` (an interrupted first run). It never does so in the project root, a folder above it, or anywhere under `.git`. `[Intent]` `[Tested: test_state_folder_is_ignored_unless_it_may_hold_user_files]`
+- **Failure modes:** An existing `.gitignore` is never changed, even if it doesn't hide the folder; Doctor reports what is left visible. If the ignore file can't be written, the write stops. Ignore files aren't in undo history: undoing one could expose a private file that undo left in place.
+- **Ruled out:** Editing the project's own `.gitignore`, because that file is shared and belongs to the user.
 
 ## Subtle invariants & quirks
 

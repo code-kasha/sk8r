@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/project.md
 """
 
@@ -239,7 +239,7 @@ class CoreHardeningTests(unittest.TestCase):
             proj.records().append_log("started")
 
             (custom_state / "secret.txt").write_text("private\n", encoding="utf-8")
-            subprocess.run(["git", "add", ".custom-state/secret.txt"], cwd=root, env=env, check=True, capture_output=True)
+            subprocess.run(["git", "add", "-f", ".custom-state/secret.txt"], cwd=root, env=env, check=True, capture_output=True)
             report = proj.doctor.run(quick=True)
             self.assertIn(".custom-state/secret.txt", {f.path for f in report.broken if f.code == "private.staged"})
             self.assertEqual(proj.catalogue.render("ext.01", x="ok"), "Ext ok")

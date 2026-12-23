@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-23
+Date: 2026-12-24
 Docs: src/sk8r/docs/INDEX.md
 """
 
@@ -151,6 +151,7 @@ class DocsSyncTests(unittest.TestCase):
             "code/core/settings.md",
             "code/core/setup.md",
             "code/core/undo.md",
+            "using/privacy.md",
             "using/records.md",
             "using/recovery.md",
             "using/setup.md",

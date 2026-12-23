@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-21
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/git.md
 """
 
@@ -22,6 +22,7 @@ from sk8r.core.errors import (
     NotAGitRepositoryError,
 )
 from sk8r.core.git import CoreGit
+from sk8r.core.git.guard import check_command_allowed
 
 
 def _raw_git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -232,6 +233,15 @@ class CoreGitTests(unittest.TestCase):
             commits = host_git.recent_commits(limit=1)
             self.assertEqual(commits[0].author_name, "Global Author")
             self.assertFalse(marker.exists())
+
+    def test_history_flags_are_allowed_only_for_log(self) -> None:
+        for flag in ("--branches", "--tags", "--remotes", "--root", "--no-renames", "-c"):
+            check_command_allowed(("log", flag))
+            with self.assertRaises(GitOperationForbiddenError):
+                check_command_allowed(("commit", flag))
+        for flag in ("--output=x", "--all", "--ext-diff", "--textconv", "-p"):
+            with self.assertRaises(GitOperationForbiddenError):
+                check_command_allowed(("log", flag))
 
     def test_included_config_change_bypasses_override_cache(self) -> None:
         marker = self.base / "included_ran.txt"

@@ -58,10 +58,14 @@ with TemporaryDirectory() as folder:
 | `register_storage_backend` | `protocol.py` | HANDOFF-D2 |
 | `get_storage_backend` | `protocol.py` | HANDOFF-D2 |
 | `list_storage_backends` | `protocol.py` | HANDOFF-D2 |
+| `ShareableStorage` | `protocol.py` | HANDOFF-D4 |
+| `ShareableStorage.set_share_handoffs` | `protocol.py` | HANDOFF-D4 |
 | `render_handoff_markdown` | `adapters/markdown/codec.py` | HANDOFF-D3 |
 | `parse_handoff_summary` | `adapters/markdown/codec.py` | HANDOFF-D2, HANDOFF-D3 |
 | `parse_handoff_markdown` | `adapters/markdown/codec.py` | HANDOFF-D3 |
 | `DEFAULT_HANDOFFS_REL` | `adapters/markdown/storage.py` | HANDOFF-D3 |
+| `HANDOFFS_IGNORE_CONTENT` | `adapters/markdown/storage.py` | HANDOFF-D4 |
+| `MarkdownHandoffStorage.set_share_handoffs` | `adapters/markdown/storage.py` | HANDOFF-D4 |
 | `MarkdownHandoffStorage` | `adapters/markdown/storage.py` | HANDOFF-D3 |
 | `MarkdownHandoffStorage.write` | `adapters/markdown/storage.py` | HANDOFF-D3 |
 | `MarkdownHandoffStorage.read` | `adapters/markdown/storage.py` | HANDOFF-D3 |
@@ -102,6 +106,14 @@ with TemporaryDirectory() as folder:
 - **Chosen design:** Store one Markdown file per handoff under `.sk8r/handoffs/` (configurable via `[project] handoffs`, or inside `state_dir` when `local_mode=True`), performing all writes through `SafeFileWriter` (`local_state=self.local_mode`) and refusing symlinks/non-regular files. `list_summaries()` and `count_open()` read only the bounded `--- ... ---` header block without loading the body. `[Intent]` `[Tested: test_handoff_lifecycle_header_only_reads_and_storage_seam]` `[Tested: test_handoff_local_mode_isolation_and_symlink_rejection]`
 - **Storage guarantees:** Listing and counting consider only Markdown filenames whose stem is a valid handoff ID. A matching file with unreadable or invalid UTF-8 data raises `HandoffError`. Notes may contain Markdown headings such as `## Next Steps` without changing the record’s next steps or references. `write()` requires the ID to be unused, and `update_status()` checks the original file snapshot before replacing it. These checks preserve existing data when writers collide. `[Tested: test_handoff_ignores_non_handoff_md_wraps_utf8_preserves_notes_and_checks_snapshot]`
 - **Ruled out:** Shipping a SQLite backend before demonstrated need or storing all handoffs in a single mutable monolithic file.
+
+### HANDOFF-D4: Handoffs are private unless the project shares them
+
+- **Where:** `adapters/markdown/storage.py` (`HANDOFFS_IGNORE_CONTENT`, `MarkdownHandoffStorage.set_share_handoffs`), `protocol.py` (`ShareableStorage`), `service.py` (`open_handoff_service`).
+- **Problem:** Handoffs often hold internal plans, and `git add -A` committed them.
+- **Chosen design:** Under the same write lock as the handoff, and before it, the Markdown backend adds a `.gitignore` to the handoffs folder. It covers only itself, handoff IDs and sk8r's temporary files, because `[project] handoffs` can point at a folder with other files. `[project] share_handoffs = true` removes it at the next write or close, if its content is still exactly sk8r's. The setting reaches storage through the optional `ShareableStorage` protocol, so other backends keep working unchanged. `[Intent]` `[Tested: test_handoffs_stay_out_of_git_until_shared_and_user_files_are_untouched]` `[Tested: test_simultaneous_handoffs_and_backends_without_sharing_support]`
+- **Ruled out:** Putting the setting in `[safety]`, where a project may only make things stricter. Passing a new keyword to storage factories, which would break existing ones.
+- **Limits & failure modes:** An ignore file doesn't affect handoffs that Git already tracks; Doctor reports those. `open_handoff_service(handoffs_path=...)` doesn't read settings, so it stays private unless `share_handoffs=True` is passed too.
 
 ## Subtle invariants & quirks
 

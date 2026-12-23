@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/setup.md
 """
 
@@ -22,6 +22,7 @@ from sk8r.core.settings.toml import (
     dump_toml,
     patch_toml_preserving_comments,
 )
+from sk8r.core.setup.local import plan_local_switch_off
 from sk8r.core.setup.models import PlannedAction, SetupContext
 
 
@@ -175,4 +176,5 @@ def plan_core_setup_actions(
             already_done=log_target.exists(),
         )
     )
+    actions.extend(plan_local_switch_off(ctx))
     return actions

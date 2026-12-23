@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/git.md
 """
 
@@ -24,6 +24,7 @@ from sk8r.core.git.inspect import (
     current_branch,
     has_commits,
     head_commit,
+    history_paths,
     local_branches,
     ls_files,
     read_blob,
@@ -197,6 +198,9 @@ class CoreGit:
 
     def ls_files(self, *paths: str) -> tuple[str, ...]:
         return ls_files(self.run, *paths)
+
+    def history_paths(self) -> frozenset[str]:
+        return history_paths(self.run)
 
     def status(self) -> RepoStatus:
         return repo_status(self.run)

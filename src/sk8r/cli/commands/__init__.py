@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Carbon (High), Gemini Helium (High)
-Date: 2026-12-23
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/cli.md
 """
 
@@ -31,6 +31,7 @@ from sk8r.cli.commands.setup import (
     cmd_setup_apply,
     cmd_setup_check,
     cmd_setup_plan,
+    follows_local_setup,
     resolve_setup_mode,
 )
 from sk8r.cli.commands.undo import (
@@ -65,6 +66,7 @@ __all__ = [
     "cmd_undo_restore",
     "cmd_workspace_status",
     "commit_to_dict",
+    "follows_local_setup",
     "guard_decision_to_dict",
     "handoff_summary_to_dict",
     "handoff_to_dict",

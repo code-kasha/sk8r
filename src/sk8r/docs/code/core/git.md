@@ -93,6 +93,8 @@ External callers import the public API (`CoreGit`, `RepoInfo`, `StatusEntry`, `R
 | `CoreGit.ahead_behind` | `repo.py` | GIT-D6, Q7 |
 | `CoreGit.recent_commits` | `repo.py` | GIT-D6, Q8 |
 | `CoreGit.commit` | `repo.py` | GIT-D2, GIT-D5 |
+| `CoreGit.history_paths` | `repo.py` | GIT-D8 |
+| `history_paths` | `inspect.py` | GIT-D8 |
 | `CoreGit._repo_config_state` | `repo.py` | GIT-D3, GIT-D4, Q3, Q4 |
 
 ## Conscious decisions
@@ -180,6 +182,14 @@ External callers import the public API (`CoreGit`, `RepoInfo`, `StatusEntry`, `R
 - **Ruled out:** Walking parent directories for a `.git` folder in Python, which fails on linked worktrees (`.git` file) and does not reliably distinguish bare repositories.
 - **Evidence:** `test_forbidden_operations_and_non_repos_are_rejected` verifies plain folders and bare repos raise `NotAGitRepositoryError`; `test_worktree_and_blob_guards` verifies linked worktree discovery (`is_worktree is True`), branch inspection, commits, and `ahead_behind()`. `[Tested: test_forbidden_operations_and_non_repos_are_rejected]` `[Tested: test_worktree_and_blob_guards]`
 - **Limits & failure modes:** Non-UTF-8 path bytes in `rev-parse` stdout trigger `UnicodeDecodeError` (`errors="strict"`) rather than `GitError`. `[Untested]`
+
+### GIT-D8: List every path in earlier commits with `git log`
+
+- **Where:** `inspect.py` (`history_paths`), `guard.py` (`check_command_allowed`).
+- **Problem:** Doctor needs the names of files that were committed once and removed later, on any branch.
+- **Chosen design:** One `git log --name-only -z` over `--branches`, `--tags`, `--remotes` and `HEAD`. `--root` includes the first commit even when `log.showRoot` is off. `-c` names files that differ from every parent of a merge, which covers a file added in the merge itself; the other files are already listed by the parents' own commits. The `log` allow-list gains only `--branches`, `--tags`, `--remotes`, `--root`, `--no-renames`, `-c` and `-z`, which select commits or format the list. None of them write files or run programs. `[Intent]` `[Tested: test_doctor_reports_missed_names_unignored_files_and_earlier_commits]` `[Tested: test_history_flags_are_allowed_only_for_log]`
+- **Ruled out:** `-m`, which lists every file of a merge once per parent and is much larger on repositories with many merges.
+- **Limits & failure modes:** A very large history can reach the Git timeout, which raises `GitError`.
 
 ## Subtle invariants & Git quirks
 

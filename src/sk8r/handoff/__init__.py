@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), GPT-6.3 Astra, Claude Opus 5.5, Claude Opus 5.6
-Date: 2026-12-23
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/handoff.md
 """
 
@@ -28,6 +28,7 @@ from sk8r.handoff.models import (
 )
 from sk8r.handoff.protocol import (
     HandoffStorage,
+    ShareableStorage,
     StorageFactory,
     get_storage_backend,
     list_storage_backends,
@@ -44,6 +45,7 @@ __all__ = [
     "HandoffStorage",
     "HandoffSummary",
     "MarkdownHandoffStorage",
+    "ShareableStorage",
     "StorageFactory",
     "format_utc_timestamp",
     "generate_handoff_id",

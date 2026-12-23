@@ -49,7 +49,7 @@ Read the implementation files (plus `src/sk8r/__main__.py`) in this order:
 3. `format.py` — Pure output helpers (`emit_output()`, `emit_error()`, `sanitize_lines()`), `undo_plan_digest()`, and core-model-to-dict serializers (`*_to_dict()`). Sanitizes every human-readable text line by default (`sanitize=True`), falls back cleanly on non-UTF-8 streams, and emits strict pure-ASCII JSON (`ensure_ascii=True, allow_nan=False`) (`CLI-D2`, `CLI-D3`, `CLI-D4`).
 4. `commands/inspect.py` *(strictly read-only boundary)* — `cmd_doctor()`, `cmd_status()`, `cmd_docs_list()`, and `cmd_docs_read()`. Never mutates disk; `docs` commands bypass `Project` construction completely (`CLI-D1`, `Q2`).
    - **Verify:** `test_cli_global_flags_and_json_output`, `test_cli_text_output_sanitization_and_local_mode_isolation`.
-5. `commands/setup.py` *(high-stakes safety boundary)* — `resolve_setup_mode()`, `cmd_setup_plan()`, `cmd_setup_check()`, and `cmd_setup_apply()`.
+5. `commands/setup.py` *(high-stakes safety boundary)* — `follows_local_setup()`, `resolve_setup_mode()`, `cmd_setup_plan()`, `cmd_setup_check()`, and `cmd_setup_apply()`.
    - **Invariants:** Rejects `--local` combined with `--mode project`; requires an explicit `--mode project` or `--mode local`/`--local` choice on fresh projects where `sk8r.toml` does not yet exist; checks `--expect-digest` against `plan.plan_digest` (`SetupDriftError`); enforces `before_action` hooks before mutating; never bypasses `SetupEngine.apply_setup()` confirmation (`--yes` / `--dry-run`) or `--allow-external` gates (`CLI-D3`, `CLI-D6`, `Q3`).
    - **Verify:** `test_cli_setup_confirmation_and_failure_exit_codes`, `test_cli_text_output_sanitization_and_local_mode_isolation`, `test_cli_guard_check_and_explicit_setup_mode`.
 6. `commands/records.py` — `cmd_pulse_read()`, `cmd_pulse_set()`, `cmd_log_read()`, and `cmd_log_append()`. Rejects empty `pulse set` calls and `log read --limit < 1` with `CliUsageError` before touching disk and enforces `before_action` hooks on writes (`CLI-D3`, `CLI-D4`, `CLI-D6`, `Q4`).
@@ -140,6 +140,7 @@ Global flags (`--project`, `--state-dir`, `--local`, `--json`, repeatable `--ext
 | `cmd_docs_list` | `commands/inspect.py` | CLI-D1, CLI-D2, Q2 |
 | `cmd_docs_read` | `commands/inspect.py` | CLI-D1, CLI-D2, CLI-D4, Q2 |
 | `resolve_setup_mode` | `commands/setup.py` | CLI-D3, Q3 |
+| `follows_local_setup` | `commands/setup.py` | CLI-D7, Q3 |
 | `cmd_setup_plan` | `commands/setup.py` | CLI-D3 |
 | `cmd_setup_check` | `commands/setup.py` | CLI-D3, CLI-D4 |
 | `cmd_setup_apply` | `commands/setup.py` | CLI-D3, CLI-D4, Q3 |
@@ -244,13 +245,21 @@ Global flags (`--project`, `--state-dir`, `--local`, `--json`, repeatable `--ext
 - **Ruled out:** Auto-loading all installed `sk8r.extensions` entry points, scanning CWD/`project_root` for untrusted `.dist-info` packages, reading extension module names from untrusted repo `sk8r.toml`, or letting extension exceptions/non-finite floats corrupt `--json` output.
 - **Limits & failure modes:** Entry points passed to `--ext` execute installed Python code in the active environment by explicit user opt-in (use the installed `sk8r` script or `python -P -m sk8r` inside untrusted directories for full interpreter-level isolation); callers must pass `--` before extension command arguments that start with `-` (`sk8r --ext demo ext run cmd -- --flag`).
 
+### CLI-D7: Commands that keep private files private
+
+- **Where:** `commands/setup.py` (`follows_local_setup`, `resolve_setup_mode`, `cmd_setup_plan`), `commands/commit.py` (`cmd_commit`), `app.py` (`build_project`).
+- **Problem:** Record commands forgot a local setup, `sk8r commit` accepted a staged `.env`, and `setup plan` didn't show what it would share.
+- **Chosen design:** `log`, `pulse` and `handoff` follow a saved local setup (`SETUP-D7` in the [setup doc](core/setup.md)). `commit` refuses files that Doctor's rules call private, staged or passed with `--path`, in the dry run too. It checks again after extension checks, which could have staged something. Removing a private file stays allowed. `setup plan` prints the contents of shared files, says when a file has characters the terminal hides, and gives the exact text with `--json`. `[Intent]` `[Tested: test_commit_refuses_private_files_and_allows_removing_them]` `[Tested: test_saved_local_setup_wins_until_project_setup_switches_it_off]` `[Tested: test_setup_plan_shows_exact_contents_of_shared_files]`
+- **Ruled out:** Making `commit` and `undo restore` follow a saved local setup. Both refuse local mode, so they would stop working for anyone who keeps private notes. A flag to override the refusal, because Git itself already does that job.
+- **Limits & failure modes:** Plain `git commit` isn't checked. If `sk8r.toml` can't be read, `commit` treats handoffs as private.
+
 ## Subtle invariants & quirks
 
 | ID | Symbol | Quirk | Why |
 | --- | --- | --- | --- |
 | Q1 | `_add_common_flags` | Group and leaf subparsers register shared flags with `default=argparse.SUPPRESS` | Lets global flags appear before, between, or after subcommands (e.g. `sk8r --json setup plan` or `sk8r setup --json plan`) without nested parser defaults clobbering earlier flags |
 | Q2 | `dispatch` | Dispatches `docs` subcommands before calling `build_project()`, rejecting `--ext` if passed | Offline documentation inspection (`sk8r docs list` / `read`) must work from any directory without resolving a project state folder or importing extensions |
-| Q3 | `build_project` | Validates `args.project.is_dir()`, resolves setup mode via `resolve_setup_mode()` when `command == "setup"`, and uses `bool(args.local)` otherwise | Fails closed with exit `2` before creating folders on mistyped `--project` paths, and stays the single source of truth for rejecting `--local` + `--mode project` and keeping `Project.state_dir`, `SetupEngine`, and `RecordsStore` aligned in local mode even when `--mode local` is passed without `--local` |
+| Q3 | `build_project` | Validates `args.project.is_dir()`, resolves setup mode via `resolve_setup_mode()` when `command == "setup"`, follows a saved local setup for `log`, `pulse` and `handoff`, and uses `bool(args.local)` otherwise | Fails closed with exit `2` before creating folders on mistyped `--project` paths, and stays the single source of truth for rejecting `--local` + `--mode project` and keeping `Project.state_dir`, `SetupEngine`, and `RecordsStore` aligned in local mode even when `--mode local` is passed without `--local` |
 | Q4 | `cmd_pulse_set` | Calls `records.read_pulse()` after `records.update_pulse()` | Emits the concise formatted Pulse summary line in text mode and returns the normalized `PulseState` (including any consistency warnings) plus `record_id` in `--json` mode |
 | Q5 | `_add_common_flags` | Uses distinct `dest` names (`ext`, `_ext_1`, `_ext_2`) per parser depth, merges them in `_CliArgumentParser.parse_known_args()`, and parses `ext run` via `_ExtSubParser` to handle `--` pass-through and intermixed flags | Standard `argparse` overwrites `namespace.ext` across subparsers and mishandles intermixed flags and literal `--` arguments on Python 3.11; root-only merging and `_ExtSubParser` keep behavior identical across Python 3.11–3.14 |
 | Q6 | `load_requested_extensions` | Runs with `strict=True` for all commands except `ext list` (`strict=False` for load/register failures, still strict for missing/ambiguous names) | Prevents broken extensions from silently dropping guards/steps during `setup`, `doctor`, `commit`, or `ext run`, while letting `ext list` report isolated failures alongside loaded extensions and exit `1` |

@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode)
-Date: 2026-12-23
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/safewrite.md
 """
 
@@ -17,6 +17,12 @@ from sk8r.core.safewrite.append import append_existing_bytes
 from sk8r.core.safewrite.atomic import write_atomic_bytes
 from sk8r.core.safewrite.backup import verify_backup_file
 from sk8r.core.safewrite.file_ops import ensure_dir_unlocked, remove_file_unlocked
+from sk8r.core.safewrite.ignore import (
+    STATE_IGNORE_CONTENT,
+    add_ignore_file,
+    state_needs_ignore,
+    sync_folder_ignore,
+)
 from sk8r.core.safewrite.lock import WorkspaceLock
 from sk8r.core.safewrite.snapshot import FileSnapshot, WriteReceipt, snapshot_file
 
@@ -77,7 +83,10 @@ class SafeFileWriter:
     @contextmanager
     def lock(self, name: str = "write") -> Generator[WorkspaceLock, None, None]:
         ws_lock = WorkspaceLock(self.locks_dir / f"{name}.lock", timeout_seconds=self.lock_timeout_seconds)
+        needs_ignore = state_needs_ignore(self.project_root, self.state_dir)
         with ws_lock:
+            if needs_ignore:
+                add_ignore_file(self.state_dir, STATE_IGNORE_CONTENT)
             yield ws_lock
 
     def _resolve_target(self, relative_path: str, *, local_state: bool = False) -> tuple[Path, Path, str]:
@@ -182,6 +191,19 @@ class SafeFileWriter:
             if receipt is not None:
                 self._notify_commit(receipt)
             return receipt
+
+    def sync_ignore_file(
+        self,
+        relative_dir: str,
+        content: bytes,
+        *,
+        share: bool,
+        lock_held: bool = False,
+    ) -> None:
+        with nullcontext() if lock_held else self.lock("write"):
+            base, folder, _ = self._resolve_target(relative_dir)
+            self._run_preflight(local_state=False)
+            sync_folder_ignore(base, folder, content, share=share)
 
     def remove_file(
         self,

@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Carbon (High)
-Date: 2026-12-23
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/handoff.md
 """
 
@@ -38,6 +38,11 @@ class HandoffStorage(Protocol):
     def count_open(self) -> int: ...
 
     def update_status(self, handoff_id: str, status: str) -> Handoff: ...
+
+
+@runtime_checkable
+class ShareableStorage(Protocol):
+    def set_share_handoffs(self, share: bool) -> None: ...
 
 
 StorageFactory = Callable[..., HandoffStorage]

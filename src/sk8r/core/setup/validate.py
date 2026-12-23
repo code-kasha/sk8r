@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/setup.md
 """
 
@@ -12,7 +12,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
-from sk8r.core.errors import SetupDriftError, SetupError, UnsafePathError
+from sk8r.core.errors import SetupDriftError, SetupError, Sk8rError, UnsafePathError
 from sk8r.core.paths import (
     is_inside_worktree,
     is_link_or_reparse,
@@ -97,9 +97,20 @@ def resolve_action_target(ctx: SetupContext, action: PlannedAction) -> Path:
     return resolve_project_path(base, clean, allow_git_dir=action.local_state, check_target_symlink=True)
 
 
+def _drop_unmatched_content(ctx: SetupContext, action: PlannedAction) -> PlannedAction:
+    if action.content is None or action.kind != "write_file":
+        return action
+    try:
+        current = snapshot_file(resolve_action_target(ctx, action), include_hash=True)
+    except (Sk8rError, OSError):
+        return replace(action, content=None)
+    matches = current.exists and current.sha256 == sha256_bytes(action.content)
+    return action if matches else replace(action, content=None)
+
+
 def classify_action(ctx: SetupContext, action: PlannedAction) -> tuple[PlannedAction, bool]:
     if action.already_done or action.kind == "noop":
-        return action, True
+        return _drop_unmatched_content(ctx, action), True
     target = resolve_action_target(ctx, action)
     if action.kind == "ensure_dir":
         if target.is_dir():
@@ -110,7 +121,7 @@ def classify_action(ctx: SetupContext, action: PlannedAction) -> tuple[PlannedAc
             raise SetupError(f"Setup step `{action.step_id}` has no bytes to write.")
         snap = action.before_snapshot if action.before_snapshot is not None else snapshot_file(target, include_hash=True)
         if snap.exists and snap.sha256 == sha256_bytes(action.content):
-            return replace(action, content=None, before_snapshot=snap, already_done=True), True
+            return replace(action, before_snapshot=snap, already_done=True), True
         return replace(action, before_snapshot=snap, already_done=False), False
     raise SetupError(f"Unknown setup action kind `{action.kind}` in `{action.step_id}`.")
 
