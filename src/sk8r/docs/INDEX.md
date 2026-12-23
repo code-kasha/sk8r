@@ -50,12 +50,12 @@ print(sk8r.docs.read("code/core/git.md"))
 | Domain exception hierarchy | `src/sk8r/core/errors.py` | [`code/core/errors.md`](code/core/errors.md) | `ERR-D#` | Ready |
 | Message catalogue & overrides | `src/sk8r/core/messages.py` | [`code/core/messages.md`](code/core/messages.md) | `MSG-D#` | Ready |
 
-## End-user task guides (core library + planned interactive workflows)
+## End-user task guides
 
-*These walkthroughs show the user-facing flows powered by `sk8r.core`. Interactive chat prompts and AI-client truck wrappers described in them remain separate from `sk8r.core` and the thin non-interactive `sk8r.cli`.*
+These walkthroughs cover the library and CLI workflows. Interactive chat prompts and AI-client truck wrappers belong in separate integrations.
 
 | Guide | Topic |
 | --- | --- |
-| [`using/setup.md`](using/setup.md) | Set up a project, choose local vs. shared mode, and understand Git safety |
+| [`using/setup.md`](using/setup.md) | Choose where setup stores settings, review the preview, and check the committed agreement |
 | [`using/records.md`](using/records.md) | Carry a decision into the next chat via Pulse and `log.md` |
 | [`using/recovery.md`](using/recovery.md) | Save changes, handle conflicts, and undo safely |

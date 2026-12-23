@@ -4,7 +4,9 @@
 
 `sk8r.guard` verifies a repository's committed `sk8r.toml` policy and agreement file (default `AGENTS.md`), checks actor/model membership against active `[teammates]`, and evaluates target write paths against owner-managed files and `never_create` patterns.
 
-It is strictly read-only, zero-dependency, and independent of any AI client: every truck's `PreToolUse` hook and `sk8r guard check` can call the same fail-closed engine and receive a structured `GuardDecision` naming the project lead(s) and next step on refusal.
+The read-only, zero-dependency engine is available through `sk8r guard check` and the Python API. An AI-client truck can call it from a pre-write hook and use the structured `GuardDecision` to block a denied action. Other CLI commands do not automatically run this agreement check.
+
+Passing `--model` checks membership. Passing `--path` checks the supplied project-relative path against policy. Callers checking a proposed agent write should supply both. The guard evaluates the path text. The code performing the write still needs to resolve the destination safely and enforce its own filesystem checks.
 
 **Layout:** Package (`guard/`) split into data shapes (`models.py`), Git baseline verification (`baseline.py`), the `policy/` subpackage (`policy/loader.py`, `policy/paths.py`, `policy/evaluate.py`), and curated re-exports (`__init__.py`).
 
@@ -47,7 +49,7 @@ print(decision.allowed, decision.code, decision.reason)
 
 ### GUARD-D1: Fail-closed verification against Git `HEAD` and index without running repo hooks
 
-- **Where:** `policy.py` (`verify_committed_file`, `load_agent_policy`), `models.py` (`AgentPolicy`).
+- **Where:** `baseline.py` (`verify_committed_file`), `policy/loader.py` (`load_agent_policy`), `models.py` (`AgentPolicy`).
 - **Problem:** An agent could edit `sk8r.toml` or `AGENTS.md` on disk (or stage a change) to grant itself permissions, or point `agents.agreement` at a symlink outside the repository.
 - **Chosen design:** Both `sk8r.toml` and `agents.agreement` (default `AGENTS.md`) must be regular files inside the project root with no symlinked components, committed in Git `HEAD`, with on-disk bytes (CRLF normalized to LF) and staged index bytes matching `HEAD`. Git commands run with `empty_hooks_dir()`, `BASE_GIT_OVERRIDES`, and `sanitized_git_env()`. `[agents]` must define `lead` or `leads` (never both or empty), and every lead must be an active `[teammates]` entry. `[Intent]` `[Tested: test_guard_detects_missing_uncommitted_tampered_and_symlinked_policy]`
 - **Ruled out:** Reading `sk8r.toml` directly from disk without checking Git `HEAD`, or allowing uncommitted policy files to authorize writes.
@@ -59,6 +61,7 @@ print(decision.allowed, decision.code, decision.reason)
 - **Problem:** Even an authorized teammate must not silently edit `sk8r.toml`, the project's agreement file, secret-like files matching `never_create`, or paths escaping the project root. Naive `fnmatchcase` on full paths also lets `*` cross `/` boundaries.
 - **Chosen design:** When `target_path` is provided, `evaluate_target_path()` validates it via `validate_relative_path()`, blocks `sk8r.toml` and `policy.agreement` (case-insensitively on Windows) with `code="protected_path"`, and matches `never_create` patterns segment by segment using `fnmatch.fnmatchcase` (case-folded on Windows, exact on POSIX, with `**` matching zero or more whole path segments) returning `code="forbidden_path"`. `[Intent]` `[Tested: test_guard_blocks_owner_managed_and_never_create_paths]`
 - **Ruled out:** Relying only on prompt instructions to keep agents away from policy and secret files.
+- **Examples:** `*.pem` covers a file at the project root. `**/*.pem` also covers files in subdirectories. Use forward slashes in policy patterns on every platform.
 
 ### GUARD-D3: Actionable refusals naming project leads and next steps
 

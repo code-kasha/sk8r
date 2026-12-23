@@ -4,6 +4,8 @@
 
 `sk8r.core.setup` plans, previews, and applies initial and repeat project setup (`sk8r.toml`, `TODO.md`, `log.md`, plus registered extension steps) in a single two-phase flow.
 
+Library callers pass the setup mode directly. The [CLI](../cli.md) asks for a mode when it finds no existing configuration, so the caller chooses where `sk8r.toml` goes. Project mode creates or updates it in the worktree. Local mode keeps it in the state directory.
+
 Every setup run produces an immutable `SetupPlan` bound to a specific project root, state directory, and SHA-256 approval digest. Applying a plan requires explicit confirmation, checks every target for drift under the workspace write lock before writing, enforces `local`-mode isolation so project files stay untouched, and requires an explicit opt-in before writing to any path outside the project.
 
 **Layout:** Package (`setup/`) divided into pure data shapes (`models.py`), plan binding & drift checks (`validate.py`), core file planner (`core.py`), and `SetupEngine` orchestration (`engine.py`).

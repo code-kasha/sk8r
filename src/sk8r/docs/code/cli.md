@@ -42,36 +42,37 @@ with TemporaryDirectory() as folder:
 
 ## Reading order & file guide
 
-Read the thirteen implementation files (plus `src/sk8r/__main__.py`) in this order:
+Read the implementation files (plus `src/sk8r/__main__.py`) in this order:
 
 1. `models.py` — Exit-code constants (`EXIT_OK`, `EXIT_ERROR`, `EXIT_USAGE`) and `CliUsageError`. Pure constants/exception with zero I/O (`CLI-D1`, `CLI-D4`).
 2. `parser.py` — Pure stdlib `argparse` tree (`build_parser()`). Registers position-independent global flags (`--project`, `--state-dir`, `--local`, `--json`, repeatable `--ext`), merges `--ext` across parser levels, handles `ext run` intermixed flags and literal `--` pass-through consistently across Python 3.11–3.14 via `_ExtSubParser`, and disables flag prefix abbreviation (`allow_abbrev=False`) across every parser (`CLI-D1`, `CLI-D2`, `CLI-D3`, `CLI-D6`, `Q1`, `Q5`).
 3. `format.py` — Pure output helpers (`emit_output()`, `emit_error()`, `sanitize_lines()`), `undo_plan_digest()`, and core-model-to-dict serializers (`*_to_dict()`). Sanitizes every human-readable text line by default (`sanitize=True`), falls back cleanly on non-UTF-8 streams, and emits strict pure-ASCII JSON (`ensure_ascii=True, allow_nan=False`) (`CLI-D2`, `CLI-D3`, `CLI-D4`).
-4. `inspect_cmds.py` *(strictly read-only boundary)* — `cmd_doctor()`, `cmd_status()`, `cmd_docs_list()`, and `cmd_docs_read()`. Never mutates disk; `docs` commands bypass `Project` construction completely (`CLI-D1`, `Q2`).
+4. `commands/inspect.py` *(strictly read-only boundary)* — `cmd_doctor()`, `cmd_status()`, `cmd_docs_list()`, and `cmd_docs_read()`. Never mutates disk; `docs` commands bypass `Project` construction completely (`CLI-D1`, `Q2`).
    - **Verify:** `test_cli_global_flags_and_json_output`, `test_cli_text_output_sanitization_and_local_mode_isolation`.
-5. `setup_cmds.py` *(high-stakes safety boundary)* — `resolve_setup_mode()`, `cmd_setup_plan()`, `cmd_setup_check()`, and `cmd_setup_apply()`.
+5. `commands/setup.py` *(high-stakes safety boundary)* — `resolve_setup_mode()`, `cmd_setup_plan()`, `cmd_setup_check()`, and `cmd_setup_apply()`.
    - **Invariants:** Rejects `--local` combined with `--mode project`; requires an explicit `--mode project` or `--mode local`/`--local` choice on fresh projects where `sk8r.toml` does not yet exist; checks `--expect-digest` against `plan.plan_digest` (`SetupDriftError`); enforces `before_action` hooks before mutating; never bypasses `SetupEngine.apply_setup()` confirmation (`--yes` / `--dry-run`) or `--allow-external` gates (`CLI-D3`, `CLI-D6`, `Q3`).
    - **Verify:** `test_cli_setup_confirmation_and_failure_exit_codes`, `test_cli_text_output_sanitization_and_local_mode_isolation`, `test_cli_guard_check_and_explicit_setup_mode`.
-6. `records_cmds.py` — `cmd_pulse_read()`, `cmd_pulse_set()`, `cmd_log_read()`, and `cmd_log_append()`. Rejects empty `pulse set` calls and `log read --limit < 1` with `CliUsageError` before touching disk and enforces `before_action` hooks on writes (`CLI-D3`, `CLI-D4`, `CLI-D6`, `Q4`).
-7. `undo_cmds.py` *(high-stakes safety boundary)* — `cmd_undo_list()`, `cmd_undo_preview()`, and `cmd_undo_restore()`.
+6. `commands/records.py` — `cmd_pulse_read()`, `cmd_pulse_set()`, `cmd_log_read()`, and `cmd_log_append()`. Rejects empty `pulse set` calls and `log read --limit < 1` with `CliUsageError` before touching disk and enforces `before_action` hooks on writes (`CLI-D3`, `CLI-D4`, `CLI-D6`, `Q4`).
+7. `commands/undo.py` *(high-stakes safety boundary)* — `cmd_undo_list()`, `cmd_undo_preview()`, and `cmd_undo_restore()`.
    - **Invariants:** Refuses `undo restore` in `--local` mode (`UnsafePathError`, `core.09d`) so project files stay untouched; checks `--expect-digest` against `undo_plan_digest(plan)` (`UndoError`, `core.20k`), binding both `history_digest` and the reviewed actionable item decisions; enforces `before_action` hooks before mutating; delegates confirmation (`--yes` / `--dry-run`), backup verification, and human-edit protection directly to `UndoStore.apply_undo()` (`CLI-D3`, `CLI-D6`).
    - **Verify:** `test_cli_undo_confirmation_and_plan_digest_pinning`, `test_cli_text_output_sanitization_and_local_mode_isolation`.
-8. `git_cmds.py` *(high-stakes safety boundary)* — `commit_to_dict()` and `cmd_commit()`.
+8. `commands/commit.py` *(high-stakes safety boundary)* — `commit_to_dict()` and `cmd_commit()`.
    - **Invariants:** Refuses `commit` in `--local` mode (`UnsafePathError`, `core.09d`), when `--project` is not the Git worktree root (`UnsafePathError`, `core.09d`), or during an in-progress merge/rebase/cherry-pick/revert (`GitOperationForbiddenError`, `core.10f`); validates message, single-line control-free author/committer identity, and explicit non-directory relative paths before touching Git; resolves unborn branch names from `HEAD`; requires `--yes` unless `--dry-run` (`ConfirmationRequiredError`, `core.08b`); enforces fail-closed `before_action` hooks with immutable payloads; delegates commit execution strictly to `CoreGit.commit()` (never pushes, merges, amends, or rewrites history) (`CLI-D5`).
    - **Verify:** `test_cli_commit_guards_merge_nested_and_path_scoped`, `test_cli_ext_opt_in_impersonation_and_lifecycle`.
-9. `ext_guard.py` *(high-stakes trust boundary)* — `trusted_search_paths()`, `scoped_trusted_sys_path()`, `safe_text()`, and `run_contained()`.
+9. `extensions/guard.py` *(high-stakes trust boundary)* — `trusted_search_paths()`, `scoped_trusted_sys_path()`, `safe_text()`, and `run_contained()`.
    - **Invariants:** Excludes `""`, `.`, CWD, and `project_root` (allowing nested active Python prefixes or enabled user site-packages inside those roots) from extension search paths, deduplicates paths, keeps `sys.path` scoped to trusted paths and captures stray callback stdout under `--json`, and normalizes callback/factory/registration exceptions (including `OSError`, `SystemExit`, overridden `__class__` properties, overridden `Sk8rError`/`ExtensionError` subclasses, and failing `__str__` methods) inside the guard with a final safe fallback into clean exact error types (`CLI-D6`, `Q6`).
    - **Verify:** `test_cli_ext_opt_in_impersonation_and_lifecycle`, `test_cli_ext_guards_isolation_and_serialization`, `test_cli_ext_callback_system_exit_containment`.
-10. `ext_sanitize.py` *(high-stakes trust boundary)* — `wrap_extension()`.
+10. `extensions/sanitize.py` *(high-stakes trust boundary)* — `wrap_extension()`.
     - **Invariants:** Rebuilds every loaded `Extension` into exact built-in primitives and core dataclasses inside `run_contained()` (normalizing `name`, `version`, `api_version`, commands, checks, setup steps, moments, settings, messages, and guide topics) and wraps every callback to sanitize return values inside the guard (`before_action` decisions/dicts, doctor check dicts, setup step `PlannedAction` iterables/fields rejecting `None`/non-iterables, setting `safety_rank` integers, and setting `validator` strings) (`CLI-D6`, `Q6`).
     - **Verify:** `test_cli_ext_opt_in_impersonation_and_lifecycle`, `test_cli_ext_guards_isolation_and_serialization`, `test_cli_ext_callback_system_exit_containment`.
-11. `ext_loader.py` *(high-stakes trust boundary)* — `EXTENSION_ENTRY_POINT_GROUP`, `discover_extension_entry_points()`, `load_requested_extensions()`, `enforce_before_action()`, and `dispatch_after_action()`.
+11. `extensions/loader.py` *(high-stakes trust boundary)* — `EXTENSION_ENTRY_POINT_GROUP`, `discover_extension_entry_points()`, `load_requested_extensions()`, `enforce_before_action()`, and `dispatch_after_action()`.
     - **Invariants:** Discovers entry points from `trusted_search_paths()` without importing any entry point unless explicitly named via `--ext <name>` (`CONN-D1`); requires `Extension.name == entry_point.name`; wraps factory loading and registration inside `run_contained()`; fails closed on missing/ambiguous entry points before loading any extension, and on load/register errors in strict mode while preserving `ext list` failure isolation (`CLI-D6`, `Q6`).
     - **Verify:** `test_cli_ext_opt_in_impersonation_and_lifecycle`, `test_cli_ext_guards_isolation_and_serialization`, `test_cli_ext_callback_system_exit_containment`.
-12. `ext_cmds.py` — `ext_list_to_dict()`, `cmd_ext_list()`, and `cmd_ext_run()`.
+12. `extensions/commands.py` — `ext_list_to_dict()`, `cmd_ext_list()`, and `cmd_ext_run()`.
     - **Invariants:** `ext list` inspects metadata without loading unrequested entry points and exits `1` on failures; `ext run` checks command existence (`core.15d`), enforces fail-closed `before_action` with immutable tuple `args`, runs handler execution, value coercion, JSON encoding, and error containment inside `run_contained()`, rejects cyclic values, duplicate stringified dict keys, and non-finite floats (`NaN`/`Infinity`) before JSON emission, skips text formatting in `--json` mode, and surfaces `after_action` failures (`CLI-D6`, `Q6`).
     - **Verify:** `test_cli_ext_opt_in_impersonation_and_lifecycle`, `test_cli_ext_guards_isolation_and_serialization`, `test_cli_ext_callback_system_exit_containment`.
-13. `app.py` — `build_project()`, `dispatch()`, and `main()`. Rejects missing or non-directory `--project` paths and `--ext` on offline `docs` with `CliUsageError` before constructing `Project`, loads only explicitly requested `--ext` names, converts `argparse` `SystemExit` to `int` exit codes, and translates `ConfirmationRequiredError`, `Sk8rError`, `CliUsageError`, and `OSError` deterministically without misclassifying `UnicodeError` as usage (`CLI-D1`, `CLI-D3`, `CLI-D4`, `CLI-D6`, `Q2`, `Q3`, `Q6`).
+13. `commands/guard.py` — `cmd_guard_check()` and `guard_decision_to_dict()`. Delegates to [`sk8r.guard`](guard.md) and renders its decision as sanitized text or JSON (`CLI-D2`, `CLI-D4`).
+14. `app.py` — `build_project()`, `dispatch()`, and `main()`. Rejects missing or non-directory `--project` paths and `--ext` on offline `docs` with `CliUsageError` before constructing `Project`, loads only explicitly requested `--ext` names, converts `argparse` `SystemExit` to `int` exit codes, and translates `ConfirmationRequiredError`, `Sk8rError`, `CliUsageError`, and `OSError` deterministically without misclassifying `UnicodeError` as usage (`CLI-D1`, `CLI-D3`, `CLI-D4`, `CLI-D6`, `Q2`, `Q3`, `Q6`).
 
 External callers import the public API (`CliUsageError`, `EXIT_ERROR`, `EXIT_OK`, `EXIT_USAGE`, `build_parser`, `main`) from `sk8r.cli` (`__init__.py`) or invoke `python -m sk8r` (`src/sk8r/__main__.py`).
 
@@ -161,15 +162,15 @@ Global flags (`--project`, `--state-dir`, `--local`, `--json`, repeatable `--ext
 
 ### CLI-D1: Thin domain-aligned stdlib package outside `sk8r.core`
 
-- **Where:** `models.py`, `parser.py`, `format.py`, `inspect_cmds.py`, `setup_cmds.py`, `records_cmds.py`, `undo_cmds.py`, `app.py`, `__init__.py`, `src/sk8r/__main__.py`.
+- **Where:** `models.py`, `parser.py`, `format.py`, `commands/inspect.py`, `commands/setup.py`, `commands/records.py`, `commands/undo.py`, `app.py`, `__init__.py`, `src/sk8r/__main__.py`.
 - **Problem:** Users and scripts need a runnable `sk8r` CLI over `sk8r.core` without introducing runtime dependencies, polluting `sk8r.core` with terminal I/O, or coupling the package to any AI client.
-- **Chosen design:** Use stdlib `argparse` and `json` only under `src/sk8r/cli/`, mirroring `sk8r.core`'s domain layout (models, parser, format, inspection/docs, setup, records, undo, app) so every module stays focused on one job and under 300 lines. Reuse `Project` as the single composition root via `build_project()` while letting `docs` commands dispatch directly to `sk8r.docs` without initializing a workspace. `[Intent]` `[Tested: test_cli_global_flags_and_json_output]`
+- **Chosen design:** Use stdlib `argparse` and `json` under `src/sk8r/cli/`. Group handlers by command domain in `commands/` so related reads and writes are easy to find together. Keep extension discovery and callback handling in `extensions/` so their trust boundary has a clear home. Reuse `Project` as the composition root via `build_project()` and dispatch `docs` directly to `sk8r.docs` without initializing a workspace. `[Intent]` `[Tested: test_cli_global_flags_and_json_output]`
 - **Ruled out:** Third-party CLI frameworks (`click`/`typer`), placing CLI parsing inside `sk8r.core`, or splitting commands into `read_cmds`/`write_cmds` where read subcommands (`pulse read`, `log read`, `undo list`, `undo preview`) end up inside a write module.
 - **Limits & failure modes:** No shell completion or AI-client truck subcommands in `v0.3.0`; interactive chat workflows remain separate from this CLI.
 
 ### CLI-D2: Position-independent global flags and sanitized, encoding-safe text/JSON output
 
-- **Where:** `parser.py` (`build_parser`, `_add_common_flags`), `format.py` (`emit_output`, `emit_error`, `sanitize_lines`, `*_to_dict`), `inspect_cmds.py` (`cmd_docs_list`, `cmd_docs_read`).
+- **Where:** `parser.py` (`build_parser`, `_add_common_flags`), `format.py` (`emit_output`, `emit_error`, `sanitize_lines`, `*_to_dict`), `commands/inspect.py` (`cmd_docs_list`, `cmd_docs_read`).
 - **Problem:** Users place flags like `--json`, `--project`, `--state-dir`, or `--local` before, between, or after subcommands; untrusted on-disk data (including `log.md` timestamps and `history.jsonl` record IDs) can contain ANSI escapes or bidi overrides; and non-UTF-8 terminals (such as Windows `cp1252` pipes) can raise `UnicodeEncodeError` after a write already succeeded.
 - **Chosen design:**
   - Attach shared flags to root, group, and leaf subparsers using `argparse.SUPPRESS` on nested parsers (`Q1`).
@@ -180,7 +181,7 @@ Global flags (`--project`, `--state-dir`, `--local`, `--json`, repeatable `--ext
 
 ### CLI-D3: Non-interactive fail-closed confirmation, digest pinning, and local-mode isolation
 
-- **Where:** `parser.py` (`build_parser`), `format.py` (`undo_plan_digest`, `undo_plan_to_dict`), `setup_cmds.py` (`resolve_setup_mode`, `cmd_setup_plan`, `cmd_setup_check`, `cmd_setup_apply`), `undo_cmds.py` (`cmd_undo_preview`, `cmd_undo_restore`), `records_cmds.py` (`cmd_pulse_set`, `cmd_log_append`), `app.py` (`build_project`).
+- **Where:** `parser.py` (`build_parser`), `format.py` (`undo_plan_digest`, `undo_plan_to_dict`), `commands/setup.py` (`resolve_setup_mode`, `cmd_setup_plan`, `cmd_setup_check`, `cmd_setup_apply`), `commands/undo.py` (`cmd_undo_preview`, `cmd_undo_restore`), `commands/records.py` (`cmd_pulse_set`, `cmd_log_append`), `app.py` (`build_project`).
 - **Problem:** Scripted or agent-invoked CLI runs must never block on interactive `input()` prompts, must never let abbreviated flags (`--y`, `--a`) grant approval, must not silently create directories for a mistyped `--project` path, must prevent `--local` operations from mutating `project_root` (even via shared undo history), and should allow callers to pin an exact previewed action set across separate preview and apply invocations.
 - **Chosen design:**
   - Require `--project` to point to an existing directory in `build_project()` (`CliUsageError`, exit `2`) before constructing `Project`, so mistyped paths fail closed without creating directories or state (`Q3`). `[Intent]` `[Tested: test_cli_error_exit_codes]`
@@ -195,7 +196,7 @@ Global flags (`--project`, `--state-dir`, `--local`, `--json`, repeatable `--ext
 
 ### CLI-D4: Deterministic exit codes and structured error reporting
 
-- **Where:** `models.py` (`EXIT_OK`, `EXIT_ERROR`, `EXIT_USAGE`, `CliUsageError`), `app.py` (`main`), `format.py` (`emit_error`, `setup_result_to_dict`, `undo_result_to_dict`), `inspect_cmds.py` (`cmd_doctor`, `cmd_docs_read`), `setup_cmds.py` (`cmd_setup_check`, `cmd_setup_apply`), `records_cmds.py` (`cmd_pulse_set`, `cmd_log_read`), `undo_cmds.py` (`cmd_undo_restore`).
+- **Where:** `models.py` (`EXIT_OK`, `EXIT_ERROR`, `EXIT_USAGE`, `CliUsageError`), `app.py` (`main`), `format.py` (`emit_error`, `setup_result_to_dict`, `undo_result_to_dict`), `commands/inspect.py` (`cmd_doctor`, `cmd_docs_read`), `commands/setup.py` (`cmd_setup_check`, `cmd_setup_apply`), `commands/records.py` (`cmd_pulse_set`, `cmd_log_read`), `commands/undo.py` (`cmd_undo_restore`).
 - **Problem:** Shell scripts, CI checks, and AI agents need predictable exit codes distinguishing healthy runs from domain/health failures and usage/confirmation rejections — without catching `UnicodeError` (a `ValueError` subclass) as a usage error after a write succeeds.
 - **Chosen design:**
   - `EXIT_OK` (`0`): command succeeded (including healthy `doctor`, up-to-date `setup check`, and completed `undo restore` runs — even partial restores where human-edited files are intentionally left untouched; callers inspect `left_count` and `damaged` in JSON).
@@ -207,7 +208,7 @@ Global flags (`--project`, `--state-dir`, `--local`, `--json`, repeatable `--ext
 
 ### CLI-D5: Safe, fail-closed local commits over `CoreGit`
 
-- **Where:** `git_cmds.py` (`commit_to_dict`, `cmd_commit`), `parser.py` (`build_parser`), `app.py` (`dispatch`).
+- **Where:** `commands/commit.py` (`commit_to_dict`, `cmd_commit`), `parser.py` (`build_parser`), `app.py` (`dispatch`).
 - **Problem:** Users and scripts need to make path-scoped or staged local Git commits from the CLI without exposing history-rewriting or network flags, without mutating project repositories in `--local` mode, without completing pending merges or committing outside `--project`, and without committing unintentionally when confirmation is omitted.
 - **Chosen design:**
   - Block `sk8r commit` whenever `project.local_mode` is `True` or `project.project_root` does not match `repo.info.root` (`UnsafePathError`, `core.09d`), so `--path` and staged commits always stay scoped to the exact Git worktree root.
@@ -220,7 +221,7 @@ Global flags (`--project`, `--state-dir`, `--local`, `--json`, repeatable `--ext
 
 ### CLI-D6: Explicit opt-in extension loading via `sk8r.extensions` entry points
 
-- **Where:** `ext_guard.py` (`trusted_search_paths`, `scoped_trusted_sys_path`, `safe_text`, `run_contained`), `ext_sanitize.py` (`wrap_extension`), `ext_loader.py` (`EXTENSION_ENTRY_POINT_GROUP`, `discover_extension_entry_points`, `load_requested_extensions`, `enforce_before_action`, `dispatch_after_action`), `ext_cmds.py` (`ext_list_to_dict`, `cmd_ext_list`, `cmd_ext_run`), `parser.py` (`build_parser`, `_add_common_flags`), `app.py` (`build_project`, `dispatch`).
+- **Where:** `extensions/guard.py` (`trusted_search_paths`, `scoped_trusted_sys_path`, `safe_text`, `run_contained`), `extensions/sanitize.py` (`wrap_extension`), `extensions/loader.py` (`EXTENSION_ENTRY_POINT_GROUP`, `discover_extension_entry_points`, `load_requested_extensions`, `enforce_before_action`, `dispatch_after_action`), `extensions/commands.py` (`ext_list_to_dict`, `cmd_ext_list`, `cmd_ext_run`), `parser.py` (`build_parser`, `_add_common_flags`), `app.py` (`build_project`, `dispatch`).
 - **Problem:** External packages and upcoming `v0.4.x` client trucks need a zero-dependency way to plug into `sk8r` CLI commands (`doctor`, `setup`, `pulse`, `log`, `undo`, `commit`, `ext list|run`) without violating `CONN-D1`, without letting an untrusted repository's `sk8r.toml` execute Python imports, and without letting repo-local `.dist-info`/`.py` files hijack `--ext` under `python -m sk8r`.
 - **Chosen design:**
   - Discover installed extension metadata from stdlib `importlib.metadata.distributions(path=trusted_paths)` filtering out `""`, `.`, CWD, and `project_root` (trusting nested active Python prefixes or enabled user site-packages), deduplicating search paths, normalizing non-string iterable callback containers, and scoping `sys.path` to `trusted_paths` across `entry_point.load()`, factory invocation, every wrapped extension callback (commands, hooks, doctor checks, setup steps, and setting validators), and `ext run` result serialization. Never call `.load()` on any entry point unless explicitly named via `--ext <name>`.
