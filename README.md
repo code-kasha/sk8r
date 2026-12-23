@@ -13,7 +13,7 @@ Keep a project moving between people and AI chats without losing context or sile
 
 **What ships here today:** a zero-dependency Python 3.11+ **core library** (`sk8r.core`), its offline companion docs (`sk8r.docs`), a thin stdlib **CLI** (`sk8r.cli`, via `sk8r` or `python -m sk8r` — see [`code/cli.md`](src/sk8r/docs/code/cli.md)), domain packages for committed agreement guards (`sk8r.guard`), session handoffs (`sk8r.handoff`), and read-only workspace status (`sk8r.workspace`), plus the first Bucket 2 client truck (`sk8r.trucks.agy`, opt-in via `--ext agy`). `sk8r.core` stays strictly independent of AI clients and sibling packages.
 
-Use `sk8r setup plan|apply`, `sk8r guard check`, `sk8r handoff write|list|read|close`, `sk8r status --workspace`, `sk8r commit`, `sk8r undo`, `sk8r doctor`, and `sk8r --ext agy ...`.
+Use `sk8r setup plan|apply`, `sk8r guard check`, `sk8r handoff write|list|read|close`, `sk8r status --workspace`, `sk8r commit`, `sk8r undo list|preview|restore|resolve`, `sk8r doctor`, and `sk8r --ext agy ...`.
 
 ## The three project records
 

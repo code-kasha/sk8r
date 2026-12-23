@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/cli.md
 """
@@ -278,5 +278,12 @@ def build_parser() -> argparse.ArgumentParser:
     undo_restore_p.add_argument("--yes", action="store_true")
     undo_restore_p.add_argument("--dry-run", action="store_true")
     undo_restore_p.add_argument("--expect-digest", default=None)
+    undo_resolve_p = _add_subparser(undo_sub, "resolve", depth=2)
+    resolve_group = undo_resolve_p.add_mutually_exclusive_group()
+    resolve_group.add_argument("--id", dest="record_ids", action="append", default=None)
+    resolve_group.add_argument("--all", dest="resolve_all", action="store_true")
+    undo_resolve_p.add_argument("--yes", action="store_true")
+    undo_resolve_p.add_argument("--dry-run", action="store_true")
+    undo_resolve_p.add_argument("--expect-digest", default=None)
 
     return parser

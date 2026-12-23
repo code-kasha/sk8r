@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini Carbon (High)
+Reviewed by: Gemini Carbon (High), Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/cli.md
 """
@@ -33,7 +33,12 @@ from sk8r.cli.commands.setup import (
     cmd_setup_plan,
     resolve_setup_mode,
 )
-from sk8r.cli.commands.undo import cmd_undo_list, cmd_undo_preview, cmd_undo_restore
+from sk8r.cli.commands.undo import (
+    cmd_undo_list,
+    cmd_undo_preview,
+    cmd_undo_resolve,
+    cmd_undo_restore,
+)
 
 __all__ = [
     "cmd_commit",
@@ -56,6 +61,7 @@ __all__ = [
     "cmd_status",
     "cmd_undo_list",
     "cmd_undo_preview",
+    "cmd_undo_resolve",
     "cmd_undo_restore",
     "cmd_workspace_status",
     "commit_to_dict",

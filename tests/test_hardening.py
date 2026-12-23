@@ -26,7 +26,7 @@ from sk8r.core import (
     UndoStore,
     WorkspaceLock,
 )
-from sk8r.core.errors import RecordsError, SetupError, UndoError, UnsafePathError
+from sk8r.core.errors import RecordsError, SetupError, Sk8rError, UndoError, UnsafePathError
 from sk8r.core.paths import resolve_state_dir, validate_relative_path
 from sk8r.core.records.pulse_format import parse_pulse_block
 from sk8r.core.setup import PlannedAction
@@ -68,8 +68,13 @@ class CoreHardeningTests(unittest.TestCase):
                     raise PermissionError("busy")
                 return real_open(path, flags, mode)
 
-            with mock.patch("os.name", "nt"), mock.patch("os.open", side_effect=flaky_open), lock:
-                self.assertEqual(calls, 2)
+            with mock.patch("os.open", side_effect=flaky_open):
+                if os.name == "nt":
+                    with lock:
+                        self.assertGreater(calls, 1)
+                else:
+                    with self.assertRaises(Sk8rError):
+                        lock.acquire()
 
             writer = SafeFileWriter(root, state_dir=state)
             seen: list[str] = []

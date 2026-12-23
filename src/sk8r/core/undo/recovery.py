@@ -1,6 +1,6 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), GPT-6.3 Astra, Claude Opus 5.5
+Written by: Gemini 4 Neon, Claude Opus 5.6
+Reviewed by: GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (High)
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/undo.md
 """
@@ -9,17 +9,25 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from sk8r.core.errors import NonRegularFileError, UndoError, UnsafePathError
+from sk8r.core.errors import (
+    NonRegularFileError,
+    UndoError,
+    UnsafePathError,
+)
 from sk8r.core.paths import assert_safe_private_path, ensure_private_dir
-from sk8r.core.safewrite.snapshot import WriteReceipt
+from sk8r.core.safewrite.snapshot import WriteReceipt, read_regular_bytes, sha256_bytes
 
 RECOVERY_PREFIX = "recovery-"
 RECOVERY_SUFFIX = ".json"
+MARKER_TYPE = "unrecorded_mutation"
+_ABOUT_THE_WRITE = frozenset({"type", "command", "created_at_ns", "reason"})
+VALID_RECORD_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
 def _backup_note(receipt: WriteReceipt) -> str:
@@ -66,11 +74,14 @@ def build_post_commit_undo_error(
         command=command,
         reason=str(exc),
     )
-    marker_note = (
-        f"Recovery marker saved at `{recovery_path}`."
-        if recovery_path is not None
-        else "No recovery marker could be written."
-    )
+    conflict = None
+    if recovery_path is not None:
+        marker_note = f"Recovery marker saved at `{recovery_path}`."
+    elif os.path.lexists(_marker_path(unfinished_dir, receipt.record_id)):
+        conflict = _marker_path(unfinished_dir, receipt.record_id)
+        marker_note = f"No recovery marker could be written: `{conflict}` is damaged or describes a different change, so sk8r left it alone."
+    else:
+        marker_note = "No recovery marker could be written."
     return UndoError(
         f"sk8r: `{receipt.relative_path}` was updated, but undo history could not be recorded ({exc}). {_backup_note(receipt)} {marker_note}",
         message_id="core.20k",
@@ -81,6 +92,7 @@ def build_post_commit_undo_error(
             "redundancy_recorded": False,
             "recovery_path": str(recovery_path) if recovery_path is not None else None,
             "recovery_written": recovery_path is not None,
+            "recovery_conflict": str(conflict) if conflict is not None else None,
         },
     )
 
@@ -103,6 +115,11 @@ class RecoveryMarker:
     created_at_ns: int
     reason: str
     marker_path: Path
+    content_sha256: str
+
+
+def _marker_path(unfinished_dir: Path, record_id: str) -> Path:
+    return unfinished_dir / f"{RECOVERY_PREFIX}{record_id}{RECOVERY_SUFFIX}"
 
 
 def write_recovery_marker(
@@ -117,29 +134,21 @@ def write_recovery_marker(
         ensure_private_dir(state_dir, unfinished_dir)
         marker_path = assert_safe_private_path(
             state_dir,
-            unfinished_dir / f"{RECOVERY_PREFIX}{receipt.record_id}{RECOVERY_SUFFIX}",
+            _marker_path(unfinished_dir, receipt.record_id),
             check_target=True,
         )
     except (OSError, NonRegularFileError, UnsafePathError):
         return None
     has_full_backup = receipt.kind in ("modified", "deleted") and receipt.backup_path is not None
     payload: dict[str, Any] = {
-        "type": "unrecorded_mutation",
-        "record_id": receipt.record_id,
-        "relative_path": receipt.relative_path,
-        "kind": receipt.kind,
-        "committed": True,
-        "primary_recorded": False,
-        "before_sha256": receipt.before_snapshot.sha256,
-        "after_sha256": receipt.after_snapshot.sha256,
+        "type": MARKER_TYPE, "record_id": receipt.record_id,
+        "relative_path": receipt.relative_path, "kind": receipt.kind,
+        "committed": True, "primary_recorded": False,
+        "before_sha256": receipt.before_snapshot.sha256, "after_sha256": receipt.after_snapshot.sha256,
         "backup_path": str(receipt.backup_path) if receipt.backup_path is not None else None,
-        "has_full_backup": has_full_backup,
-        "append_offset": receipt.append_offset,
-        "append_length": receipt.append_length,
-        "append_sha256": receipt.append_sha256,
-        "command": command,
-        "created_at_ns": time.time_ns(),
-        "reason": reason,
+        "has_full_backup": has_full_backup, "append_offset": receipt.append_offset,
+        "append_length": receipt.append_length, "append_sha256": receipt.append_sha256,
+        "command": command, "created_at_ns": time.time_ns(), "reason": reason,
     }
     encoded = (json.dumps(payload, separators=(",", ":"), sort_keys=True) + "\n").encode("utf-8")
     try:
@@ -149,13 +158,19 @@ def write_recovery_marker(
             handle.flush()
             os.fsync(handle.fileno())
         return marker_path
+    except FileExistsError:
+        existing = _load_marker(marker_path)
+        if existing is None:
+            return None
+        same = all(getattr(existing, key) == value for key, value in payload.items() if key not in _ABOUT_THE_WRITE)
+        return marker_path if same else None
     except OSError:
         return None
 
 
 def clear_recovery_marker(unfinished_dir: Path, record_id: str) -> bool:
     state_dir = unfinished_dir.parent
-    marker_path = unfinished_dir / f"{RECOVERY_PREFIX}{record_id}{RECOVERY_SUFFIX}"
+    marker_path = _marker_path(unfinished_dir, record_id)
     try:
         assert_safe_private_path(state_dir, marker_path, check_target=True)
     except UnsafePathError:
@@ -169,6 +184,46 @@ def clear_recovery_marker(unfinished_dir: Path, record_id: str) -> bool:
         return False
 
 
+def _load_marker(path: Path) -> RecoveryMarker | None:
+    try:
+        raw = read_regular_bytes(path)
+        obj = json.loads(raw.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError):
+        return None
+    if not isinstance(obj, dict) or obj.get("type", MARKER_TYPE) != MARKER_TYPE:
+        return None
+    record_id, rel_path, kind = obj.get("record_id"), obj.get("relative_path"), obj.get("kind")
+    if (
+        not isinstance(record_id, str)
+        or not VALID_RECORD_ID_RE.fullmatch(record_id)
+        or record_id in (".", "..")
+        or path.name != f"{RECOVERY_PREFIX}{record_id}{RECOVERY_SUFFIX}"
+        or not isinstance(rel_path, str)
+        or not rel_path
+        or not isinstance(kind, str)
+    ):
+        return None
+
+    def text(key: str) -> str | None:
+        value = obj.get(key)
+        return value if isinstance(value, str) else None
+
+    def number(key: str) -> int | None:
+        value = obj.get(key)
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    return RecoveryMarker(
+        record_id=record_id, relative_path=rel_path, kind=kind,
+        committed=bool(obj.get("committed", True)), primary_recorded=bool(obj.get("primary_recorded", False)),
+        before_sha256=text("before_sha256"), after_sha256=text("after_sha256"),
+        backup_path=text("backup_path"), has_full_backup=bool(obj.get("has_full_backup", False)),
+        append_offset=number("append_offset"), append_length=number("append_length"),
+        append_sha256=text("append_sha256"), command=str(obj.get("command", "sk8r")),
+        created_at_ns=number("created_at_ns") or 0, reason=str(obj.get("reason", "")),
+        marker_path=path, content_sha256=sha256_bytes(raw),
+    )
+
+
 def load_recovery_markers(
     unfinished_dir: Path,
     *,
@@ -178,9 +233,6 @@ def load_recovery_markers(
     assert_safe_private_path(state_dir, unfinished_dir, check_target=True)
     if not unfinished_dir.is_dir():
         return (), ()
-    markers: list[RecoveryMarker] = []
-    corrupt: list[Path] = []
-    known = recorded_ids or set()
     try:
         entries = sorted(unfinished_dir.iterdir())
     except OSError as exc:
@@ -188,46 +240,15 @@ def load_recovery_markers(
             f"sk8r: can't inspect `{unfinished_dir}` for recovery markers: {exc}.",
             message_id="core.20k",
         ) from exc
+    markers: list[RecoveryMarker] = []
+    corrupt: list[Path] = []
     for path in entries:
         if not (path.name.startswith(RECOVERY_PREFIX) and path.name.endswith(RECOVERY_SUFFIX)):
             continue
         assert_safe_private_path(state_dir, path, check_target=True)
-        try:
-            obj = json.loads(path.read_bytes().decode("utf-8"))
-        except (OSError, UnicodeDecodeError, ValueError):
+        marker = _load_marker(path)
+        if marker is None:
             corrupt.append(path)
-            continue
-        if not isinstance(obj, dict):
-            corrupt.append(path)
-            continue
-        record_id = obj.get("record_id")
-        rel_path = obj.get("relative_path")
-        kind = obj.get("kind")
-        if not isinstance(record_id, str) or not record_id or not isinstance(rel_path, str) or not rel_path or not isinstance(kind, str):
-            corrupt.append(path)
-            continue
-        if record_id in known:
-            continue
-        raw_off, raw_len = obj.get("append_offset"), obj.get("append_length")
-        raw_ts = obj.get("created_at_ns")
-        markers.append(
-            RecoveryMarker(
-                record_id=record_id,
-                relative_path=rel_path,
-                kind=kind,
-                committed=bool(obj.get("committed", True)),
-                primary_recorded=bool(obj.get("primary_recorded", False)),
-                before_sha256=obj.get("before_sha256") if isinstance(obj.get("before_sha256"), str) else None,
-                after_sha256=obj.get("after_sha256") if isinstance(obj.get("after_sha256"), str) else None,
-                backup_path=obj.get("backup_path") if isinstance(obj.get("backup_path"), str) else None,
-                has_full_backup=bool(obj.get("has_full_backup", False)),
-                append_offset=raw_off if isinstance(raw_off, int) and not isinstance(raw_off, bool) else None,
-                append_length=raw_len if isinstance(raw_len, int) and not isinstance(raw_len, bool) else None,
-                append_sha256=obj.get("append_sha256") if isinstance(obj.get("append_sha256"), str) else None,
-                command=str(obj.get("command", "sk8r")),
-                created_at_ns=raw_ts if isinstance(raw_ts, int) and not isinstance(raw_ts, bool) else 0,
-                reason=str(obj.get("reason", "")),
-                marker_path=path,
-            )
-        )
+        elif marker.record_id not in (recorded_ids or set()):
+            markers.append(marker)
     return tuple(markers), tuple(corrupt)
