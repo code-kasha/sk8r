@@ -31,6 +31,22 @@ class SettingsAndRecordsTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
+    def test_workspace_policy_is_separate_from_runtime_settings(self) -> None:
+        policy = {"agents": {"leads": ["a"]}, "teammates": {"a": {"role": "Lead"}}}
+        loaded = self.store.load(project_data={**policy, "project": {"name": "demo"}})
+        self.assertEqual(loaded.get("project", "name"), "demo")
+        self.assertTrue(policy.keys().isdisjoint(loaded.values))
+        with self.assertRaises(SettingsError):
+            self.store.load(user_data=policy)
+        for invalid in ({"agent": {}}, {"agents": 1}, {"teammates": []}):
+            with self.assertRaises(SettingsError):
+                self.store.load(project_data=invalid)
+        with self.assertRaises(SafetyLooseningError):
+            self.store.load(
+                user_data={"safety": {"guard_level": "strict"}},
+                project_data={**policy, "safety": {"guard_level": "soft"}},
+            )
+
     def test_project_overrides_user_defaults_but_cannot_loosen_safety_or_messages(self) -> None:
         user_file = self.root / "defaults.toml"
         user_file.write_text(
