@@ -10,16 +10,29 @@ Use this checklist for each code and public docs release until sk8r 2.0 has a de
 
 ## Verified baseline
 
-`v0.3.0` at `c547b4a` pairs with [public docs at `3bd2ec7`](https://github.com/code-kasha/sk8r-docs/tree/3bd2ec75ed9834ff229f70a4c2699cfe4df2197b).
-The suite passed 49 tests across Python 3.11–3.13 CI with `ruff`, `pyright`, and wheel build green, and all 9 public examples passed on Windows with Python 3.14.5.
+`v0.4.0` at `6531897` pairs with [public docs at `26898e6`](https://github.com/code-kasha/sk8r-docs/tree/26898e6).
+The suite passed 78 tests on Python 3.11–3.14, including Windows CI on Python 3.12, with `ruff`, `pyright`, and wheel build green. The quickstart, the CLI walkthrough and all seven core examples passed on Windows with Python 3.14.5.
+
+## Unreleased
+
+On `main` since `v0.4.0`:
+
+- **Locks and undo ([#34](https://github.com/code-kasha/sk8r/pull/34)):** a crashed command no longer leaves the project locked, and `sk8r undo resolve` clears recovery markers you have checked. [Recovery guide](using/recovery.md)
+- **Claude Code truck ([#35](https://github.com/code-kasha/sk8r/pull/35)):** `--ext claude`, with the `sk8r-claude-hook` console script. [Guide](using/claude.md) · [Reference](code/trucks/claude.md)
+- **Codex truck ([#36](https://github.com/code-kasha/sk8r/pull/36)):** `--ext codex`, with the `sk8r-codex-hook` console script. [Guide](using/codex.md) · [Reference](code/trucks/codex.md)
+- **Private files ([#37](https://github.com/code-kasha/sk8r/pull/37)):** Git ignores handoffs by default, `sk8r commit` refuses private files, and Doctor reports more of them. [Guide](using/privacy.md)
+
+The public docs cover `v0.4.0`. Add these four changes, and the missing `sk8r status --workspace` command, when the next release is paired.
+
+## v0.4.0
+
+Added core safety hardening (committed-but-unrecorded undo recovery markers, centralized private-state symlink/reparse protection, lock diagnostics, acyclic `sk8r.core`), the first AI-client truck (`sk8r.trucks.agy`, opt-in via `--ext agy`, with the dedicated `sk8r-agy-hook` console script), Markdown handoff/Pulse/Doctor/Setup hardening, and Windows Python 3.12 CI coverage.
+[Antigravity truck reference](code/trucks/agy.md) · [Antigravity user guide](using/antigravity.md) · [Recovery guide](using/recovery.md)
 
 ## v0.3.1
 
 `v0.3.1` at `24250dd` added safe local commits (`sk8r commit` over `CoreGit`) and explicit opt-in extension loading (`--ext` / `sk8r ext list|run` via `CoreConnection`).
 
-## v0.4.0 candidate
+## v0.3.0
 
-Adds core safety hardening (committed-but-unrecorded undo recovery markers, centralized private-state symlink/reparse protection, lock diagnostics, acyclic `sk8r.core`), the first Bucket 2 AI-client truck (`sk8r.trucks.agy`, opt-in via `--ext agy`, with the dedicated `sk8r-agy-hook` console script), Markdown handoff/Pulse/Doctor/Setup hardening, and Windows Python 3.12 CI coverage.
-[Antigravity truck reference](code/trucks/agy.md) · [Antigravity user guide](using/antigravity.md) · [Recovery guide](using/recovery.md)
-
-Pair `code-kasha/sk8r-docs` with the `v0.4.0` tag after Akash reviews and merges the release PR.
+`v0.3.0` at `c547b4a` pairs with [public docs at `3bd2ec7`](https://github.com/code-kasha/sk8r-docs/tree/3bd2ec75ed9834ff229f70a4c2699cfe4df2197b). The suite passed 49 tests on Python 3.11–3.13.

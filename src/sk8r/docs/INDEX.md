@@ -1,9 +1,10 @@
 # sk8r Docs Index
 
-These companion docs ship inside the `sk8r.docs` Python package (`src/sk8r/docs/`). They explain how `sk8r`'s core library is built, how it works, and where its honest limits are.
+These companion docs ship inside the `sk8r.docs` Python package (`src/sk8r/docs/`). They explain how `sk8r` is built, how it works, and where its honest limits are.
 
-**Scope of this repo:** `sk8r` is a zero-dependency Python 3.11+ library (`sk8r.core`) with a thin stdlib CLI (`sk8r.cli`). Python files stay comment-free and free of inner docstrings so the code reads cleanly; the conscious choices, ruled-out alternatives, Git/OS quirks, and test gaps live here instead — locked to the exact same commit as the code.
+**Scope of this repo:** `sk8r` is a zero-dependency Python 3.11+ library (`sk8r.core`) with a thin stdlib CLI (`sk8r.cli`) and opt-in client trucks (`sk8r.trucks`). Python files stay comment-free and free of inner docstrings so the code reads cleanly; the conscious choices, ruled-out alternatives, Git/OS quirks, and test gaps live here instead — locked to the exact same commit as the code.
 
+**AI agents:** start with [`agents.md`](agents.md), the short version.
 See the [licensing decision](licensing.md) for the MIT and Apache-2.0 release boundary.
 Use the [paired release checklist](releasing.md) to keep the code and public docs aligned.
 
@@ -62,7 +63,7 @@ print(sk8r.docs.read("code/core/git.md"))
 
 ## End-user task guides
 
-These walkthroughs cover the library and CLI workflows. Interactive chat prompts and AI-client truck wrappers belong in separate integrations.
+These walkthroughs cover the library and CLI workflows, and setting up each AI-client truck.
 
 | Guide | Topic |
 | --- | --- |
