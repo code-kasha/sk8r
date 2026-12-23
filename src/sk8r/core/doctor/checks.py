@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode)
+Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/doctor.md
 """
 
@@ -21,8 +21,6 @@ from sk8r.core.records.pulse_format import (
     parse_task_statuses,
 )
 from sk8r.core.settings import LoadedSettings, SettingsStore
-from sk8r.core.undo.history import load_active_history
-from sk8r.core.undo.verify import safe_backup_path, verify_backup
 
 MAX_DOCTOR_PLAN_BYTES = 262144
 
@@ -168,103 +166,4 @@ def check_records_readonly(
                 clean_next = sanitize_display_text(next_step) if next_step is not None else None
                 for warn in collect_pulse_warnings(rel, clean_in_prog, clean_next, parse_task_statuses(text)):
                     findings.append(DoctorFinding(f"records.{warn.code}", "tidy", "Pulse drift warning", warn.message, path=rel))
-    return findings
-
-
-def check_state_and_undo(state_dir: Path, *, quick: bool) -> list[DoctorFinding]:
-    findings: list[DoctorFinding] = []
-    locks_dir = state_dir / "locks"
-    if locks_dir.is_dir():
-        for lock_file in sorted(locks_dir.glob("*.lock")):
-            findings.append(
-                DoctorFinding(
-                    "state.lock_present",
-                    "tidy",
-                    "Workspace lockfile present",
-                    f"Lockfile `{lock_file.name}` is present in state folder.",
-                    path=str(lock_file),
-                    fix_hint="Wait for any active sk8r command to finish, or remove a stale lockfile if nothing is running.",
-                )
-            )
-
-    unfinished_dir = state_dir / "unfinished"
-    if unfinished_dir.is_dir():
-        parts = sorted(unfinished_dir.glob("*.part"))
-        if parts:
-            findings.append(
-                DoctorFinding(
-                    "state.unfinished_writes",
-                    "tidy",
-                    "Unfinished preserved writes",
-                    f"{len(parts)} preserved unfinished write file(s) found in `{unfinished_dir}`.",
-                    path=str(unfinished_dir),
-                )
-            )
-
-    if quick:
-        return findings
-
-    undo_dir = state_dir / "undo"
-    history_file = undo_dir / "history.jsonl"
-    last_good_file = undo_dir / "history.last_good.jsonl"
-    backups_dir = state_dir / "backups"
-    history_link = False
-    backups_link = False
-    for target_path, label in (
-        (history_file, "Undo history file"),
-        (last_good_file, "Undo backup history file"),
-        (backups_dir, "Undo backups directory"),
-    ):
-        if is_link_or_reparse(target_path):
-            backups_link = backups_link or target_path == backups_dir
-            history_link = history_link or target_path != backups_dir
-            findings.append(
-                DoctorFinding(
-                    "undo.symlink",
-                    "broken",
-                    f"{label} is a link",
-                    f"`{target_path}` is a symlink or reparse point, which sk8r refuses.",
-                    path=str(target_path),
-                )
-            )
-    if history_link:
-        return findings
-    if not history_file.exists() and last_good_file.exists():
-        findings.append(
-            DoctorFinding(
-                "undo.missing_history",
-                "broken",
-                "Missing undo history",
-                "Active `history.jsonl` is missing while `history.last_good.jsonl` is present.",
-                path=str(history_file),
-            )
-        )
-        return findings
-    if history_file.exists():
-        active, damaged = load_active_history(history_file, last_good_file)
-        if damaged:
-            findings.append(
-                DoctorFinding(
-                    "undo.damaged_history",
-                    "broken",
-                    "Damaged undo history",
-                    f"{len(damaged)} unreadable entry/entries in undo history.",
-                    path=str(history_file),
-                )
-            )
-        if not backups_link:
-            for rec in active:
-                if rec.kind in ("modified", "deleted") or (rec.kind == "appended" and not rec.is_bounded_append):
-                    bpath = safe_backup_path(backups_dir, rec.backup_name)
-                    ok, _, err = verify_backup(bpath, rec.before_sha256)
-                    if not ok:
-                        findings.append(
-                            DoctorFinding(
-                                "undo.backup_invalid",
-                                "broken",
-                                "Missing or corrupt undo backup",
-                                f"Backup for `{rec.relative_path}` failed check ({err}).",
-                                path=rec.relative_path,
-                            )
-                        )
     return findings

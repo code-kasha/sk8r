@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode)
+Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/safewrite.md
 """
 
@@ -11,7 +11,13 @@ import os
 from collections.abc import Callable
 from pathlib import Path
 
-from sk8r.core.errors import BackupError, BackupVerificationError, ConcurrentChangeError
+from sk8r.core.errors import (
+    BackupError,
+    BackupVerificationError,
+    ConcurrentChangeError,
+    NonRegularFileError,
+)
+from sk8r.core.paths import assert_safe_private_path, ensure_private_dir
 from sk8r.core.safewrite.snapshot import FileSnapshot, fsync_directory, sha256_bytes
 
 
@@ -38,21 +44,24 @@ def write_verified_backup(
     expected_digest: str,
     verifier: Callable[[Path, bytes, str], object] | None = None,
 ) -> Path:
+    state_dir = backups_dir.parent
     try:
-        backups_dir.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
+        ensure_private_dir(state_dir, backups_dir)
+    except (OSError, NonRegularFileError) as exc:
         raise BackupError(
             f"sk8r: can't prepare backup folder `{backups_dir}`: {exc}.",
             message_id="core.09d",
         ) from exc
 
-    backup_path = backups_dir / f"{record_id}{suffix}"
-    temp_backup = backups_dir / f".{record_id}{suffix}.tmp"
+    backup_path = assert_safe_private_path(state_dir, backups_dir / f"{record_id}{suffix}", check_target=True)
+    temp_backup = assert_safe_private_path(state_dir, backups_dir / f".{record_id}{suffix}.tmp", check_target=True)
     try:
-        with temp_backup.open("wb") as handle:
+        fd = os.open(temp_backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "wb") as handle:
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
+        assert_safe_private_path(state_dir, backup_path, check_target=True)
         os.replace(temp_backup, backup_path)
         fsync_directory(backups_dir)
     except OSError as exc:
@@ -99,10 +108,15 @@ def backup_existing_file(
 
 
 def preserve_unfinished_bytes(unfinished_dir: Path, record_id: str, content: bytes) -> Path | None:
+    state_dir = unfinished_dir.parent
     try:
-        unfinished_dir.mkdir(parents=True, exist_ok=True)
-        preserved = unfinished_dir / f"{record_id}.part"
-        with preserved.open("wb") as handle:
+        ensure_private_dir(state_dir, unfinished_dir)
+    except (OSError, NonRegularFileError):
+        return None
+    preserved = assert_safe_private_path(state_dir, unfinished_dir / f"{record_id}.part", check_target=True)
+    try:
+        fd = os.open(preserved, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "wb") as handle:
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())

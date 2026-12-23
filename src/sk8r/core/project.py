@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode)
+Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/project.md
 """
 
@@ -20,7 +20,6 @@ from sk8r.core.safewrite import SafeFileWriter
 from sk8r.core.settings import LoadedSettings, SettingsStore
 from sk8r.core.setup import SetupEngine
 from sk8r.core.undo import UndoStore
-from sk8r.handoff import HandoffService, get_storage_backend
 
 
 class Project:
@@ -57,6 +56,7 @@ class Project:
             state_dir=self.state_dir,
             writer=self.writer,
         )
+        self.writer.add_preflight_callback(self.undo.preflight_record)
         self.writer.add_commit_callback(self.undo.record_receipt)
         self.setup = SetupEngine(
             self.project_root,
@@ -120,26 +120,6 @@ class Project:
             catalogue=self.catalogue,
             local_mode=self.local_mode,
         )
-
-    def handoffs(
-        self,
-        *,
-        handoffs_path: str | None = None,
-        backend: str = "markdown",
-    ) -> HandoffService:
-        resolved_handoffs = handoffs_path
-        if resolved_handoffs is None:
-            loaded = self.load_settings()
-            resolved_handoffs = str(loaded.get("project", "handoffs"))
-        factory = get_storage_backend(backend)
-        storage = factory(
-            self.project_root,
-            handoffs_rel=resolved_handoffs,
-            state_dir=self.state_dir,
-            writer=self.writer,
-            local_mode=self.local_mode,
-        )
-        return HandoffService(storage)
 
     def git(self, *, timeout_seconds: float = 15.0) -> CoreGit:
         return CoreGit.discover(self.project_root, timeout_seconds=timeout_seconds)

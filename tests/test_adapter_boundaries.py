@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Helium
-Reviewed by: Gemini 4 Helium
+Reviewed by: Gemini 4 Helium, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), GPT-6.3 Astra, Claude Opus 5.5, Claude Opus 5.6
 Date: 2026-12-23
 Docs: src/sk8r/docs/code/core/connection.md
 """
@@ -123,7 +123,7 @@ class AdapterAndBoundaryTests(unittest.TestCase):
 
         store_b = UndoStore(self.root, state_dir=self.state, writer=writer)
         duplicate = store_b.record_receipt(receipt)
-        self.assertIsNotNone(duplicate)
+        self.assertIsNone(duplicate)
 
         plan = store_a.plan_undo()
         called = False
