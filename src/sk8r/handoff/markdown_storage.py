@@ -10,7 +10,12 @@ from __future__ import annotations
 import stat
 from pathlib import Path
 
-from sk8r.core.errors import HandoffError, HandoffNotFoundError, NonRegularFileError, SymlinkRefusedError
+from sk8r.core.errors import (
+    HandoffError,
+    HandoffNotFoundError,
+    NonRegularFileError,
+    SymlinkRefusedError,
+)
 from sk8r.core.paths import resolve_project_path, resolve_state_dir
 from sk8r.core.safewrite import SafeFileWriter
 from sk8r.handoff.markdown_codec import (

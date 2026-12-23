@@ -12,7 +12,7 @@ import json
 import os
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -114,7 +114,7 @@ class HandoffTests(unittest.TestCase):
             storage = MarkdownHandoffStorage(root, state_dir=state)
             service = HandoffService(storage)
 
-            t1 = datetime(2026, 12, 23, 10, 0, 0, tzinfo=timezone.utc)
+            t1 = datetime(2026, 12, 23, 10, 0, 0, tzinfo=UTC)
             t2 = t1 + timedelta(minutes=5)
             first = service.create(
                 from_actor="gemini-4-neon",
