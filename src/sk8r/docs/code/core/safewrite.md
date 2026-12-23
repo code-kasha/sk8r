@@ -6,7 +6,7 @@
 
 Every project write is treated as reversible and potentially racing against a human editor or another process: unsafe paths, symlinks/junctions, and non-regular files are refused, existing files are backed up and read-back verified before mutation, stale snapshots reject overwrites while preserving unfinished bytes, and `on_commit` callbacks fire only after completed non-local mutations.
 
-**Layout:** Package (`safewrite/`) divided by mutation primitive — lockfile (`lock.py`), snapshots/digests (`snapshot.py`), verified backups (`backup.py`), unlocked dir/delete ops (`file_ops.py`), atomic staged replacement (`atomic.py`), O(chunk) in-place append (`append.py`), and the `SafeFileWriter` facade (`writer.py`).
+**Layout:** Package (`safewrite/`) divided by mutation primitive — lockfile (`lock.py`) and its diagnosis (`lock_info.py`), snapshots/digests (`snapshot.py`), verified backups (`backup.py`), unlocked dir/delete ops (`file_ops.py`), atomic staged replacement (`atomic.py`), O(chunk) in-place append (`append.py`), and the `SafeFileWriter` facade (`writer.py`).
 
 ## Minimal runnable example
 
@@ -42,10 +42,11 @@ with TemporaryDirectory() as folder:
 
 ## Reading order & file guide
 
-Read the eight implementation files in this order:
+Read the nine implementation files in this order:
 
 1. `os_lock.py` — OS-managed non-blocking lock primitives (`WIN_LOCK_OFFSET`, `try_lock_fd()`, `unlock_fd()`, `read_lock_bytes()`) using `fcntl.flock` on POSIX and `msvcrt.locking` at byte offset `65536` on Windows (`SW-D5`).
-2. `lock.py` — `WorkspaceLock` (OS-managed crash-releasing lockfile acquisition, JSON identity stamp, and release) and `inspect_lock_file()`. Keep lockfile acquisition fail-fast by default (`SW-D5`).
+2. `lock_info.py` — Lockfile parsing and diagnosis: `inspect_lock_file()`, `describe_lock_bytes()`, and `held_by_older_version()`. Advise deleting a lockfile only when nothing else can clear it (`SW-D5`).
+2. `lock.py` — `WorkspaceLock` (OS-managed crash-releasing lockfile acquisition, JSON identity stamp, and release). Keep lockfile acquisition fail-fast by default (`SW-D5`).
 2. `snapshot.py` — Frozen dataclasses (`FileSnapshot`, `WriteReceipt`), `snapshot_file()`, hashing/tail-digest helpers, `clear_readonly()`, and `fsync_directory()`. Keep torn-read detection (`Q3`) and symlink/regular-file checks (`SW-D6`) intact.
 3. `backup.py` *(high-stakes durability layer)* — `verify_backup_file()`, `write_verified_backup()`, `backup_existing_file()`, and `preserve_unfinished_bytes()`.
    - **Invariants:** Backups are always staged to a temp file, `fsync`ed, atomically renamed, and read-back verified by length and SHA-256 before any target file is mutated (`SW-D2`).
@@ -72,8 +73,13 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
 | `try_lock_fd` | `os_lock.py` | SW-D5 |
 | `unlock_fd` | `os_lock.py` | SW-D5 |
 | `read_lock_bytes` | `os_lock.py` | SW-D5 |
-| `MAX_LOCK_BYTES` | `lock.py` | SW-D5 |
-| `inspect_lock_file` | `lock.py` | SW-D5, Q6 |
+| `MAX_LOCK_BYTES` | `lock_info.py` | SW-D5 |
+| `OS_LOCK_MARK` | `lock_info.py` | SW-D5 |
+| `RELEASED_STAMP` | `lock_info.py` | SW-D5 |
+| `current_pid_namespace` | `lock_info.py` | SW-D5 |
+| `describe_lock_bytes` | `lock_info.py` | SW-D5 |
+| `inspect_lock_file` | `lock_info.py` | SW-D5, Q6 |
+| `held_by_older_version` | `lock_info.py` | SW-D5 |
 | `WorkspaceLock` | `lock.py` | SW-D1, SW-D5 |
 | `WorkspaceLock.acquire` | `lock.py` | SW-D5, Q6 |
 | `WorkspaceLock.release` | `lock.py` | SW-D5 |
@@ -116,7 +122,7 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
 
 ### SW-D1: Eight files by mutation primitive with a narrow public facade
 
-- **Where:** `os_lock.py`, `lock.py`, `snapshot.py`, `backup.py`, `file_ops.py`, `atomic.py`, `append.py`, `writer.py`, `__init__.py`.
+- **Where:** `os_lock.py`, `lock_info.py`, `lock.py`, `snapshot.py`, `backup.py`, `file_ops.py`, `atomic.py`, `append.py`, `writer.py`, `__init__.py`.
 - **Problem:** Placing locking, file snapshotting, backup verification, in-place append logic, and full-file staged replacement in one file blurs distinct safety boundaries and breaches the repository's file-size ceiling; splitting to one file per symbol scatters tightly paired helpers across many tiny files.
 - **Chosen design:** Organize into seven single-responsibility modules — lockfile (`lock.py`), snapshots/digests (`snapshot.py`), verified backups (`backup.py`), unlocked dir/delete ops (`file_ops.py`), atomic staged replacement (`atomic.py`), O(chunk) in-place append (`append.py`), and `SafeFileWriter` orchestration (`writer.py`) — with `__init__.py` re-exporting only the public writer, lock, dataclasses, and snapshot/digest helpers. `[Intent]`
 - **Ruled out:** A single monolithic `safewrite.py` (exceeds the repository's 300-line file limit and mixes atomic replacement with in-place append rollback), or one-file-per-symbol layouts (splits tightly coupled pairs such as `FileSnapshot` and `snapshot_file`).
@@ -177,17 +183,21 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
 
 ### SW-D5: OS-managed crash-releasing lockfile (`flock` / `msvcrt.locking`) with caller timeout and `lock_held` opt-in
 
-- **Where:** `os_lock.py` (`WIN_LOCK_OFFSET`, `try_lock_fd`, `unlock_fd`, `read_lock_bytes`), `lock.py` (`WorkspaceLock`, `inspect_lock_file`), `writer.py` (`SafeFileWriter.lock`, `SafeFileWriter.write_bytes`, `SafeFileWriter.write_text`, `SafeFileWriter.append_bytes`, `SafeFileWriter.ensure_dir`, `SafeFileWriter.remove_file`).
+- **Where:** `os_lock.py` (`WIN_LOCK_OFFSET`, `try_lock_fd`, `unlock_fd`, `read_lock_bytes`), `lock_info.py` (`inspect_lock_file`, `describe_lock_bytes`, `held_by_older_version`), `lock.py` (`WorkspaceLock`), `writer.py` (`SafeFileWriter.lock`, `SafeFileWriter.write_bytes`, `SafeFileWriter.write_text`, `SafeFileWriter.append_bytes`, `SafeFileWriter.ensure_dir`, `SafeFileWriter.remove_file`).
 - **Problem:** Concurrent `sk8r` commands or threads writing to the same workspace can interleave snapshots, backups, and replacements; exclusive-create lockfiles (`O_CREAT | O_EXCL`) survive hard process termination (`SIGKILL` / `TerminateProcess`) and permanently block later runs. Meanwhile, multi-step core operations (such as undo or setup) need to hold the workspace `"write"` lock across several `SafeFileWriter` calls without deadlocking on themselves.
 - **Chosen design:**
-  - `WorkspaceLock.acquire()` validates private-state paths, opens a persistent `state_dir/locks/<name>.lock` with `O_CREAT | O_RDWR` (and `O_NOFOLLOW` on POSIX), and acquires a non-blocking OS-managed lock via `try_lock_fd()` (`fcntl.flock(LOCK_EX | LOCK_NB)` on POSIX, `msvcrt.locking(LK_NBLCK, 1)` at `WIN_LOCK_OFFSET = 65536` on Windows so unbuffered diagnostic reads of bytes `0..4095` via `read_lock_bytes()` succeed while locked).
-  - Once locked, it truncates and writes JSON identity metadata (`id`, `pid`, `host`, `os`, `pid_ns`, `time_ns`) and calls `os.fsync()`. On contention, it closes its FD and polls every `poll_interval` (`0.01s`) until `time.monotonic() >= deadline`, then calls `inspect_lock_file()` and raises `LockBusyError` with structured diagnostics (`state`, `pid`, `host`, `guidance`).
-  - `release()` truncates the lockfile to 0 bytes (idle state, ignored by `Doctor`), releases the OS lock via `unlock_fd()`, and closes the FD without unlinking the persistent lockfile (eliminating both the POSIX `flock`+`unlink` race and Windows open-handle unlink failures).
+  - `WorkspaceLock.acquire()` validates private-state paths, creates `state_dir/locks/<name>.lock` with `O_CREAT | O_EXCL`, or opens the existing one (`O_RDWR`, with `O_NOFOLLOW` on POSIX), and acquires a non-blocking OS-managed lock via `try_lock_fd()` (`fcntl.flock(LOCK_EX | LOCK_NB)` on POSIX, `msvcrt.locking(LK_NBLCK, 1)` at `WIN_LOCK_OFFSET = 65536` on Windows so unbuffered diagnostic reads of bytes `0..4095` via `read_lock_bytes()` succeed while locked).
+  - sk8r 0.4.0 and earlier hold the lock by the lockfile existing, without an OS lock. A stamp without `"lock":"os"` comes from such a version, so `held_by_older_version()` reports busy unless that process is confirmed dead or the stamp is malformed. An existing empty lockfile is reread for up to `0.05s`, because an older version creates the file before writing its stamp. `[Tested: test_lock_waits_for_older_version_and_leaves_no_lockfile_behind]`
+  - On POSIX it then confirms that the path still names the file it locked, and retries if another command removed or replaced it.
+  - Once locked, it truncates and writes JSON identity metadata (`lock`, `id`, `pid`, `host`, `os`, `pid_ns`, `time_ns`) and calls `os.fsync()`. On contention, it closes its FD and polls every `poll_interval` (`0.01s`) until `time.monotonic() >= deadline`, then calls `inspect_lock_file()` and raises `LockBusyError` with structured diagnostics (`state`, `pid`, `host`, `guidance`).
+  - `release()` writes `RELEASED_STAMP` (idle state, ignored by `Doctor`) and removes the lockfile, so older versions aren't blocked by a leftover. POSIX unlinks while still holding the OS lock, and only if the path still names the locked file; the check after locking closes the `flock`+`unlink` race. Windows unlinks after closing, for up to 10 tries while the released stamp is still there; it refuses to delete a file another command has open. `[Tested: test_release_keeps_a_lockfile_that_replaced_the_original]`
   - `SafeFileWriter.write_bytes()`, `write_text()`, `ensure_dir()`, and `remove_file()` accept `lock_held: bool = False`, using `nullcontext()` when a caller already holds `writer.lock("write")`. `[Intent]` `[Tested: test_lock_contention_readonly_replace_and_concurrent_appends]` `[Tested: test_os_lock_releases_immediately_after_subprocess_hard_kill]`
-- **Ruled out:** `O_CREAT | O_EXCL` lockfiles with manual stale removal (leaves stale locks on hard crashes and risks Windows open-handle orphan locks on release).
+- **Ruled out:** Keeping an emptied lockfile after release (0.4.0 reads it as malformed and refuses every write), and `O_CREAT | O_EXCL` lockfiles with manual stale removal (leaves stale locks on hard crashes and risks Windows open-handle orphan locks on release).
 - **Evidence:** `test_os_lock_releases_immediately_after_subprocess_hard_kill` kills a subprocess holding `WorkspaceLock` and confirms immediate re-acquisition with `timeout_seconds=0.0`; `test_lock_contention_readonly_replace_and_concurrent_appends` confirms immediate `LockBusyError` when `lock_timeout_seconds=0.0` and serialized completion across 6 worker threads when `lock_timeout_seconds=5.0`. `[Tested: test_os_lock_releases_immediately_after_subprocess_hard_kill]` `[Tested: test_lock_contention_readonly_replace_and_concurrent_appends]`
 - **Limits & failure modes:**
   - OS kernel locks are per-host, per-OS: mixed native-Windows + WSL processes or network filesystems (SMB/NFS) remain best-effort. `[OS behavior]` `[Untested]`
+  - Deleting the lockfile by hand while a command runs lets a second command in on POSIX; Windows refuses the deletion. Guidance suggests deletion only for a link or a stamp from 0.4.0 or earlier.
+  - After a crash of this version, the leftover stamp still blocks 0.4.0 until this version writes again. An older version that stalls for more than `0.05s` between creating and stamping its lockfile isn't detected. `[Untested]`
   - `WorkspaceLock` coordinates only callers sharing the same `state_dir/locks/<name>.lock`; external editors and Git processes ignore it.
   - `append_bytes()` does not accept `lock_held`, so invoking it while already holding `writer.lock("write")` will raise `LockBusyError` (or block until timeout). `[Untested]`
 

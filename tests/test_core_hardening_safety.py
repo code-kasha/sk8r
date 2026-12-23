@@ -258,7 +258,7 @@ class CoreHardeningSafetyTests(unittest.TestCase):
 
             with WorkspaceLock(lock_path, timeout_seconds=0.0):
                 self.assertEqual(inspect_lock_file(lock_path)["pid"], os.getpid())
-            self.assertEqual(inspect_lock_file(lock_path)["state"], "idle")
+            self.assertEqual(inspect_lock_file(lock_path)["state"], "absent")
             self.assertEqual(
                 [f for f in Doctor(root, state_dir=state).run(quick=True).tidy if f.code == "state.lock_present"],
                 [],
