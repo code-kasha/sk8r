@@ -1,6 +1,6 @@
 # Save a change and undo it safely
 
-*Scope: this walkthrough shows the end-user flow powered by `sk8r.core`. `SafeFileWriter` and `UndoStore` ship today (see [`code/core/safewrite.md`](../code/core/safewrite.md) and [`code/core/undo.md`](../code/core/undo.md)); interactive chat/CLI prompts and non-code checkpoint folders below are planned separately.*
+This guide covers saving changes, previewing undo, and checking recovery findings with `sk8r doctor`.
 
 If an undo entry lacks a required checksum, sk8r reports damaged history and skips that file,
 including earlier changes to it. Other files can still be restored. If you save during a restore,
@@ -43,6 +43,27 @@ alone and still remove the unchanged packing list. Check the result for each fil
 itinerary and the Pulse together. Restoring an older file does not decide which day you now want to travel.
 
 The [undo module doc](../code/core/undo.md) shows how to preview a partial recovery in a temporary folder.
+
+## If the file changed but undo recording failed
+
+Read the error message before retrying. A failure during the undo preflight stops the write.
+An error that says the file **was updated** means the change is already on disk. Repeating
+an append in that case could add the same text twice.
+
+1. Open the affected file and verify what landed. Keep a copy of the current file and any
+   backup or recovery marker named in the error. An append backup may contain only the
+   appended text.
+2. Run `sk8r doctor` with the same project and state directory. If the primary record could
+   not be saved, Doctor reports any unresolved marker as `undo.unresolved_recovery`. A marker
+   blocks undo across the affected path. If sk8r could not save a marker, use the original
+   error to identify the change.
+3. Resolve the discrepancy using the current file, any verified backup, and the changes you
+   intend to keep. Clear a marker only after verifying the affected file and saving any evidence
+   you need. Review a fresh `sk8r undo preview` before restoring anything.
+
+If the error says the primary history was recorded and only the backup history failed, the
+primary record is already available for preview. Python callers can distinguish these cases
+using `UndoError.details`. The CLI describes the outcome in the error message.
 
 ## If your project contains photos or documents
 
