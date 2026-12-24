@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Gemini Helium (High)
-Date: 2026-12-23
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/doctor.md
 """
 
@@ -17,6 +17,7 @@ from sk8r.core.paths import is_link_or_reparse, resolve_project_path
 from sk8r.core.records.models import sanitize_display_text
 from sk8r.core.records.pulse_format import (
     collect_pulse_warnings,
+    is_utf8_text,
     parse_pulse_block,
     parse_task_statuses,
 )
@@ -147,6 +148,18 @@ def check_records_readonly(
             except OSError as exc:
                 findings.append(
                     DoctorFinding("records.plan_unreadable", "broken", f"Unreadable `{rel}`", f"Can't read `{rel}`: {exc}.", path=rel)
+                )
+                continue
+            if not is_utf8_text(raw, complete=len(raw) < MAX_DOCTOR_PLAN_BYTES):
+                findings.append(
+                    DoctorFinding(
+                        "records.plan_unreadable",
+                        "broken",
+                        f"Unreadable `{rel}`",
+                        f"`{rel}` isn't UTF-8 text, so sk8r can't read or update it.",
+                        path=rel,
+                        fix_hint=f"Open `{rel}` in your editor and save it as UTF-8.",
+                    )
                 )
                 continue
             found, in_prog, next_step, _ = parse_pulse_block(text)

@@ -48,6 +48,7 @@ with TemporaryDirectory() as folder:
 | `PulseState` | `models.py` | REC-D1, REC-D2 |
 | `PulseState.format_line` | `models.py` | REC-D1, Q1 |
 | `LogEntry` | `models.py` | REC-D1, REC-D3 |
+| `is_utf8_text` | `pulse_format.py` | REC-D1, REC-D2 |
 | `parse_pulse_block` | `pulse_format.py` | REC-D1, Q2 |
 | `extract_preserved_pulse_lines` | `pulse_format.py` | REC-D1, Q2 |
 | `render_pulse_section` | `pulse_format.py` | REC-D1, REC-D2 |
@@ -77,7 +78,7 @@ with TemporaryDirectory() as folder:
 - **Where:** `read_pulse.py`, `update_pulse.py`, `store.py`.
 - **Problem:** Hand-edited `TODO.md` files can drift from `## Pulse`. Blocking commits on drift obstructs work, repeating identical warnings creates noise, and reading unbounded files risks high memory use.
 - **Chosen design:** `read_pulse_action()` caps reads at `max_pulse_bytes` (`16384`) and `max_plan_bytes` (`262144`), always sets `can_commit=True`, and deduplicates identical warning signatures per `chat_id` in `state_dir/pulse_notices.json` until `new_chat=True` or warnings change. `update_pulse_action()` validates single-line items, snapshots `plan_file`, splices only `## Pulse`, and writes via `SafeFileWriter`. `[Intent]` `[Tested: test_hand_edited_pulse_warns_once_sanitizes_and_never_blocks_commits]` `[Tested: test_all_seven_core_parts_work_together_in_isolated_worktree]`
-- **Limits & failure modes:** A `## Pulse` starting past `16384` bytes reads as `missing_pulse`; `read_pulse()` writes `pulse_notices.json` on warning transitions. `[Untested]`
+- **Limits & failure modes:** A `## Pulse` starting past `16384` bytes reads as `missing_pulse`; a plan that isn't UTF-8 gives `unreadable_plan` instead `[Tested: test_unreadable_plan_is_not_called_a_missing_pulse]`; `read_pulse()` writes `pulse_notices.json` on warning transitions. `[Untested]`
 
 ### REC-D3: Append-only canonical logs and reverse-seek bounded tail reads
 

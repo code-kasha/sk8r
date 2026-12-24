@@ -1,12 +1,13 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (High)
-Date: 2026-12-23
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/records.md
 """
 
 from __future__ import annotations
 
+import codecs
 import re
 
 from sk8r.core.records.models import PulseWarning
@@ -16,6 +17,14 @@ _ONEOFF_ID_RE = re.compile(r"^(o[1-9][0-9]*)\b(?::|\s+)?(.*)$")
 _TASK_REF_RE = re.compile(r"\b((?=[A-Za-z0-9._-]*\d)[A-Za-z][A-Za-z0-9._-]*)\b")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+
+
+def is_utf8_text(raw: bytes, *, complete: bool) -> bool:
+    try:
+        codecs.getincrementaldecoder("utf-8")().decode(raw, final=complete)
+    except UnicodeDecodeError:
+        return False
+    return True
 
 
 def _update_fence_state(line: str, fence: tuple[str, int] | None) -> tuple[str, int] | None:

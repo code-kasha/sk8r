@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/records.md
 """
 
@@ -14,6 +14,7 @@ from sk8r.core.errors import LockBusyError, Sk8rError
 from sk8r.core.records.models import PulseState, PulseWarning, sanitize_display_text
 from sk8r.core.records.pulse_format import (
     collect_pulse_warnings,
+    is_utf8_text,
     parse_pulse_block,
     parse_task_statuses,
 )
@@ -83,12 +84,15 @@ def read_pulse_action(
         )
 
     with plan_file.open("rb") as handle:
-        head_text = handle.read(max_pulse_bytes).decode("utf-8", errors="replace")
+        head = handle.read(max_pulse_bytes)
+    head_text = head.decode("utf-8", errors="replace")
     found, raw_in_progress, raw_next, _ = parse_pulse_block(head_text)
     clean_in_progress = tuple(sanitize_display_text(item) for item in raw_in_progress)
     clean_next = sanitize_display_text(raw_next) if raw_next is not None else None
 
-    if not found:
+    if not found and not is_utf8_text(head, complete=len(head) < max_pulse_bytes):
+        warnings = [PulseWarning("unreadable_plan", f"`{plan_rel}` isn't UTF-8 text, so sk8r can't read its Pulse.")]
+    elif not found:
         warnings = [PulseWarning(code="missing_pulse", message=f"`{plan_rel}` has no Pulse section.")]
     else:
         statuses: dict[str, bool] | None = None
