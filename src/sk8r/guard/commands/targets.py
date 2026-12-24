@@ -109,6 +109,8 @@ def _check_exact_path(
     if not same_path(resolved, path):
         candidates.append(resolved)
     for candidate in candidates:
+        if not is_destination and is_ancestor(candidate, Path.home().resolve(strict=False)):
+            return _stop(f"`{raw}` would delete or move the home folder or a parent of it.", raw)
         if ctx.project_root is not None:
             if not is_destination and is_ancestor(candidate, ctx.project_root):
                 return _stop(f"`{raw}` would delete or move the project folder.", raw)
