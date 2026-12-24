@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/claude.md
@@ -72,6 +72,22 @@ class ClaudeCommandsTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name).resolve()
         self.repo = _policy_repo(self.base / "repo")
+
+    def test_commands_protect_the_guard_files_of_every_tool(self) -> None:
+        for name in (".codex/hooks.json", ".opencode/plugins/sk8r.js", ".agents/plugins/sk8r/hooks.json"):
+            path = self.repo / name
+            path.parent.mkdir(parents=True)
+            path.write_text("{}\n", encoding="utf-8")
+            for command in (f"rm {name}", f"rm -rf {name.split('/')[0]}", f"rm {path.parent.as_posix()}/*"):
+                with self.subTest(command=command):
+                    payload = {
+                        "hook_event_name": "PreToolUse",
+                        "tool_name": "Bash",
+                        "tool_input": {"command": command},
+                        "cwd": str(self.repo),
+                    }
+                    code, answer, _ = _run_hook(payload, self.repo)
+                    self.assertEqual((code, answer["hookSpecificOutput"]["permissionDecision"]), (0, "deny"))
 
     def test_pre_tool_use_checks_commands_without_git(self) -> None:
         allow_payload = {

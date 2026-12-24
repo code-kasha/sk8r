@@ -20,9 +20,8 @@ from sk8r.guard.commands import check_command
 from sk8r.guard.policy.loader import is_active_member, load_agent_policy
 from sk8r.guard.policy.paths import evaluate_target_path
 from sk8r.guard.watch import check_rule_changes, check_session_rules, record_rule_state
-from sk8r.trucks._guard_files import is_guard_file, is_same_file
+from sk8r.trucks._guard_files import GUARD_FILES, is_guard_file, is_same_file
 from sk8r.trucks.agy.hook import handle_session_start as shared_session_start
-from sk8r.trucks.claude.config import MANAGED_FILES
 from sk8r.trucks.claude.targets import (
     find_session_root,
     resolve_write_target,
@@ -71,7 +70,7 @@ def _handle_shell_pre_tool_use(payload: dict[str, Any], tool_name: str) -> dict[
         shell=tool_name.lower(),
         cwd=cwd,
         project_root=root,
-        protected_files=MANAGED_FILES,
+        protected_files=GUARD_FILES,
     )
     if not decision.allowed:
         return _deny(decision.reason, decision.next_step)
@@ -141,7 +140,7 @@ def handle_post_tool_use(payload: dict[str, Any]) -> tuple[int, str]:
         return 0, ""
     if root is None or not (os.path.lexists(root / "sk8r.toml") or os.path.lexists(root / ".git")):
         return 0, ""
-    changed = check_rule_changes(root, MANAGED_FILES)
+    changed = check_rule_changes(root, GUARD_FILES)
     if not changed:
         return 0, ""
     names = ", ".join(changed)
@@ -161,7 +160,7 @@ def handle_session_start(payload: dict[str, Any]) -> dict[str, Any]:
     try:
         root = _session_root(payload)
         if root is not None and (os.path.lexists(root / "sk8r.toml") or os.path.lexists(root / ".git")):
-            record_rule_state(root, MANAGED_FILES)
+            record_rule_state(root, GUARD_FILES)
             drifted = check_session_rules(root)
             if drifted:
                 names = ", ".join(drifted)
