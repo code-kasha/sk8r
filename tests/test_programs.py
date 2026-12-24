@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: pending
+Reviewed by: GPT-6.3 Astra
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/programs.md
 """

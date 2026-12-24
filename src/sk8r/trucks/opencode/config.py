@@ -1,5 +1,5 @@
 """
-Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon
+Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (Medium), GPT-6.3 Astra, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/opencode.md
@@ -32,7 +32,7 @@ PROTECTED_FILES = (
 _PLUGIN_TEMPLATE = """import { execFile } from "node:child_process"
 import { accessSync, constants, existsSync, readlinkSync, realpathSync, statSync } from "node:fs"
 import { homedir } from "node:os"
-import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import { delimiter, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path"
 
 const HOOK = __HOOK__
 const TIMEOUT = __TIMEOUT__
@@ -84,6 +84,7 @@ function parents(path) {
 
 function route(path) {
   const steps = []
+  const links = []
   const seen = new Set([path])
   for (const current of seen) {
     if (seen.size > 40) throw new Error("too many links: " + path)
@@ -95,10 +96,11 @@ function route(path) {
       } catch {
         continue
       }
+      links.push(step)
       seen.add(resolve(dirname(step), target, relative(step, current)))
     }
   }
-  return steps
+  return { steps, links }
 }
 
 function isSame(one, other) {
@@ -108,15 +110,20 @@ function isSame(one, other) {
 
 function projectFolder(start, home) {
   const folders = parents(start).filter((folder) => dirname(folder) !== folder && !contains(folder, home))
-  const marked = folders.filter((folder) => [".git", "sk8r.toml"].some((name) => existsSync(join(folder, name))))
-  return marked.at(-1) ?? (folders.includes(start) ? start : null)
+  for (const name of [".git", "sk8r.toml"]) {
+    const found = folders.filter((folder) => existsSync(join(folder, name))).at(-1)
+    if (found) return found
+  }
+  return folders.includes(start) ? start : null
 }
 
 function isSupplied(program, starts, roots) {
   try {
-    if (starts.some((start) => isSame(dirname(program), start))) return true
-    const steps = new Set([...route(program), ...parents(realpathSync.native(program))])
-    return [...steps].some((step) => roots.some((root) => isSame(step, root)))
+    const final = realpathSync.native(program)
+    const { steps, links } = route(program)
+    const placed = [program, final, ...links].map((place) => dirname(place))
+    if (placed.some((folder) => starts.some((start) => isSame(folder, start)))) return true
+    return [...new Set([...steps, ...parents(final)])].some((step) => roots.some((root) => isSame(step, root)))
   } catch {
     return true
   }
@@ -130,7 +137,7 @@ function findHook(folders) {
   const roots = starts.map((start) => projectFolder(start, home)).filter(Boolean)
   for (const raw of (process.env.PATH ?? "").split(delimiter)) {
     const entry = raw.trim().replace(/^"|"$/g, "")
-    if (!isAbsolute(entry)) continue
+    if (!isAbsolute(entry) || (process.platform === "win32" && parse(entry).root.length < 3)) continue
     const program = join(entry, process.platform === "win32" ? HOOK + ".exe" : HOOK)
     try {
       if (!statSync(program).isFile()) continue

@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: pending
+Reviewed by: GPT-6.3 Astra
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/programs.md
 """
@@ -21,17 +21,18 @@ def _tidy(path: Path) -> Path:
     return path
 
 
-def _route(path: Path) -> Iterator[Path]:
+def _route(path: Path) -> Iterator[tuple[Path, bool]]:
     path = _tidy(path)
     pending, seen = [path], {path}
     while pending:
         current = pending.pop()
         for step in (current, *current.parents):
-            yield step
             try:
                 target = os.readlink(step)
             except (OSError, ValueError):
+                yield step, False
                 continue
+            yield step, True
             following = _tidy(step.parent / target / current.relative_to(step))
             if following not in seen:
                 if len(seen) > _MAX_LINKS:
@@ -40,30 +41,20 @@ def _route(path: Path) -> Iterator[Path]:
                 pending.append(following)
 
 
-def _is_outside(path: Path, roots: tuple[Path, ...]) -> bool:
+def _is_supplied_by(program: Path, starts: tuple[Path, ...], roots: tuple[Path, ...]) -> bool:
     try:
-        resolved = path.resolve(strict=True)
-        steps = dict.fromkeys((resolved, *resolved.parents, *_route(path)))
-        return not any(os.path.samefile(step, root) for step in steps for root in roots)
-    except (OSError, RuntimeError, ValueError):
-        return False
-
-
-def _is_directly_in(program: Path, folders: tuple[Path, ...]) -> bool:
-    try:
-        return any(os.path.samefile(program.parent, folder) for folder in folders)
-    except OSError:
-        return True
-
-
-def _is_supplied_by(program: Path, roots: tuple[Path, ...], folders: tuple[Path, ...]) -> bool:
-    if _is_directly_in(program, folders) or not _is_outside(program.parent, roots):
-        return True
-    try:
-        program.resolve(strict=True)
+        final = program.resolve(strict=True)
     except (OSError, RuntimeError):
-        return False
-    return not _is_outside(program, roots)
+        final = program
+    try:
+        route = dict(_route(program))
+        placed = dict.fromkeys((program, final, *(step for step, is_link in route.items() if is_link)))
+        if any(os.path.samefile(place.parent, start) for place in placed for start in starts):
+            return True
+        steps = dict.fromkeys((final, *final.parents, *route))
+        return any(os.path.samefile(step, root) for step in steps for root in roots)
+    except (OSError, RuntimeError, ValueError):
+        return True
 
 
 def project_folder(start: Path) -> Path | None:
@@ -91,8 +82,8 @@ def _project_places(project: Path) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
         pass
     roots = dict.fromkeys(project_folder(start) for start in starts)
     return (
-        tuple(root for root in roots if root is not None and root.is_dir()),
         tuple(start for start in starts if start.is_dir()),
+        tuple(root for root in roots if root is not None and root.is_dir()),
     )
 
 
@@ -119,7 +110,7 @@ def find_program(name: str, *, project: Path, suffixes: tuple[str, ...] | None =
     entries = dict.fromkeys(entry.strip().strip('"') for entry in raw_path.split(os.pathsep))
     places: tuple[tuple[Path, ...], tuple[Path, ...]] | None = None
     for entry in entries:
-        if not entry or not os.path.isabs(entry):
+        if not entry or not Path(entry).is_absolute():
             continue
         for file_name in names:
             candidate = Path(entry, file_name)

@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: pending
+Reviewed by: GPT-6.3 Astra
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/programs.md
 """
@@ -192,21 +192,49 @@ class ProgramLookupTests(unittest.TestCase):
                         os.environ["PATH"] = os.pathsep.join([*entries, last])
                         self.assertEqual(self._plugin_misses_hook(plugin, deep, start), missing)
 
-    @unittest.skipUnless(_NODE, "Node.js is not available on PATH")
-    def test_a_project_in_the_home_folder_itself(self) -> None:
+    def _assert_both_find(self, entry: Path | str, start: Path, found: bool) -> None:
         plugin = self.base / "plugin.mjs"
         plugin.write_bytes(PLUGIN_CONTENT)
-        tools = self.root / ".local" / "bin"
-        for folder in (self.root, tools):
+        os.chdir(start)
+        os.environ["PATH"] = str(entry)
+        self.assertEqual(find_program(OPENCODE_HOOK, project=self.root) is not None, found)
+        self.assertEqual(not self._plugin_misses_hook(plugin, self.root, start), found)
+
+    @unittest.skipUnless(_NODE, "Node.js is not available on PATH")
+    def test_python_and_the_plugin_agree_on_the_project(self) -> None:
+        outer = self.base / "outer"
+        _stand_in(outer / "tools", OPENCODE_HOOK)
+        inner = outer / "inner"
+        (inner / ".git").mkdir(parents=True)
+        (outer / "sk8r.toml").write_text("", encoding="utf-8")
+        self._assert_both_find(outer / "tools", inner, True)
+        (outer / ".git").mkdir()
+        self._assert_both_find(outer / "tools", inner, False)
+
+    @unittest.skipUnless(_NODE and os.name == "nt", "Only Windows has paths without a drive")
+    def test_an_entry_without_a_drive_is_skipped(self) -> None:
+        tools = self.base / "tools"
+        _stand_in(tools, OPENCODE_HOOK)
+        self._assert_both_find(tools, self.elsewhere, True)
+        without_drive = str(tools)[len(tools.drive):]
+        self._assert_both_find(without_drive, self.elsewhere, False)
+        self._assert_both_find(without_drive.replace("\\", "/"), self.elsewhere, False)
+
+    @unittest.skipUnless(_NODE, "Node.js is not available on PATH")
+    def test_a_project_in_the_home_folder_itself(self) -> None:
+        tools, outside = self.root / ".local" / "bin", self.base / "outside"
+        for folder in (self.root, tools, outside):
             _stand_in(folder, OPENCODE_HOOK)
+        _link_folder(self.root / "out-of-home", outside)
+        _link_folder(self.base / "through-home", self.root / "out-of-home")
+        _link_folder(self.base / "into-home", self.root)
+        _link_folder(self.base / "into-tools", tools)
         os.environ.update({"HOME": str(self.root), "USERPROFILE": str(self.root)})
+        skipped = [self.root, self.root / "out-of-home", *(self.base / name for name in ("through-home", "into-home"))]
         for start in (self.root, self.elsewhere):
-            os.chdir(start)
-            for folder, missing in ((self.root, True), (tools, False)):
+            for folder in (*skipped, tools, self.base / "into-tools", outside):
                 with self.subTest(start=start.name, folder=folder.name):
-                    os.environ["PATH"] = str(folder)
-                    self.assertEqual(find_program(OPENCODE_HOOK, project=self.root) is None, missing)
-                    self.assertEqual(self._plugin_misses_hook(plugin, self.root, start), missing)
+                    self._assert_both_find(folder, start, folder not in skipped)
 
     def _plugin_misses_hook(self, plugin: Path, project: Path, start: Path) -> bool:
         done = subprocess.run(
