@@ -42,7 +42,10 @@ Before Claude uses `Write`, `Edit` or `NotebookEdit`, the hook checks:
 - the file isn't `sk8r.toml`, the agreement file, or a `never_create` match
 - the file isn't a guard file: the project settings, hooks, plugins or sk8r skills of Claude Code, Codex, Antigravity or OpenCode. Changing those could switch a check off
 
-Before Claude runs a delete or move command in Bash or PowerShell, the hook checks the command targets and stops commands that would delete or move the project folder, its Git history (including a linked worktree's shared Git folder), the home folder, the owner's rule files, or another sk8r project. If a delete or move target isn't clear (for example an unknown variable or pipe), it stops and asks for the full path.
+Before Claude runs a delete or move command in Bash or PowerShell, the hook checks the command targets and stops commands that would delete or move the project folder, its Git history (including a linked worktree's shared Git folder), the home folder, the owner's rule files, or another sk8r project. When the guard isn't sure, it says no rather than guessing:
+
+- If a command changes folders without `&&` (for example `cd build; rm -rf *`, `cd build || exit 1; rm -rf *`, `set -e; cd build; rm -rf *`, `pushd build; ...`, or `Set-Location build; Remove-Item *`), the guard stops and asks you to chain it with `&&` (`cd build && rm -rf *` or `Set-Location build && Remove-Item *`) or name the folder (`rm -rf build/*` or `Remove-Item build/*`).
+- If a delete or move target isn't clear — such as an unknown variable, a piped delete (`Get-ChildItem ... | Remove-Item`, `xargs rm`), or another command whose arguments contain a delete or move command — the guard stops and asks for an explicit path.
 
 After each Bash or PowerShell command (including failed ones), a background check compares `sk8r.toml`, the agreement file and Claude's managed files against the last known state. If one changed, appeared or disappeared, Claude is told to let you know so you can verify the change. At session start, Claude is also told if `sk8r.toml` or the agreement still differ from the Git commit.
 
@@ -53,7 +56,7 @@ To change `.claude/settings.json` yourself, edit it in your own editor.
 ## What it doesn't cover
 
 - **Start Claude Code in the repository's root folder.** Claude Code only loads the shared project settings from the folder it starts in, so a session started in a subfolder runs without the check.
-- A script, an unusual shell command, or an MCP tool can still change or delete files without triggering the pre-command stop.
+- A script, an interpreter call that deletes files directly (such as Python's `shutil.rmtree`), a custom tool, or an MCP tool can still change or delete files without triggering the pre-command stop.
 - Files that don't belong to a sk8r project, such as Claude's own plans and memory, aren't checked.
 - Doctor reads the settings files in the project's root folder. It can't see `disableAllHooks` in your user settings, on the command line, or in the main checkout when you work in a worktree.
 

@@ -8,7 +8,7 @@ The read-only, zero-dependency engine is available through `sk8r guard check` an
 
 Passing `--model` checks membership. Passing `--path` checks the supplied project-relative path against policy. Callers checking a proposed agent write should supply both. The guard evaluates the path text. The code performing the write still needs to resolve the destination safely and enforce its own filesystem checks.
 
-**Layout:** Package (`guard/`) split into data shapes (`models.py`), Git baseline verification (`baseline.py`), the `policy/` subpackage (`policy/loader.py`, `policy/paths.py`, `policy/evaluate.py`), the client-independent command guard (`commands/tokens.py`, `commands/token_helpers.py`, `commands/context.py`, `commands/expand.py`, `commands/flow.py`, `commands/targets.py`, `commands/handlers.py`, `commands/wrappers.py`, `commands/find_handler.py`, `commands/ps_handlers.py`, `commands/evaluate.py`), rule-file watch (`watch.py`), and curated re-exports (`__init__.py`).
+**Layout:** Package (`guard/`) split into data shapes (`models.py`), Git baseline verification (`baseline.py`), the `policy/` subpackage (`policy/loader.py`, `policy/paths.py`, `policy/evaluate.py`), the client-independent command guard (`commands/tokens.py`, `commands/token_helpers.py`, `commands/statements.py`, `commands/context.py`, `commands/expand.py`, `commands/collect.py`, `commands/targets.py`, `commands/handlers.py`, `commands/wrappers.py`, `commands/find_handler.py`, `commands/ps_handlers.py`, `commands/evaluate.py`), rule-file watch (`watch.py`), and curated re-exports (`__init__.py`).
 
 ## Minimal runnable example
 
@@ -59,10 +59,17 @@ print(decision.allowed, decision.code, decision.reason)
 | `MAX_TOKENS` | `commands/tokens.py` | GUARD-D5 |
 | `MAX_TOKEN_CHARS` | `commands/tokens.py` | GUARD-D5 |
 | `tokenize` | `commands/tokens.py` | GUARD-D5 |
+| `read_ansi_c_quoted` | `commands/token_helpers.py` | GUARD-D5 |
 | `scan_nested_in_body` | `commands/token_helpers.py` | GUARD-D5 |
+| `read_heredoc_body` | `commands/token_helpers.py` | GUARD-D5 |
 | `read_group` | `commands/token_helpers.py` | GUARD-D5 |
+| `Statement` | `commands/statements.py` | GUARD-D5 |
+| `unwrap_ps_group` | `commands/statements.py` | GUARD-D5 |
+| `single_nested_parts` | `commands/statements.py` | GUARD-D5 |
+| `iter_statements` | `commands/statements.py` | GUARD-D5 |
 | `ProtectedContext` | `commands/context.py` | GUARD-D5 |
 | `same_path` | `commands/context.py` | GUARD-D5 |
+| `parts_ancestor` | `commands/context.py` | GUARD-D5 |
 | `is_ancestor` | `commands/context.py` | GUARD-D5 |
 | `strip_extended_prefix` | `commands/context.py` | GUARD-D5 |
 | `is_non_fs_provider` | `commands/context.py` | GUARD-D5 |
@@ -74,47 +81,50 @@ print(decision.allowed, decision.code, decision.reason)
 | `expand_braces` | `commands/expand.py` | GUARD-D5 |
 | `find_matching_paren` | `commands/expand.py` | GUARD-D5 |
 | `is_ps_literal_list` | `commands/expand.py` | GUARD-D5 |
-| `clone_state` | `commands/flow.py` | GUARD-D5 |
-| `merge_uncertain` | `commands/flow.py` | GUARD-D5 |
-| `extract_cd_target` | `commands/flow.py` | GUARD-D5 |
-| `compute_next_cwds` | `commands/flow.py` | GUARD-D5 |
-| `merge_cwds` | `commands/flow.py` | GUARD-D5 |
-| `update_cwd` | `commands/flow.py` | GUARD-D5 |
-| `extract_subshell_script` | `commands/flow.py` | GUARD-D5 |
-| `handle_bash_assign_builtin` | `commands/flow.py` | GUARD-D5 |
-| `is_safe_mktemp` | `commands/flow.py` | GUARD-D5 |
-| `is_safe_eval_nested` | `commands/flow.py` | GUARD-D5 |
-| `expand_stmt` | `commands/flow.py` | GUARD-D5 |
-| `record_created_dirs` | `commands/flow.py` | GUARD-D5 |
-| `try_safe_mktemp_assign` | `commands/flow.py` | GUARD-D5 |
-| `or_branch_exits` | `commands/flow.py` | GUARD-D5 |
+| `expand_stmt_tokens` | `commands/expand.py` | GUARD-D5 |
+| `CD_COMMANDS` | `commands/collect.py` | GUARD-D5 |
+| `POPD_COMMANDS` | `commands/collect.py` | GUARD-D5 |
+| `BASH_ASSIGN_BUILTINS` | `commands/collect.py` | GUARD-D5 |
+| `collect_env_and_cwds` | `commands/collect.py` | GUARD-D5 |
 | `GLOB_CHARS` | `commands/targets.py` | GUARD-D5 |
 | `MAX_WILDCARD_ENTRIES` | `commands/targets.py` | GUARD-D5 |
+| `stop_decision` | `commands/targets.py` | GUARD-D5 |
+| `unclear_decision` | `commands/targets.py` | GUARD-D5 |
+| `unclear_folder_decision` | `commands/targets.py` | GUARD-D5 |
+| `match_seg` | `commands/targets.py` | GUARD-D5 |
+| `cached_dir_entries` | `commands/targets.py` | GUARD-D5 |
 | `evaluate_command_target` | `commands/targets.py` | GUARD-D5 |
 | `ASSIGN_RE` | `commands/handlers.py` | GUARD-D5 |
 | `COMPOUND_ASSIGN_RE` | `commands/handlers.py` | GUARD-D5 |
+| `STACK_ROTATE_RE` | `commands/handlers.py` | GUARD-D5 |
 | `MAX_TARGET_CHECKS` | `commands/handlers.py` | GUARD-D5 |
 | `MAX_CWDS` | `commands/handlers.py` | GUARD-D5 |
-| `MAX_DIR_STACK` | `commands/handlers.py` | GUARD-D5 |
 | `BASH_DELETE` | `commands/handlers.py` | GUARD-D5 |
 | `BASH_MOVE` | `commands/handlers.py` | GUARD-D5 |
 | `CMD_DELETE` | `commands/handlers.py` | GUARD-D5 |
 | `CMD_MOVE` | `commands/handlers.py` | GUARD-D5 |
 | `SHELLS` | `commands/handlers.py` | GUARD-D5 |
 | `CommandState` | `commands/handlers.py` | GUARD-D5 |
+| `clone_state` | `commands/handlers.py` | GUARD-D5 |
 | `cmd_name` | `commands/handlers.py` | GUARD-D5 |
-| `unclear_decision` | `commands/handlers.py` | GUARD-D5 |
+| `check_across_cwds` | `commands/handlers.py` | GUARD-D5 |
 | `check_targets` | `commands/handlers.py` | GUARD-D5 |
 | `check_move` | `commands/handlers.py` | GUARD-D5 |
+| `extract_cd_target` | `commands/handlers.py` | GUARD-D5 |
+| `apply_cd_target` | `commands/handlers.py` | GUARD-D5 |
 | `check_bash_mv` | `commands/handlers.py` | GUARD-D5 |
+| `extract_inline_script` | `commands/wrappers.py` | GUARD-D5 |
+| `extract_subshell_script` | `commands/wrappers.py` | GUARD-D5 |
 | `unwrap_command` | `commands/wrappers.py` | GUARD-D5 |
+| `check_unknown_command` | `commands/wrappers.py` | GUARD-D5 |
 | `check_find` | `commands/find_handler.py` | GUARD-D5 |
 | `PS_DELETE` | `commands/ps_handlers.py` | GUARD-D5 |
 | `PS_MOVE` | `commands/ps_handlers.py` | GUARD-D5 |
 | `PS_RENAME` | `commands/ps_handlers.py` | GUARD-D5 |
 | `check_ps_cmd` | `commands/ps_handlers.py` | GUARD-D5 |
+| `eval_join_path` | `commands/ps_handlers.py` | GUARD-D5 |
 | `eval_ps_group` | `commands/ps_handlers.py` | GUARD-D5 |
-| `eval_ps_assign` | `commands/ps_handlers.py` | GUARD-D5 |
+| `split_ps_assign` | `commands/ps_handlers.py` | GUARD-D5 |
 | `MAX_COMMAND_CHARS` | `commands/evaluate.py` | GUARD-D5 |
 | `check_command` | `commands/evaluate.py` | GUARD-D5 |
 | `WATCH_STATE_FILE` | `watch.py` | GUARD-D6 |
@@ -158,11 +168,11 @@ print(decision.allowed, decision.code, decision.reason)
 
 ### GUARD-D5: Client-independent delete/move command guard without Git subprocesses
 
-- **Where:** `commands/` (`tokens.py`, `context.py`, `expand.py`, `targets.py`, `handlers.py`, `wrappers.py`, `find_handler.py`, `ps_handlers.py`, `evaluate.py`).
-- **Problem:** File-edit checks do not stop `rm`, `mv`, `Remove-Item`, `Move-Item`, `Rename-Item`, or `find -delete` from deleting or moving the project folder, its Git history, the home folder, owner-managed files, or another sk8r project.
-- **Chosen design:** `check_command()` tokenizes Bash and PowerShell commands and applies a single uncertainty rule: whenever the working folder, a variable value, or a command is not certain (after a `&&` chain ends, across `if`/loops/`case`/`||`/`|`/`&`, unrecognized assignments, or extended globs), the old folder stays possible and uncertain values become unknown, causing deletes or moves to ask for the full path. One shared wrapper reader (`wrappers.py`) unwraps `sudo`, `timeout`, `env`/`env -S`, `command`, `nohup`, `time`, `xargs`, and `find -exec`. It protects the project root and ancestors, the home folder and its parents (including wildcards like `~/*` and `~/../*`), `.git` and linked worktree `gitdir`/`commondir` history (allowing `.git/index.lock`), owner-managed files and their holding directories, and other sk8r projects outside the system temp folder (unless the active project itself lives in temp). Wildcards are matched segment by segment (including above and below `.git`) and count as matching hidden names; `find` allows only a short junk-name allowlist (`*.pyc`, `__pycache__`, `*.log`, ...) before the action (or `-type d -empty -delete`) without `,` or `!`. Every work limit (`MAX_COMMAND_CHARS`, `MAX_TOKENS`, `MAX_TOKEN_CHARS`, `MAX_EXPANSIONS`, `MAX_TARGET_CHECKS`, `MAX_CWDS`, `MAX_WILDCARD_ENTRIES`) fails closed with `unclear_command_target` without raising. Reads `.git` and `sk8r.toml` directly without invoking Git so the check stays fast. `[Tested: test_bash_command_table]` `[Tested: test_powershell_command_table]` `[Tested: test_worktree_shared_git_dir_is_protected]` `[Tested: test_links_and_windows_paths]` `[Tested: test_custom_agreement_folder_and_temp_project_rule]` `[Tested: test_group_a_bash_bypasses_are_stopped]` `[Tested: test_group_a_powershell_bypasses_are_stopped]` `[Tested: test_group_b_everyday_commands_are_allowed]` `[Tested: test_group_c_limits_and_odd_inputs]` `[Tested: test_git_objects_wildcard_reports_project_git_history]` `[Tested: test_round2_bash_rules_stop_variants]` `[Tested: test_round2_powershell_rules_stop_variants]` `[Tested: test_round2_everyday_commands_are_allowed]` `[Tested: test_limits_say_unclear_and_brace_limit_is_fast]` `[Tested: test_home_folder_rules]` `[Tested: test_generated_combinations_never_let_protected_target_through]`
-- **Ruled out:** Invoking Git or loading full policy on every command check, or trying to interpret arbitrary scripting languages (`python -c`, shell scripts).
-- **Limits & failure modes:** Not a sandbox; scripts, full-language one-liners, and exotic shell constructs can bypass it.
+- **Where:** `commands/` (`tokens.py`, `token_helpers.py`, `statements.py`, `context.py`, `expand.py`, `collect.py`, `targets.py`, `handlers.py`, `wrappers.py`, `find_handler.py`, `ps_handlers.py`, `evaluate.py`).
+- **Problem:** File-edit checks do not stop `rm`, `mv`, `Remove-Item`, `Move-Item`, `Rename-Item`, or `find -delete` from deleting or moving the project folder, its Git history, the home folder, owner-managed files, or another sk8r project. Trying to simulate shell control flow (branches, loops, functions, `set -e`, `|| exit 1`, `pushd`/`popd`) leads to subtle bypasses whenever a shell behaves differently from the simulator.
+- **Chosen design:** `check_command()` follows one rule: **when the guard isn't sure, it says no.** Instead of tracking control flow, `collect_env_and_cwds()` walks the tokenized statements (`statements.py`) and collects every working folder and every variable value a command could reach — across branches, loops, functions, blocks, `case`, `eval`/`trap`/`iex`, and `$PWD` (including a PowerShell variable set once from `Join-Path $PWD ...` and safe Bash `mktemp` assignments). Every delete, move, or rename is checked against all collected folders and values; repeatable constructs (`for`, `while`, `function`, `trap`, PowerShell script blocks) close `cd` targets to a fixed point up to `MAX_CWDS`. The one narrow exception is a direct `&&` chain (`cd build && rm -rf *`, `Set-Location build && Remove-Item *`), which narrows the folder for the next statement in that chain; any `;`, newline, `||`, `|`, subshell, or keyword prefix resets to the collected set. When a target is safe in one possible folder and unsafe in another (or when the folder is unknown), `unclear_folder_decision()` stops with rewrite guidance: `Use \`cd build && rm -rf *\`, or name the folder: \`rm -rf build/*\`.` for Bash, and `Use \`Set-Location build && Remove-Item *\`, or name the folder: \`Remove-Item build/*\`.` for PowerShell. One shared wrapper reader (`wrappers.py`) unwraps `sudo`, `timeout`, `env`/`env -S`, `command`, `nohup`, `time`, `exec`, `builtin`, `nice`, `ionice`, `stdbuf`, `xargs`, and `find -exec`, marks chdir options (`-C`, `--chdir`, `-D`, `-WorkingDirectory`) as an uncertain folder, and stops unknown non-text commands whose arguments contain delete or move commands. It protects the project root and ancestors, the home folder and its parents (including wildcards like `~/*` and `~/../*`), `.git` and linked worktree `gitdir`/`commondir` history (allowing `.git/index.lock`), owner-managed files and their holding directories, and other sk8r projects outside the system temp folder (unless the active project itself lives in temp). Wildcards are matched segment by segment (including above and below `.git`) and count as matching hidden names; `find` allows only a short junk-name allowlist (`__pycache__`, `*.pyc`, `node_modules`, `dist`, `build`, `.next`, `.turbo`, `coverage`, `*.tsbuildinfo`, `*.log`, ...) before the action (or `-type d -empty -delete`) without `,` or `!`, and still stops if a matched folder holds a protected file or another sk8r project. Every limit (`MAX_COMMAND_CHARS`, `MAX_TOKENS`, `MAX_TOKEN_CHARS`, `MAX_EXPANSIONS`, `MAX_TARGET_CHECKS`, `MAX_CWDS`, `MAX_WILDCARD_ENTRIES`, nested depth `>= 4`, and the `find` directory scan cap) fails closed without raising. Reads `.git` and `sk8r.toml` directly without invoking Git so checks stay fast. `[Tested: test_bash_command_table]` `[Tested: test_powershell_command_table]` `[Tested: test_worktree_shared_git_dir_is_protected]` `[Tested: test_links_and_windows_paths]` `[Tested: test_custom_agreement_folder_and_temp_project_rule]` `[Tested: test_group_a_bash_bypasses_are_stopped]` `[Tested: test_group_a_powershell_bypasses_are_stopped]` `[Tested: test_group_b_everyday_commands_are_allowed]` `[Tested: test_group_c_limits_and_odd_inputs]` `[Tested: test_git_objects_wildcard_reports_project_git_history]` `[Tested: test_round2_bash_rules_stop_variants]` `[Tested: test_round2_powershell_rules_stop_variants]` `[Tested: test_round2_everyday_commands_are_allowed]` `[Tested: test_limits_say_unclear_and_brace_limit_is_fast]` `[Tested: test_home_folder_rules]` `[Tested: test_generated_combinations_never_let_protected_target_through]` `[Tested: test_rule1_and_rule2_folder_collection_and_and_chain_exception]` `[Tested: test_rule3_all_variable_values_count_anywhere]` `[Tested: test_rule5_chdir_options_and_unknown_commands_with_delete_args]` `[Tested: test_find_extra_safe_names_stop_if_protected_or_holding_sk8r_project]` `[Tested: test_wildcard_limit_is_10000_and_fast_on_thousands_of_entries]` `[Tested: test_generated_combinations_bash_and_powershell]` `[Tested: test_pwd_variables_and_powershell_join_path_assignment]` `[Tested: test_uncertain_folder_guidance_for_bash_and_powershell]` `[Tested: test_every_guard_limit_fails_closed]` `[Tested: test_thousands_of_entries_folder_fast_and_bounded]`
+- **Ruled out:** Simulating shell control flow, invoking Git or loading full policy on every command check, or trying to parse arbitrary scripting languages.
+- **Price & limits:** Deliberately conservative — safe patterns that rely on control flow or pipelines stop and ask to be rewritten, including `cd build; rm -rf *`, `cd build || exit 1; rm -rf *`, `set -e; cd build; rm -rf *`, `pushd build; ...` without `&&`, `Set-Location build; Remove-Item *`, `Get-ChildItem ... | Remove-Item`, and unknown commands with delete/move text in their arguments (such as `python -c "print('rm -rf .git')"`). Not a sandbox: scripts, interpreter calls without shell delete/move names (for example Python `shutil.rmtree`), custom binaries, and removing a distant ancestor folder that only indirectly contains another sk8r project below its immediate entries are outside the static check.
 
 ### GUARD-D6: Private-state rule-file watch for post-command notices
 
