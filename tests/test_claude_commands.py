@@ -73,6 +73,40 @@ class ClaudeCommandsTests(unittest.TestCase):
         self.base = Path(tmp.name).resolve()
         self.repo = _policy_repo(self.base / "repo")
 
+    def _denies(self, command: str) -> bool:
+        payload = {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": command},
+            "cwd": str(self.repo),
+        }
+        code, answer, _ = _run_hook(payload, self.repo)
+        self.assertEqual(code, 0)
+        return answer.get("hookSpecificOutput", {}).get("permissionDecision") == "deny"
+
+    def test_commands_protect_the_same_paths_as_edits(self) -> None:
+        guarded = (
+            ".opencode/plugin/sk8r.js",
+            ".opencode/plugins/other.js",
+            "packages/app/opencode.json",
+            ".codex/other.toml",
+            ".claude/skills/sk8r/extra.md",
+            ".agents/plugins/sk8r/extra.json",
+        )
+        for name in (*guarded, "packages/app/other.json", ".claude/commands/a.md"):
+            path = self.repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x\n", encoding="utf-8")
+        for name in guarded:
+            folder, _, file = name.rpartition("/")
+            for command in (f"rm {name}", f"mv {name} build/", f"mv build/x {name}", f"rm {folder}/{file[:3]}*"):
+                with self.subTest(command=command):
+                    self.assertTrue(self._denies(command))
+        self.assertTrue(self._denies("rm packages/*/open*"))
+        for command in ("rm packages/app/other.json", "rm packages/*/oth*", "rm .claude/commands/*", "rm -rf build"):
+            with self.subTest(command=command):
+                self.assertFalse(self._denies(command))
+
     def test_commands_protect_the_guard_files_of_every_tool(self) -> None:
         for name in (".codex/hooks.json", ".opencode/plugins/sk8r.js", ".agents/plugins/sk8r/hooks.json"):
             path = self.repo / name
@@ -80,14 +114,7 @@ class ClaudeCommandsTests(unittest.TestCase):
             path.write_text("{}\n", encoding="utf-8")
             for command in (f"rm {name}", f"rm -rf {name.split('/')[0]}", f"rm {path.parent.as_posix()}/*"):
                 with self.subTest(command=command):
-                    payload = {
-                        "hook_event_name": "PreToolUse",
-                        "tool_name": "Bash",
-                        "tool_input": {"command": command},
-                        "cwd": str(self.repo),
-                    }
-                    code, answer, _ = _run_hook(payload, self.repo)
-                    self.assertEqual((code, answer["hookSpecificOutput"]["permissionDecision"]), (0, "deny"))
+                    self.assertTrue(self._denies(command))
 
     def test_pre_tool_use_checks_commands_without_git(self) -> None:
         allow_payload = {

@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
@@ -7,7 +7,7 @@ Docs: src/sk8r/docs/code/guard.md
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from pathlib import Path
 
@@ -231,6 +231,7 @@ def _eval_script(script: str, state: handlers.CommandState, cmd_mode: bool) -> G
 def check_command(
     command: str, *, shell: str, cwd: Path,
     project_root: Path | None = None, protected_files: Iterable[str] = (),
+    is_guard_path: Callable[[str], bool] | None = None,
 ) -> GuardDecision:
     if not isinstance(command, str) or not command.strip():
         return GuardDecision(allowed=True, code="ok", reason="No command to check.")
@@ -247,6 +248,7 @@ def check_command(
             cwd_path,
             project_root=Path(project_root) if project_root is not None else None,
             protected_files=protected_files,
+            is_guard_path=is_guard_path,
         )
         resolved = cwd_path.resolve(strict=False)
         env = expand.initial_env(resolved, ctx.project_root, powershell=norm_shell == "powershell")

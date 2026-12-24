@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import re
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -36,6 +36,7 @@ class ProtectedContext:
     )
     resolve_cache: dict[str, Path] = field(default_factory=dict, compare=False, hash=False)
     nested_cache: dict[str, str | None] = field(default_factory=dict, compare=False, hash=False)
+    is_guard_path: Callable[[str], bool] | None = None
     nested_count: list[int] = field(default_factory=lambda: [0], compare=False, hash=False)
 
 
@@ -128,7 +129,8 @@ def _collect_git_dirs(root: Path) -> tuple[Path, ...]:
 
 
 def build_protected_context(
-    cwd: Path, *, project_root: Path | None = None, protected_files: Iterable[str] = ()
+    cwd: Path, *, project_root: Path | None = None, protected_files: Iterable[str] = (),
+    is_guard_path: Callable[[str], bool] | None = None,
 ) -> ProtectedContext:
     _file_identity.cache_clear()
     if project_root is not None:
@@ -159,7 +161,7 @@ def build_protected_context(
             cur = cur.parent
     return ProtectedContext(
         root, _collect_git_dirs(root), tuple(files), tuple(holders),
-        temp_root, is_ancestor(temp_root, root),
+        temp_root, is_ancestor(temp_root, root), is_guard_path=is_guard_path,
     )
 
 

@@ -10,7 +10,6 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
-from collections.abc import Callable
 from pathlib import Path
 
 from sk8r.guard.commands.context import (
@@ -22,10 +21,11 @@ from sk8r.guard.commands.context import (
     same_path,
     strip_extended_prefix,
 )
+from sk8r.guard.commands.decisions import stop_decision, unclear_decision, unclear_folder_decision
 from sk8r.guard.commands.nested import (
     NestedSearchLimitError,
+    expand_wildcard,
     find_nested_project,
-    find_project_in_matches,
 )
 from sk8r.guard.commands.tokens import UNKNOWN
 from sk8r.guard.models import GuardDecision
@@ -35,35 +35,6 @@ _GIT_HISTORY_DIRS = ("objects", "refs")
 _GIT_HISTORY_FILES = ("HEAD", "packed-refs", "commondir")
 GLOB_CHARS = frozenset("*?[")
 MAX_WILDCARD_ENTRIES = 10_000
-
-
-def stop_decision(reason: str, target: str) -> GuardDecision:
-    step = (
-        "Leave protected project files and Git history untouched, "
-        "or ask the user to run this command."
-    )
-    return GuardDecision(False, "protected_command_target", reason, next_step=step, target_path=target)
-
-
-def unclear_decision(
-    reason: str, target: str = "", *, step: str = "Write the command again with the full, explicit path."
-) -> GuardDecision:
-    return GuardDecision(
-        False, "unclear_command_target", reason,
-        next_step=step, target_path=target or None,
-    )
-
-
-def unclear_folder_decision(target: str, *, shell: str = "bash") -> GuardDecision:
-    step = (
-        "Name the folder: `Remove-Item build/*`. In PowerShell 7, `Set-Location build && Remove-Item *` works too."
-        if shell == "powershell"
-        else "Use `cd build && rm -rf *`, or name the folder: `rm -rf build/*`."
-    )
-    return GuardDecision(
-        False, "unclear_command_target", f"The working folder is not certain for `{target}`.",
-        next_step=step, target_path=target,
-    )
 
 
 def _is_git_history_path(path: Path, git_dir: Path, *, is_destination: bool = False) -> bool:
@@ -106,17 +77,52 @@ def _other_sk8r_project_issue(
     return None
 
 
-def _nested_project_issue(raw: str, search: Callable[[], str | None]) -> GuardDecision | None:
+def _too_large_decision(raw: str) -> GuardDecision:
+    return unclear_decision(
+        f"`{raw}` holds too many files to check for other sk8r projects.", raw,
+        step="Delete smaller folders inside it one at a time, or ask the user to run this command.",
+    )
+
+
+def _guard_path_issue(path: Path, ctx: ProtectedContext, raw: str) -> GuardDecision | None:
+    if ctx.is_guard_path is None or ctx.project_root is None or not path.is_relative_to(ctx.project_root):
+        return None
+    name = path.relative_to(ctx.project_root).as_posix()
+    if name == "." or not ctx.is_guard_path(name):
+        return None
+    return stop_decision(f"`{raw}` targets `{name}`, which can switch off a sk8r guard.", raw)
+
+
+def _nested_project_issue(folder: Path, ctx: ProtectedContext, raw: str) -> GuardDecision | None:
     try:
-        found = search()
+        found = find_nested_project(folder, ctx)
     except NestedSearchLimitError:
-        return unclear_decision(
-            f"`{raw}` holds too many files to check for other sk8r projects.", raw,
-            step="Delete smaller folders inside it one at a time, or ask the user to run this command.",
-        )
+        return _too_large_decision(raw)
     if found is None:
         return None
     return stop_decision(f"`{raw}` holds another sk8r project (`{found}`) and cannot be deleted or moved.", raw)
+
+
+def _wildcard_entries_issue(
+    base: Path, tail: tuple[str, ...], ctx: ProtectedContext, raw: str
+) -> GuardDecision | None:
+    def list_folder(folder: Path) -> tuple[tuple[str, bool, bool], ...]:
+        entries = cached_dir_entries(folder, ctx) or ()
+        if len(entries) > MAX_WILDCARD_ENTRIES:
+            raise NestedSearchLimitError
+        return entries
+
+    try:
+        found = expand_wildcard(base, tail, ctx, list_folder=list_folder, matches=match_seg)
+    except NestedSearchLimitError:
+        return _too_large_decision(raw)
+    for path, is_dir, is_link in found:
+        issue = _guard_path_issue(path, ctx, raw)
+        if issue is None and is_dir and not is_link:
+            issue = _nested_project_issue(path, ctx, raw)
+        if issue is not None:
+            return issue
+    return None
 
 
 def _check_exact_path(
@@ -136,9 +142,11 @@ def _check_exact_path(
                     return stop_decision(f"`{raw}` targets the owner-managed file `{prot.name}`.", raw)
             if not is_destination and any(same_path(cand, h) for h in ctx.protected_holders):
                 return stop_decision(f"`{raw}` holds owner-managed sk8r files.", raw)
+        if (guard := _guard_path_issue(cand, ctx, raw)):
+            return guard
         if (other := _other_sk8r_project_issue(cand, ctx, raw, is_destination=is_destination)):
             return other
-    return None if is_destination else _nested_project_issue(raw, lambda: find_nested_project(resolved, ctx))
+    return None if is_destination else _nested_project_issue(resolved, ctx, raw)
 
 
 def match_seg(name: str, pattern: str) -> bool:
@@ -261,12 +269,7 @@ def _check_wildcard(
                 or _wildcard_matches_path(rc, rc, tail[1:], rc / "sk8r.toml")
             ):
                 return stop_decision(f"`{raw}` matches another sk8r project's protected files.", raw)
-    return _nested_project_issue(
-        raw,
-        lambda: find_project_in_matches(
-            base_res, tail, ctx, list_folder=lambda folder: cached_dir_entries(folder, ctx), matches=match_seg
-        ),
-    )
+    return _wildcard_entries_issue(base_res, tail, ctx, raw)
 
 
 def evaluate_command_target(

@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
@@ -12,7 +12,7 @@ import tempfile
 from itertools import pairwise
 from pathlib import Path
 
-from sk8r.guard.commands import expand, handlers, ps_handlers, statements, wrappers
+from sk8r.guard.commands import blocks, expand, handlers, ps_handlers, statements, wrappers
 from sk8r.guard.commands.resolve import POPD_COMMANDS, expand_cwds, resolve_env
 from sk8r.guard.commands.tokens import DEFAULT_SEP, UNKNOWN, VARIABLE, Token, tokenize
 
@@ -23,6 +23,7 @@ BASH_ASSIGN_BUILTINS = _TAINT_BUILTINS | _DECL_BUILTINS
 _SAME_SHELL_WRAPPERS = frozenset({"command", "builtin", "time", "exec"})
 _PS_REASSIGN_RE = re.compile(rf"^[-+*/%]?=|{VARIABLE}[-+*/%]?=")
 _MAYBE_SEPS = frozenset({"&&", "||", "|", "|&"})
+_OWN_PROCESS_SEPS = frozenset({"|", "|&", "&"})
 _PS_VAR_BUILTINS = frozenset({
     "set-variable", "sv", "set", "new-variable", "nv",
     "clear-variable", "clv", "remove-variable", "rv",
@@ -95,14 +96,17 @@ def collect_env_and_cwds(
         for tok in cur_tokens:
             if not tok.operator and DEFAULT_SEP in tok.text:
                 tainted.update(m.group(1) for m in _BRACE_TAINT_RE.finditer(tok.text))
-        prev_sep, branched = "", False
+        prev_sep = ""
+        in_blocks = blocks.tokens_in_blocks(cur_tokens, powershell=powershell)
         for item in statements.iter_statements(cur_tokens, powershell=powershell):
             stmt, before = item.tokens, prev_sep
             called, prev_sep = before == "&", item.sep
             if item.kind == "op" and item.sep == "\n" and before in _MAYBE_SEPS:
                 prev_sep = before
-            branched |= item.had_prefix or item.sep == "{"
-            maybe = branched or before in _MAYBE_SEPS
+            maybe = (
+                before in _MAYBE_SEPS or any(id(tok) in in_blocks for tok in stmt[:1])
+                or (not powershell and item.sep in _OWN_PROCESS_SEPS)
+            )
             if powershell and called and stmt and stmt[0].operator:
                 unsure.update(("values", "folder"))
             if item.kind == "bash_header":

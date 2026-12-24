@@ -97,6 +97,47 @@ class GuardCommandsNestedProjectTests(unittest.TestCase):
                 self.assertEqual(self._check("rm -rf build")[0], allowed)
             link.rmdir() if os.name == "nt" else link.unlink()
 
+    def test_value_set_after_a_finished_block_is_certain(self) -> None:
+        tables = {
+            ("bash", True): (
+                'if [ -f .env ]; then echo ok; fi; D=build; rm -rf "$D"/*',
+                'if [ -f .env ]; then echo ok; else echo no; fi\nD=build\nrm -rf "$D"/*',
+                'for x in a b; do echo $x; done; D=build; rm -rf "$D"/*',
+                'while false; do { echo hi; }; done; D=build; rm -rf "$D"/*',
+                'case "$x" in a|b) echo a;; done) echo b;; esac; D=build; rm -rf "$D"/*',
+                'log() { echo "$1"; }; D=build; rm -rf "$D"/*',
+                'function log { echo hi; }; D=build; rm -rf "$D"/*',
+            ),
+            ("bash", False): (
+                'if a; then if b; then echo; fi; D=build; fi; rm -rf "$D"/*',
+                'if a; then echo fi; D=build; fi; rm -rf "$D"/*',
+                'if a; then echo "}"; D=build; fi; rm -rf "$D"/*',
+                'a && { echo }; D=build; }; rm -rf "$D"/*',
+                'case "$x" in a) echo;; done) D=build;; esac; rm -rf "$D"/*',
+                'case "$x" in\na) echo;;\nfi) D=build;;\nesac; rm -rf "$D"/*',
+                'while a; do echo; D=build; done; rm -rf "$D"/*',
+                'if a; then b; fi && D=build; rm -rf "$D"/*',
+                'f() { D=build; }; rm -rf "$D"/*',
+                '(case x in a) echo;; esac; D=build); rm -rf "$D"/*',
+                'D=build | cat; rm -rf "$D"/*',
+                'D=build & rm -rf "$D"/*',
+                'if a; then "fi"; D=build; fi; rm -rf "$D"/*',
+            ),
+            ("powershell", True): (
+                "if ($env:CI) { Write-Host 'ci' }; $d = 'build'; Remove-Item \"$d/*\" -Recurse",
+                "if ($a) { b } else { c }\n$d = 'build'; Remove-Item \"$d/*\" -Recurse",
+                "try { a } catch { b }; $d = 'build'; Remove-Item \"$d/*\" -Recurse",
+            ),
+            ("powershell", False): (
+                "if ($a) { if ($b) { c }; $d = 'build' }; Remove-Item \"$d/*\" -Recurse",
+                "if ($a) { b } else { $d = 'build' }; Remove-Item \"$d/*\" -Recurse",
+            ),
+        }
+        for (shell, allowed), commands in tables.items():
+            for command in commands:
+                with self.subTest(shell=shell, command=command):
+                    self.assertEqual(self._check(command, shell)[0], allowed, self._check(command, shell)[1])
+
 
 if __name__ == "__main__":
     unittest.main()

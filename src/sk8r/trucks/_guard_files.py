@@ -48,11 +48,15 @@ def _is_opencode_guard_path(parts: list[str]) -> bool:
     return False
 
 
-def is_guard_file(root: Path, relative_path: str) -> bool:
+def is_guard_path(relative_path: str) -> bool:
     key = relative_path.casefold()
     return (
         key in _EXACT_NAMES
         or key.startswith(tuple(f"{folder}/" for folder in _GUARD_FOLDERS))
         or _is_opencode_guard_path(key.split("/"))
-        or any(is_same_file(root.joinpath(*relative_path.split("/")), root, name) for name in GUARD_FILES)
     )
+
+
+def is_guard_file(root: Path, relative_path: str) -> bool:
+    path = root.joinpath(*relative_path.split("/"))
+    return is_guard_path(relative_path) or any(is_same_file(path, root, name) for name in GUARD_FILES)

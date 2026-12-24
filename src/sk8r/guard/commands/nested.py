@@ -26,15 +26,23 @@ class NestedSearchLimitError(Exception):
     pass
 
 
-def _is_junction(entry: os.DirEntry[str]) -> bool:
-    if os.name != "nt":
+def _leads_to_new_folder(entry: os.DirEntry[str], linked: set[str]) -> bool:
+    try:
+        if not entry.is_dir(follow_symlinks=False):
+            return False
+        if os.name != "nt" or not entry.stat(follow_symlinks=False).st_file_attributes & _REPARSE_POINT:
+            return True
+        real = os.path.normcase(os.path.realpath(entry.path))
+    except OSError:
         return False
-    return bool(entry.stat(follow_symlinks=False).st_file_attributes & _REPARSE_POINT)
+    is_new = real not in linked
+    linked.add(real)
+    return is_new
 
 
 def _search(folder: Path, ctx: ProtectedContext) -> str | None:
     queue = deque([str(folder)])
-    linked = {os.path.normcase(folder)}
+    linked = {os.path.normcase(os.path.realpath(folder))}
     while queue:
         current = queue.popleft()
         try:
@@ -46,14 +54,8 @@ def _search(folder: Path, ctx: ProtectedContext) -> str | None:
                     name = entry.name.casefold()
                     if name == "sk8r.toml":
                         return current
-                    if name in PACKAGE_FOLDERS or not entry.is_dir(follow_symlinks=False):
-                        continue
-                    if _is_junction(entry):
-                        real = os.path.normcase(os.path.realpath(entry.path))
-                        if real in linked:
-                            continue
-                        linked.add(real)
-                    queue.append(entry.path)
+                    if name not in PACKAGE_FOLDERS and _leads_to_new_folder(entry, linked):
+                        queue.append(entry.path)
         except OSError:
             continue
     return None
@@ -70,28 +72,26 @@ def find_nested_project(folder: Path, ctx: ProtectedContext) -> str | None:
     return ctx.nested_cache[key]
 
 
-def find_project_in_matches(
+def expand_wildcard(
     base: Path,
     tail: tuple[str, ...],
     ctx: ProtectedContext,
     *,
-    list_folder: Callable[[Path], Iterable[tuple[str, bool, bool]] | None],
+    list_folder: Callable[[Path], Iterable[tuple[str, bool, bool]]],
     matches: Callable[[str, str], bool],
-) -> str | None:
+) -> list[tuple[Path, bool, bool]]:
     if "**" in tail:
         tail = tail[: tail.index("**") + 1]
     folders = [base]
-    for depth, pattern in enumerate(tail, start=1):
-        matched: list[Path] = []
+    found: list[tuple[Path, bool, bool]] = []
+    for pattern in tail:
+        found = []
         for folder in folders:
-            for name, is_dir, is_link in list_folder(folder) or ():
-                ctx.nested_count[0] += 1
+            for name, is_dir, is_link in list_folder(folder):
+                ctx.nested_count[0] += folder is not base
                 if ctx.nested_count[0] > MAX_NESTED_ENTRIES:
                     raise NestedSearchLimitError
-                if is_dir and matches(name, pattern) and not (is_link and depth == len(tail)):
-                    matched.append(folder / name)
-        folders = matched
-    for folder in folders:
-        if (found := find_nested_project(folder, ctx)) is not None:
-            return found
-    return None
+                if matches(name, pattern):
+                    found.append((folder / name, is_dir, is_link))
+        folders = [path for path, is_dir, _ in found if is_dir]
+    return found

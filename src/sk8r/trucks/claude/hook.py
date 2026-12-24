@@ -20,7 +20,7 @@ from sk8r.guard.commands import check_command
 from sk8r.guard.policy.loader import is_active_member, load_agent_policy
 from sk8r.guard.policy.paths import evaluate_target_path
 from sk8r.guard.watch import check_rule_changes, check_session_rules, record_rule_state
-from sk8r.trucks._guard_files import GUARD_FILES, is_guard_file, is_same_file
+from sk8r.trucks._guard_files import GUARD_FILES, is_guard_file, is_guard_path, is_same_file
 from sk8r.trucks.agy.hook import handle_session_start as shared_session_start
 from sk8r.trucks.claude.targets import (
     find_session_root,
@@ -71,6 +71,7 @@ def _handle_shell_pre_tool_use(payload: dict[str, Any], tool_name: str) -> dict[
         cwd=cwd,
         project_root=root,
         protected_files=GUARD_FILES,
+        is_guard_path=is_guard_path,
     )
     if not decision.allowed:
         return _deny(decision.reason, decision.next_step)
