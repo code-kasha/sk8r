@@ -119,6 +119,18 @@ def _match_wildcard_segment(name: str, pattern: str) -> bool:
     return fnmatch.fnmatchcase(name, pattern)
 
 
+def _rel_parts(base: Path, target: Path) -> tuple[str, ...] | None:
+    b_parts, t_parts = base.parts, target.parts
+    if len(b_parts) >= len(t_parts):
+        return None
+    if os.name == "nt":
+        if not all(a.casefold() == b.casefold() for a, b in zip(b_parts, t_parts, strict=False)):
+            return None
+    elif t_parts[: len(b_parts)] != b_parts:
+        return None
+    return t_parts[len(b_parts) :]
+
+
 def _wildcard_matches_path(
     base: Path,
     base_resolved: Path,
@@ -127,15 +139,9 @@ def _wildcard_matches_path(
     *,
     match_contents: bool = False,
 ) -> bool:
-    rel: Path | None = None
-    try:
-        rel = target.relative_to(base_resolved)
-    except ValueError:
-        try:
-            rel = target.relative_to(base)
-        except ValueError:
-            return False
-    parts = rel.parts
+    parts = _rel_parts(base_resolved, target)
+    if parts is None:
+        parts = _rel_parts(base, target)
     if not parts:
         return False
     if len(tail) <= len(parts):
