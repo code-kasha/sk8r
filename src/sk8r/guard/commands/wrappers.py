@@ -42,7 +42,7 @@ _PS_VALUE_FLAGS = frozenset({
     "-outputformat", "-configurationname", "-settingsfile", "-file", "-f",
 })
 _BASH_TEXT_CMDS = frozenset({
-    "echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "ack", "git", "cat",
+    "echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "ack", "git", "gh", "cat",
     "head", "tail", "less", "more", "wc", "sort", "uniq", "tr", "cut", "tee",
     "test", "[", "[[", "true", "false", ":", "mkdir", "touch", "ls", "stat", "file",
     "pwd", "dirname", "basename", "realpath", "readlink", "which", "type", "date",

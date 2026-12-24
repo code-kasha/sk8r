@@ -10,6 +10,7 @@ from __future__ import annotations
 import fnmatch
 import os
 from collections.abc import Callable
+from dataclasses import replace
 
 from sk8r.guard.commands.context import is_ancestor, normalize_shell_path, same_path
 from sk8r.guard.commands.handlers import (
@@ -143,7 +144,7 @@ def check_find(
             if wrap_issue is not None:
                 return wrap_issue
             exec_state = (
-                CommandState(state.shell, state.ctx, [None], state.env, state.depth, state.budget)
+                replace(state, cwds=[None])
                 if chdir_seen else state
             )
             if cmd_words:

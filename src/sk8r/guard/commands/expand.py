@@ -175,11 +175,15 @@ def find_matching_paren(tokens: list[Token], start: int) -> int:
     return len(tokens)
 
 
+def _is_ps_literal(tok: Token) -> bool:
+    return not tok.operator and (tok.quoted or VARIABLE in tok.text) and "+" not in tok.text
+
+
 def is_ps_literal_list(inner: list[Token]) -> bool:
     if not inner:
         return True
     return len(inner) % 2 == 1 and all(
-        (t.operator and t.text == ",") if i % 2 else (not t.operator and (t.quoted or VARIABLE in t.text))
+        (t.operator and t.text == ",") if i % 2 else _is_ps_literal(t)
         for i, t in enumerate(inner)
     )
 

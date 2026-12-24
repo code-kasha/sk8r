@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from sk8r.guard.commands import targets as targets_mod
@@ -46,14 +46,15 @@ class CommandState:
     env: dict[str, tuple[str, ...]]
     depth: int = 0
     budget: list[int] = field(default_factory=lambda: [0])
+    chain_is_certain: bool = True
 
 
 def clone_state(
     state: CommandState, shell: str | None = None, *, cwds: list[Path | None] | None = None
 ) -> CommandState:
-    return CommandState(
-        state.shell if shell is None else shell, state.ctx,
-        list(state.cwds if cwds is None else cwds), dict(state.env), state.depth + 1, state.budget,
+    return replace(
+        state, shell=state.shell if shell is None else shell,
+        cwds=list(state.cwds if cwds is None else cwds), env=dict(state.env), depth=state.depth + 1,
     )
 
 

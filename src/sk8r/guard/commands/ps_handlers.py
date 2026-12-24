@@ -27,6 +27,9 @@ from sk8r.guard.models import GuardDecision
 PS_DELETE = frozenset({"remove-item", "ri", "rm", "rmdir", "del", "erase", "rd"})
 PS_MOVE = frozenset({"move-item", "mi", "mv", "move"})
 PS_RENAME = frozenset({"rename-item", "rni", "ren"})
+PS_COMPARISONS = frozenset({
+    "-eq", "-ne", "-gt", "-ge", "-lt", "-le", "-like", "-notlike", "-match", "-notmatch", "-and", "-or",
+})
 _PS_SKIP_FLAGS = (
     "-filter", "-include", "-exclude", "-erroraction", "-ea",
     "-warningaction", "-wa", "-credential", "-stream",

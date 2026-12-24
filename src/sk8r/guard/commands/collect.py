@@ -25,15 +25,23 @@ _PS_VAR_BUILTINS = frozenset({
 })
 _BRACE_TAINT_RE = re.compile(rf"{VARIABLE}([A-Za-z_]\w*){DEFAULT_SEP}{UNKNOWN}{VARIABLE}")
 _BASH_REPEAT = frozenset({"for", "while", "until", "function", "trap"})
+_INDIRECT_CALLS = frozenset({"function", "filter", "eval", "trap", "iex", "invoke-expression"})
 _PS_REPEAT = frozenset({"for", "foreach", "foreach-object", "%", "while", "do", "function", "filter", "trap"})
 
 
 def _has_repeatable(tokens: list[Token], *, powershell: bool) -> bool:
     kws = _PS_REPEAT if powershell else _BASH_REPEAT
-    for i, tok in enumerate(tokens):
+    for tok in tokens:
         if not tok.operator and (tok.text.lower() if powershell else tok.text) in kws:
             return True
         if tok.operator and powershell and tok.text in ("{", "&"):
+            return True
+    return has_indirect_calls(tokens, powershell=powershell)
+
+
+def has_indirect_calls(tokens: list[Token], *, powershell: bool) -> bool:
+    for i, tok in enumerate(tokens):
+        if not tok.operator and (tok.text.lower() if powershell else tok.text) in _INDIRECT_CALLS:
             return True
         if (
             tok.operator and not powershell and tok.text == "("
@@ -255,10 +263,14 @@ def collect_env_and_cwds(
         return rep
 
     repeatable = _walk(tokens, state.depth)
+    if not powershell and ("IFS" in tainted or any(collected.get("IFS", ()))):
+        tainted.update(collected)
     cwds = list(state.cwds)
     env = _resolve_env(state.env, collected, tainted, cwds, powershell=powershell)
     if not cd_stmts or cwds == [None]:
         return env, cwds
+    if not powershell and ("CDPATH" in collected or "CDPATH" in tainted):
+        return env, [None]
     for _ in range(2):
         next_cwds = _expand_cwds(
             cd_stmts, env, state.cwds, cwds, shell=state.shell, cmd_mode=cmd_mode, repeatable=repeatable

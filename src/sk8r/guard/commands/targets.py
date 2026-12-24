@@ -48,7 +48,7 @@ def unclear_decision(reason: str, target: str = "") -> GuardDecision:
 
 def unclear_folder_decision(target: str, *, shell: str = "bash") -> GuardDecision:
     step = (
-        "Use `Set-Location build && Remove-Item *`, or name the folder: `Remove-Item build/*`."
+        "Name the folder: `Remove-Item build/*`. In PowerShell 7, `Set-Location build && Remove-Item *` works too."
         if shell == "powershell"
         else "Use `cd build && rm -rf *`, or name the folder: `rm -rf build/*`."
     )

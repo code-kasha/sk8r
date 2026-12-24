@@ -8,6 +8,7 @@ Docs: src/sk8r/docs/code/guard.md
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import replace
 from pathlib import Path
 
 from sk8r.guard.commands import (
@@ -132,12 +133,11 @@ def _eval_statement(
     cmd_words, wrap_issue, chdir_seen = wrappers.unwrap_command(expanded, state, eval_script_fn=_eval_script)
     if wrap_issue is not None or not cmd_words:
         return wrap_issue, []
+    if powershell and len(cmd_words) > 1 and cmd_words[1].lower() in ps_handlers.PS_COMPARISONS:
+        return None, []
     if state.depth > 0 and UNKNOWN in cmd_words[0]:
         return unclear_decision("The nested command to execute contains an unknown value."), []
-    run_state = (
-        handlers.CommandState(state.shell, state.ctx, [None], state.env, state.depth, state.budget)
-        if chdir_seen else state
-    )
+    run_state = replace(state, cwds=[None]) if chdir_seen else state
     name = handlers.cmd_name(cmd_words[0], powershell=powershell or cmd_mode)
     return _dispatch(name, cmd_words[1:], run_state, piped, cmd_mode, stdin_script), cmd_words
 
@@ -165,6 +165,7 @@ def _eval_tokens(tokens: list[Token], state: handlers.CommandState, cmd_mode: bo
     powershell = state.shell == "powershell"
     state.env, all_cwds = collect.collect_env_and_cwds(tokens, state, cmd_mode=cmd_mode)
     state.cwds = all_cwds
+    state.chain_is_certain &= not collect.has_indirect_calls(tokens, powershell=powershell)
     piped, chain_cwds = False, None
     for item in statements.iter_statements(tokens, powershell=powershell):
         if item.kind == "subshell":
@@ -191,16 +192,13 @@ def _eval_tokens(tokens: list[Token], state: handlers.CommandState, cmd_mode: bo
         if item.had_prefix:
             chain_cwds = None
         if item.tokens:
-            stmt_state = handlers.CommandState(
-                state.shell, state.ctx, all_cwds if chain_cwds is None else chain_cwds,
-                state.env, state.depth, state.budget,
-            )
+            stmt_state = replace(state, cwds=all_cwds if chain_cwds is None else chain_cwds)
             issue, cmd_words = _eval_statement(item.tokens, stmt_state, piped, cmd_mode)
             if issue is not None:
                 return issue
             chain_cwds = (
                 _step_and_chain(cmd_words, all_cwds, chain_cwds, shell=state.shell, cmd_mode=cmd_mode)
-                if item.sep == "&&" else None
+                if item.sep == "&&" and state.chain_is_certain else None
             )
         piped = item.sep in ("|", "|&")
     return None
