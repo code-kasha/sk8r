@@ -1,0 +1,88 @@
+# OpenCode Truck (`sk8r.trucks.opencode`)
+
+## Summary
+
+`sk8r.trucks.opencode` connects OpenCode v2 to sk8r through the `sk8r.extensions` entry point `opencode`. Setup writes a thin project-local JavaScript plugin (`.opencode/plugins/sk8r.js`) and a workflow skill (`.opencode/skills/sk8r/SKILL.md`), leaving any existing `opencode.json` or `opencode.jsonc` untouched. The plugin delegates all policy, path, and session-context logic to the standalone `sk8r-opencode-hook` Python entry point.
+
+Verified against **OpenCode `v2.6.7`** on 2026-12-24 using only OpenCode's official documented [plugins](https://opencode.ai/docs/plugins), [tools](https://opencode.ai/docs/tools), [skills](https://opencode.ai/docs/skills), and [configuration](https://opencode.ai/docs/config) surfaces, and checked against [opencode.ai/legal](https://opencode.ai/legal) (open-source local CLI; no private endpoints, no credential collection, no network calls).
+
+**Layout:** `config.py` (paths, JS plugin template, skill text), `targets.py` (path normalization, patch parser, link checks), `hook.py` (the `sk8r-opencode-hook` runner), `setup.py` (setup plan and Doctor check), `extension.py` (registration).
+
+## Minimal runnable example
+
+```python
+from sk8r.core.connection import CoreConnection
+from sk8r.trucks.opencode import build_opencode_extension
+
+connection = CoreConnection()
+assert connection.register(build_opencode_extension())
+print(connection.run_command("opencode-info", ()))
+```
+
+## Symbol map
+
+| Symbol | File | Decision / Quirk |
+| --- | --- | --- |
+| `PLUGIN_DIR` | `config.py` | OPENCODE-D1, OPENCODE-D3 |
+| `PLUGIN_PATH` | `config.py` | OPENCODE-D1, OPENCODE-D3 |
+| `SKILL_DIR` | `config.py` | OPENCODE-D1, OPENCODE-D3 |
+| `SKILL_PATH` | `config.py` | OPENCODE-D1, OPENCODE-D3 |
+| `HOOK_COMMAND` | `config.py` | OPENCODE-D2 |
+| `HOOK_TIMEOUT_MS` | `config.py` | OPENCODE-D2 |
+| `WRITE_TOOLS` | `config.py` | OPENCODE-D3 |
+| `PROTECTED_FILES` | `config.py` | OPENCODE-D3 |
+| `PLUGIN_CONTENT` | `config.py` | OPENCODE-D1, OPENCODE-D2, Q1 |
+| `SKILL_CONTENT` | `config.py` | OPENCODE-D1, Q3 |
+| `is_current_asset` | `config.py` | OPENCODE-D1, Q3 |
+| `WriteTarget` | `targets.py` | OPENCODE-D3 |
+| `find_session_root` | `targets.py` | OPENCODE-D3 |
+| `extract_patch_paths` | `targets.py` | OPENCODE-D3 |
+| `resolve_write_target` | `targets.py` | OPENCODE-D3 |
+| `is_same_file` | `targets.py` | OPENCODE-D3 |
+| `handle_tool_execute_before` | `hook.py` | OPENCODE-D2, OPENCODE-D3, Q1 |
+| `handle_session_context` | `hook.py` | OPENCODE-D4 |
+| `main` | `hook.py` | OPENCODE-D2, Q2 |
+| `plan_opencode_setup` | `setup.py` | OPENCODE-D1 |
+| `check_opencode_setup` | `setup.py` | OPENCODE-D1, OPENCODE-D2 |
+| `build_opencode_extension` | `extension.py` | OPENCODE-D1 |
+
+## Conscious decisions
+
+### OPENCODE-D1: Install a zero-dependency local V2 plugin without editing `opencode.json`
+
+- **Where:** `config.py`, `setup.py`, `extension.py`.
+- **Problem:** OpenCode v2 supports both JSON and JSONC (`opencode.json` / `opencode.jsonc`) with comments and trailing commas that a naive JSON rewrite could corrupt, and OpenCode v2.6.7 rejects legacy V1 plugin exports.
+- **Chosen design:** OpenCode v2 automatically discovers `.opencode/plugins/*.js` files exporting a default `{ id, setup(ctx) }` object, and natively discovers `.opencode/skills/sk8r/SKILL.md`. Setup writes only those two files in project mode, keeping any user `opencode.json` or `opencode.jsonc` byte-for-byte untouched. Local mode (`--mode local`) writes no project files. `[Tested: test_opencode_setup_and_doctor_verify_plugin_and_policy]`
+- **Ruled out:** Rewriting `opencode.json` / `opencode.jsonc` or adding a `package.json` dependency on `@opencode/plugin`.
+- **Limits & failure modes:** Contributors using OpenCode v1 (which expects named async function exports rather than default `{ id, setup }`) are not supported; OpenCode v2 is required.
+
+### OPENCODE-D2: Fail closed when the write check cannot run
+
+- **Where:** `config.py` (`PLUGIN_CONTENT`), `hook.py` (`main`), `setup.py` (`check_opencode_setup`).
+- **Problem:** A missing `sk8r-opencode-hook` binary, timeout, crash, or invalid JSON must not let file edits pass silently.
+- **Chosen design:** The JS shim spawns `sk8r-opencode-hook` with `execFileSync` (15s timeout, 1 MiB buffer, UTF-8 stdin/stdout) and throws an `Error` on any spawn error, timeout, non-zero exit, malformed JSON, or missing `"allow"` decision. `main()` exits `2` on unexpected write-check errors. Doctor reports `broken` when the plugin differs from the template, when `sk8r-opencode-hook --check` fails, or when the committed policy is not ready. `[Tested: test_opencode_hook_fails_closed_for_writes_and_silent_for_session]` `[Tested: test_opencode_setup_and_doctor_verify_plugin_and_policy]`
+- **Ruled out:** Failing open with a warning.
+- **Limits & failure modes:** Contributors without `sk8r-opencode-hook` on `PATH` cannot use OpenCode's file-editing tools in a repository with this plugin installed.
+
+### OPENCODE-D3: Guard file-editing tools without skipping OpenCode permissions
+
+- **Where:** `hook.py` (`handle_tool_execute_before`), `targets.py`.
+- **Problem:** OpenCode v2.6.7 exposes `write`, `edit`, and `patch` (all under the `edit` permission umbrella), and other versions or models may use `apply_patch` or `multiedit`.
+- **Chosen design:** `ctx.tool.hook("execute.before", ...)` intercepts `WRITE_TOOLS` and any tool with `info.options.permission === "edit"`. Passing checks return normally without altering OpenCode's own permission prompts (`allow`/`ask`/`deny`). Denied checks throw `new Error("sk8r: ...")`, which stops the tool before it writes. The hook checks active teammate membership (matching `providerID/id` or bare `id`), `sk8r.guard` policy paths, owner-managed `sk8r.toml` and agreement files, and OpenCode guard/config files (`.opencode/plugins/`, `.opencode/skills/sk8r/`, `opencode.json`, `opencode.jsonc`, `.opencode/opencode.json`, `.opencode/opencode.jsonc`), including behind hard links, symlinks, junctions, relative `..` escapes, and ambiguous Windows names. `[Tested: test_opencode_hook_checks_tools_models_and_protected_paths]` `[Tested: test_opencode_hook_checks_patch_and_multiedit_targets]` `[Tested: test_opencode_hook_denies_links_and_unverifiable_targets]`
+- **Ruled out:** Auto-approving through `ctx.permission` or parsing shell commands.
+- **Limits & failure modes:** Shell commands (`shell`), MCP tools without `permission: "edit"`, and external processes are outside this guard.
+
+### OPENCODE-D4: Inject read-only session context on startup and after compaction
+
+- **Where:** `config.py` (`PLUGIN_CONTENT`), `hook.py` (`handle_session_context`).
+- **Chosen design:** `ctx.session.hook("context", ...)` calls `sk8r-opencode-hook` once per session to fetch the shared bounded Pulse and open-handoff summary from `sk8r.trucks._session_context.session_summary` and appends it to `event.system` as reference text. `ctx.session.hook("compaction", ...)` clears the cached summary for that session so the next turn after compaction refreshes it. All context errors fail silently so sessions are never blocked. `[Tested: test_opencode_hook_fails_closed_for_writes_and_silent_for_session]`
+- **Ruled out:** Duplicating Pulse/handoff parsing or mutating session storage on startup.
+- **Limits & failure modes:** Context injection depends on `event.system` being a mutable array in OpenCode v2's `session.context` hook.
+
+## Subtle invariants & quirks
+
+| ID | Symbol | Quirk | Why |
+| --- | --- | --- | --- |
+| Q1 | `PLUGIN_CONTENT`, `handle_tool_execute_before` | Active model is cached during `session.context` and forwarded to `tool.execute.before` | OpenCode v2.6.7 provides `event.model` (`{ providerID, id, variant }`) in `session.context`, not directly on `tool.execute.before` |
+| Q2 | `main` | Reads stdin as raw UTF-8 bytes | Prevents Windows code-page corruption of non-ASCII file paths |
+| Q3 | `SKILL_CONTENT`, `is_current_asset` | CRLF and LF copies both count as current | Git on Windows may check out committed `.js` and `.md` files with CRLF line endings |

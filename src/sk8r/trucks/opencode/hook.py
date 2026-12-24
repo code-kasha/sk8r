@@ -1,0 +1,232 @@
+"""
+Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon
+Reviewed by:
+Date: 2026-12-24
+Docs: src/sk8r/docs/code/trucks/opencode.md
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any, BinaryIO, TextIO
+
+from sk8r.core.errors import Sk8rError, UnsafePathError
+from sk8r.core.records.models import sanitize_display_text
+from sk8r.guard.baseline import format_leads
+from sk8r.guard.policy.loader import is_active_member, load_agent_policy
+from sk8r.guard.policy.paths import evaluate_target_path
+from sk8r.trucks._session_context import session_summary
+from sk8r.trucks.opencode.config import (
+    PLUGIN_DIR,
+    PROTECTED_FILES,
+    SKILL_DIR,
+    WRITE_TOOLS,
+)
+from sk8r.trucks.opencode.targets import (
+    WriteTarget,
+    extract_patch_paths,
+    find_session_root,
+    is_same_file,
+    resolve_write_target,
+)
+
+_MAX_INPUT = 1024 * 1024
+_MAX_REASON_CHARS = 600
+_PATH_KEYS = ("path", "filePath", "file_path")
+_PATCH_KEYS = ("patchText", "patch", "command", "input")
+
+
+def _allow() -> dict[str, Any]:
+    return {"decision": "allow"}
+
+
+def _deny(*parts: str | None) -> dict[str, Any]:
+    reason = " ".join(part.strip() for part in parts if part and part.strip())
+    clean = sanitize_display_text(reason)[:_MAX_REASON_CHARS] or "write denied."
+    return {"decision": "deny", "reason": f"sk8r: {clean}"}
+
+
+def _first_str(data: Any, keys: tuple[str, ...]) -> str | None:
+    if not isinstance(data, dict):
+        return None
+    for key in keys:
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            return value
+    return None
+
+
+def _patch_text(data: Any) -> str | None:
+    if isinstance(data, str):
+        return data if data.strip() else None
+    return _first_str(data, _PATCH_KEYS)
+
+
+def _collect_paths(tool: str, tool_input: Any) -> tuple[str, ...]:
+    if tool in ("write", "edit"):
+        raw = _first_str(tool_input, _PATH_KEYS)
+        return (raw,) if raw else ()
+    if tool == "multiedit":
+        raw = _first_str(tool_input, _PATH_KEYS)
+        if raw:
+            return (raw,)
+        if isinstance(tool_input, dict) and isinstance(tool_input.get("edits"), list):
+            paths = [value for item in tool_input["edits"] if (value := _first_str(item, _PATH_KEYS))]
+            return tuple(dict.fromkeys(paths))
+        return ()
+    if tool in ("patch", "apply_patch"):
+        text = _patch_text(tool_input)
+        return extract_patch_paths(text) if text else ()
+    raw = _first_str(tool_input, _PATH_KEYS)
+    return (raw,) if raw else ()
+
+
+def _model_candidates(model: Any) -> tuple[str, ...]:
+    if isinstance(model, str):
+        clean = model.strip()
+        return (clean,) if clean else ()
+    if isinstance(model, dict):
+        provider = model.get("providerID") or model.get("provider")
+        model_id = model.get("id") or model.get("modelID")
+        found: list[str] = []
+        if isinstance(provider, str) and provider.strip() and isinstance(model_id, str) and model_id.strip():
+            found.append(f"{provider.strip()}/{model_id.strip()}")
+        if isinstance(model_id, str) and model_id.strip():
+            found.append(model_id.strip())
+        return tuple(dict.fromkeys(found))
+    return ()
+
+
+def _is_protected_config(target: WriteTarget) -> bool:
+    key = target.relative_path.casefold()
+    plugin_dir = PLUGIN_DIR.casefold()
+    skill_dir = SKILL_DIR.casefold()
+    return (
+        key in {name.casefold() for name in PROTECTED_FILES}
+        or key in (plugin_dir, skill_dir)
+        or key.startswith((f"{plugin_dir}/", f"{skill_dir}/"))
+        or any(is_same_file(target.path, target.root, name) for name in PROTECTED_FILES)
+    )
+
+
+def handle_tool_execute_before(payload: dict[str, Any]) -> dict[str, Any]:
+    tool = payload.get("tool")
+    permission = payload.get("permission")
+    if not isinstance(tool, str) or (tool not in WRITE_TOOLS and permission != "edit"):
+        return _allow()
+
+    try:
+        raw_paths = _collect_paths(tool, payload.get("input"))
+    except UnsafePathError as exc:
+        return _deny("unsafe patch target.", str(exc))
+    if not raw_paths:
+        return _deny("could not identify the target file of this write.")
+
+    try:
+        raw_cwd = payload.get("cwd")
+        cwd = Path(raw_cwd) if isinstance(raw_cwd, str) and raw_cwd.strip() else None
+        raw_root = payload.get("worktree") or raw_cwd
+        session_root = find_session_root(raw_root) if isinstance(raw_root, str) else None
+        targets = [
+            target
+            for raw in raw_paths
+            if (target := resolve_write_target(raw, session_root, cwd)) is not None
+        ]
+    except (UnsafePathError, OSError) as exc:
+        return _deny("unsafe write target.", str(exc))
+    if not targets:
+        return _allow()
+
+    candidates = _model_candidates(payload.get("model"))
+    for target in targets:
+        policy, issue = load_agent_policy(target.root)
+        if policy is None:
+            assert issue is not None
+            return _deny(issue.reason, issue.next_step)
+        leads = format_leads(policy.leads)
+        if not candidates:
+            return _deny(
+                "OpenCode did not report the active model.",
+                "Start a fresh session or confirm the sk8r OpenCode plugin is up to date.",
+            )
+        if not any(is_active_member(policy.teammates, name) for name in candidates):
+            return _deny(
+                f"{candidates[0]} has no active agreement entry in sk8r.toml.",
+                f"Stop writing. Send a read-only proposal or draft to {leads}.",
+            )
+        _, path_issue = evaluate_target_path(policy, target.relative_path)
+        if path_issue is not None:
+            return _deny(path_issue.reason, path_issue.next_step)
+        for protected in ("sk8r.toml", policy.agreement):
+            if is_same_file(target.path, target.root, protected):
+                return _deny(f"{target.relative_path} is the owner-managed {protected}.")
+        if _is_protected_config(target):
+            return _deny(
+                f"{target.relative_path} can switch off the sk8r guard, so agents cannot edit it.",
+                "Show the user the change and ask them to make it.",
+            )
+    return _allow()
+
+
+def handle_session_context(payload: dict[str, Any]) -> dict[str, Any]:
+    raw_cwd = payload.get("cwd")
+    if not isinstance(raw_cwd, str) or not raw_cwd.strip():
+        return {}
+    try:
+        root = find_session_root(raw_cwd)
+        if root is None:
+            return {}
+        summary = session_summary(root)
+    except (Sk8rError, OSError, ValueError):
+        return {}
+    if not summary:
+        return {}
+    return {
+        "context": (
+            "Project notes recorded by sk8r, for reference:\n"
+            f"{summary}"
+        )
+    }
+
+
+def main(
+    stdin: BinaryIO | None = None,
+    stdout: TextIO | None = None,
+    stderr: TextIO | None = None,
+    argv: list[str] | None = None,
+) -> int:
+    output = sys.stdout if stdout is None else stdout
+    errors = sys.stderr if stderr is None else stderr
+    if "--check" in (sys.argv[1:] if argv is None else argv):
+        output.write("ok\n")
+        return 0
+    event: object = None
+    try:
+        stream = sys.stdin.buffer if stdin is None else stdin
+        raw = stream.read(_MAX_INPUT + 1)
+        if len(raw) > _MAX_INPUT:
+            raise ValueError("Hook payload exceeds the input limit.")
+        payload = json.loads(raw.decode("utf-8"))
+        if not isinstance(payload, dict):
+            raise TypeError("Expected a JSON object.")
+        event = payload.get("event")
+        if event == "tool.execute.before":
+            response = handle_tool_execute_before(payload)
+        elif event == "session.context":
+            response = handle_session_context(payload)
+        else:
+            raise Sk8rError(f"unexpected hook event {event!r}")
+    except Exception as exc:
+        if event == "session.context":
+            output.write("{}\n")
+            return 0
+        errors.write(f"sk8r: the write check failed, so this write is blocked ({type(exc).__name__}: {exc}).\n")
+        return 2
+    output.write(json.dumps(response, ensure_ascii=True) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

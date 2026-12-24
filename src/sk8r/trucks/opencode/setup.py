@@ -1,0 +1,157 @@
+"""
+Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon
+Reviewed by:
+Date: 2026-12-24
+Docs: src/sk8r/docs/code/trucks/opencode.md
+"""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from sk8r.core.errors import ConcurrentChangeError, SetupError, Sk8rError
+from sk8r.core.paths import resolve_project_path
+from sk8r.core.safewrite.snapshot import FileSnapshot, sha256_bytes, snapshot_file
+from sk8r.core.setup.models import PlannedAction, SetupContext
+from sk8r.guard import check_guard
+from sk8r.trucks.opencode.config import (
+    HOOK_COMMAND,
+    PLUGIN_CONTENT,
+    PLUGIN_PATH,
+    SKILL_CONTENT,
+    SKILL_PATH,
+    is_current_asset,
+)
+
+_MAX_ASSET_BYTES = 1024 * 1024
+_SETUP_HINT = "Review `sk8r --ext opencode setup plan --mode project`, then apply it."
+
+
+def _read_asset(root: Path, relative_path: str) -> tuple[FileSnapshot, bytes | None]:
+    path = resolve_project_path(root, relative_path)
+    snap = snapshot_file(path, include_hash=False)
+    if not snap.exists:
+        return snap, None
+    with path.open("rb") as stream:
+        data = stream.read(_MAX_ASSET_BYTES + 1)
+    if len(data) > _MAX_ASSET_BYTES:
+        raise SetupError(f"{relative_path} exceeds the OpenCode setup size limit.")
+    checked = snapshot_file(path)
+    if not snap.matches_metadata(checked) or sha256_bytes(data) != checked.sha256:
+        raise ConcurrentChangeError(f"{relative_path} changed while it was being read. Run setup again.")
+    return checked, data
+
+
+def plan_opencode_setup(ctx: SetupContext) -> list[PlannedAction]:
+    if ctx.mode == "local":
+        return []
+    plugin_snap, plugin = _read_asset(ctx.project_root, PLUGIN_PATH)
+    skill_snap, skill = _read_asset(ctx.project_root, SKILL_PATH)
+    plugin_current = is_current_asset(plugin, PLUGIN_CONTENT)
+    skill_current = is_current_asset(skill, SKILL_CONTENT)
+    files = (
+        (
+            "opencode.sk8r.js",
+            PLUGIN_PATH,
+            "Write the sk8r write-guard and session-context plugin for OpenCode",
+            plugin_snap,
+            plugin,
+            plugin if plugin_current else PLUGIN_CONTENT,
+            plugin_current,
+            "Replace the existing plugin with the current sk8r template",
+        ),
+        (
+            "opencode.SKILL.md",
+            SKILL_PATH,
+            "Write the sk8r workflow skill for OpenCode",
+            skill_snap,
+            skill,
+            skill if skill_current else SKILL_CONTENT,
+            skill_current,
+            "Replace the existing skill with the current sk8r template",
+        ),
+    )
+    return [
+        PlannedAction(
+            step_id=step_id,
+            owner="opencode",
+            description=description,
+            kind="write_file",
+            relative_path=path,
+            content=desired,
+            before_snapshot=snap,
+            already_done=already_done,
+            changes=("Create file" if existing is None else update_note,),
+        )
+        for step_id, path, description, snap, existing, desired, already_done, update_note in files
+    ]
+
+
+def _finding(status: str, summary: str, path: str, fix_hint: str = _SETUP_HINT) -> dict[str, str]:
+    return {"status": status, "group": status, "summary": summary, "path": path, "fix_hint": fix_hint}
+
+
+def _check_hook_command() -> dict[str, str] | None:
+    hint = f"Install sk8r so `{HOOK_COMMAND} --check` works in the shell that starts OpenCode."
+    executable = shutil.which(HOOK_COMMAND)
+    if executable is None:
+        return _finding(
+            "broken",
+            f"`{HOOK_COMMAND}` is not on PATH, so OpenCode blocks file edits.",
+            PLUGIN_PATH,
+            hint,
+        )
+    try:
+        probe = subprocess.run([executable, "--check"], capture_output=True, timeout=5, check=False)
+        failure = "" if probe.returncode == 0 else f"exit code {probe.returncode}"
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        failure = str(exc)
+    if failure:
+        return _finding("broken", f"`{HOOK_COMMAND} --check` failed: {failure}", PLUGIN_PATH, hint)
+    return None
+
+
+def _check_policy(root: Path) -> dict[str, str] | None:
+    policy = check_guard(root)
+    if policy.allowed:
+        return None
+    return _finding(
+        "broken",
+        f"The write guard policy is not ready: {policy.reason}",
+        policy.agreement_path or "sk8r.toml",
+        policy.next_step or "Commit valid sk8r.toml and agreement files.",
+    )
+
+
+def check_opencode_setup(context: dict[str, Any]) -> dict[str, str]:
+    raw_root = context.get("project_root")
+    if not isinstance(raw_root, (str, Path)):
+        return _finding("broken", "Doctor did not supply a project root.", PLUGIN_PATH)
+    root = Path(raw_root)
+    try:
+        _, plugin = _read_asset(root, PLUGIN_PATH)
+        if plugin is None:
+            return _finding("tidy", "The sk8r plugin for OpenCode is not installed.", PLUGIN_PATH)
+        if not is_current_asset(plugin, PLUGIN_CONTENT):
+            return _finding(
+                "broken",
+                "The sk8r plugin for OpenCode was changed from the expected template.",
+                PLUGIN_PATH,
+            )
+        problem = _check_hook_command() or _check_policy(root)
+        if problem is not None:
+            return problem
+        _, skill = _read_asset(root, SKILL_PATH)
+        if not is_current_asset(skill, SKILL_CONTENT):
+            return _finding("tidy", "The sk8r skill for OpenCode is missing or out of date.", SKILL_PATH)
+    except (Sk8rError, OSError) as exc:
+        return _finding(
+            "broken",
+            f"Could not check the OpenCode setup: {exc}",
+            PLUGIN_PATH,
+            "Fix the file named in this message, then run Doctor again.",
+        )
+    return {"status": "ok"}
