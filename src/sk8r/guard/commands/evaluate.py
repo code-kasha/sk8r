@@ -29,6 +29,7 @@ from sk8r.guard.models import GuardDecision
 MAX_COMMAND_CHARS = 1_000_000
 _MAYBE_SEPS = frozenset({"||", "|", "|&"})
 _JOINING_SEPS = _MAYBE_SEPS | {"&&"}
+_ENV_TEXT_FLAGS = ("-S", "--split-string")
 _SAFE_EVAL_CMDS = frozenset({
     "ssh-agent", "direnv", "brew", "pyenv", "rbenv", "nodenv", "starship", "zoxide", "fnm", "mise",
 })
@@ -108,19 +109,24 @@ def _dispatch(
 def _split_script_values(
     tokens: list[Token], state: handlers.CommandState, *, cmd_mode: bool
 ) -> list[list[Token]] | None:
+    powershell = state.shell == "powershell"
     choices: list[list[Token]] = []
-    total = 1
+    total, runs_text = 1, False
     for tok in tokens:
         choices.append([tok])
-        if tok.operator or VARIABLE not in tok.text:
+        if tok.operator:
             continue
-        values = expand.expand_vars(
-            tok.text, state.env, state.cwds, powershell=state.shell == "powershell", cmd_mode=cmd_mode
+        values = (tok.text,) if VARIABLE not in tok.text else expand.expand_vars(
+            tok.text, state.env, state.cwds, powershell=powershell, cmd_mode=cmd_mode
         )
-        if len(values) > 1 and any(" " in value for value in values):
+        runs_text |= any(
+            v.startswith(_ENV_TEXT_FLAGS) or handlers.cmd_name(v, powershell=powershell) in handlers.SHELLS
+            for v in values
+        )
+        if len(values) > 1 and any(len(value.split()) > 1 for value in values):
             choices[-1] = [replace(tok, text=value, nested=()) for value in values]
             total *= len(values)
-    if total == 1:
+    if total == 1 or not runs_text:
         return None
     return [list(variant) for variant in product(*choices)] if total <= expand.MAX_EXPANSIONS else []
 

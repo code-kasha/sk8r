@@ -18,6 +18,7 @@ _CLOSING_WORDS = frozenset({"fi", "done", "esac"})
 _CONTINUES = frozenset({"then", "else", "elif", "do", "!", "time"})
 _CASE_BREAKS = frozenset({";;", ";&", ";;&"})
 _OWN_PROCESS_SEPS = frozenset({"|", "|&", "&"})
+_REDIRECTS = ("<", ">", ">&", "<&", ">|")
 
 
 @dataclass(frozen=True)
@@ -56,11 +57,23 @@ class LoopValues:
         return text
 
 
+def _skip_newlines(tokens: list[Token], index: int) -> int:
+    while index < len(tokens) and tokens[index].operator and tokens[index].text == "\n":
+        index += 1
+    return index
+
+
+def _runs_in_own_process(tokens: list[Token], index: int) -> bool:
+    while index < len(tokens) and tokens[index].operator and tokens[index].text.endswith(_REDIRECTS):
+        index += 2
+    return index < len(tokens) and tokens[index].operator and tokens[index].text in _OWN_PROCESS_SEPS
+
+
 def _scan_braces(tokens: list[Token]) -> BlockScan:
     inside: set[int] = set()
     loops: dict[int, LoopBody] = {}
     headers = {
-        find_matching_paren(tokens, i + 1) + 1: tokens[i + 2]
+        _skip_newlines(tokens, find_matching_paren(tokens, i + 1) + 1): tokens[i + 2]
         for i, tok in enumerate(tokens[:-2])
         if not tok.operator and not tok.quoted and tok.text.lower() == "foreach"
         and tokens[i + 1].operator and tokens[i + 1].text == "("
@@ -105,16 +118,15 @@ def scan_blocks(tokens: list[Token], *, powershell: bool) -> BlockScan:
             elif tok.text in ("(", ")"):
                 depth += 1 if tok.text == "(" else -1
             in_pattern = tok.text in _CASE_BREAKS
-            starts_command = not tok.text.endswith(("<", ">", ">&", "<&", ">|"))
+            starts_command = not tok.text.endswith(_REDIRECTS)
         elif (starts_command or in_pattern) and word in _CLOSING_WORDS:
             depth, in_pattern, starts_command = depth - 1, False, False
             opener, start = opened.pop() if opened else ("", 0)
             if _CLOSERS.get(opener, "done") != word:
                 depth = lost
             elif opener in ("for", "select") and depth < lost:
-                after = tokens[index + 1] if index + 1 < len(tokens) else None
-                keeps = after is None or not after.operator or after.text not in _OWN_PROCESS_SEPS
-                loops[id(tokens[start])] = LoopBody(start + 1, index, keeps)
+                keeps_value = not _runs_in_own_process(tokens, index + 1)
+                loops[id(tokens[start])] = LoopBody(start + 1, index, keeps_value)
         elif starts_command and word in _OPENERS:
             depth += 1
             opened.append((word, index))

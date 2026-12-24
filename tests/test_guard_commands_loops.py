@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: pending
+Reviewed by: Gemini Helium (High)
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -27,6 +27,9 @@ _STOP = {
         'if a; then for d in build; do echo; done; fi; (rm -rf "$d"/*)',
         "if a; then for d in build; do echo; done; fi; bash -c \"rm -rf $d/*\"",
         'if a; then for d in build; do if b; then echo; fi; done; fi; rm -rf "$d"/*',
+        'for d in build; do echo; done 2>/dev/null | cat; rm -rf "$d"/*',
+        'for d in build; do echo; done 2>&1 | cat; rm -rf "$d"/*',
+        'for d in build; do echo; done >/dev/null & rm -rf "$d"/*',
         'if a; then for d in build; do echo done; done; fi; rm -rf "$d"/*',
         'if a; then for d in build .git; do rm -rf "$d"; done; fi',
         'eval "if a; then for d in build; do echo; done; fi"; rm -rf "$d"/*',
@@ -34,6 +37,7 @@ _STOP = {
     "powershell": (
         "if ($a) { foreach ($d in @('build', 'dist')) { echo $d } }; Remove-Item \"$d/*\" -Recurse",
         "if ($a) { foreach ($d in 'build') { echo $d } }; $t = \"$d/*\"; Remove-Item $t -Recurse",
+        "if ($a)\n{\n  foreach ($d in 'build')\n  {\n    echo $d\n  }\n}\nRemove-Item \"$d/*\" -Recurse",
         "if ($a) { foreach ($d in 'build', '.git') { Remove-Item $d -Recurse } }",
     ),
 }
@@ -51,9 +55,13 @@ _ALLOW = {
         'for d in build dist; do echo "$d"; done; rm -rf "$d"/*',
         'if a; then for d in build; do echo; done; fi; rm -rf "$d"',
         'a && for d in build dist; do rm -rf "$d"/*; done',
+        'for d in build dist; do echo "$d"; done > out.txt; rm -rf "$d"/*',
     ),
     "powershell": (
         "if ($a) { foreach ($d in @('build', 'dist')) { Remove-Item \"$d/*\" -Recurse } }",
+        "foreach ($d in 'build', 'dist')\n{\n  Remove-Item \"$d/*\" -Recurse\n}",
+        "foreach ($d in @('build', 'dist')) # clean\n\n{\n  Remove-Item \"$d/*\" -Recurse\n}",
+        "if (Test-Path build)\n{\n  foreach ($d in 'build', 'dist')\n  {\n    Remove-Item \"$d/*\" -Recurse\n  }\n}",
         "foreach ($d in 'build', 'dist') { if (Test-Path $d) { Remove-Item \"$d/*\" -Recurse } }",
     ),
 }
@@ -86,6 +94,7 @@ class GuardCommandsLoopTests(unittest.TestCase):
                     'for d in build .git; do sudo bash -c "rm -rf $d"; done',
                     'for d in build .git; do env -S "rm -rf $d"; done',
                     'for d in build .git; do find src -exec sh -c "rm -rf $d" \\;; done',
+                    'for c in "echo" "rm\t-rf\t.git"; do bash -c "$c"; done',
                     'for a in "echo a" "rm -rf"; do for d in build .git; do bash -c "$a $d"; done; done',
                     'for d in build .git; do pwsh -c "Remove-Item $d -Recurse"; done',
                 ),
@@ -95,6 +104,8 @@ class GuardCommandsLoopTests(unittest.TestCase):
                 (
                     'for d in build dist; do bash -c "rm -rf $d"; done',
                     'for d in build dist; do echo "rm -rf $d"; done',
+                    'for d in "a b" "c d"; do rm -rf ' + " ".join(f'"build/$d/{n}"' for n in range(9)) + "; done",
+                    'for m in "a b" "c d"; do echo' + ' "$m"' * 9 + "; done",
                     'for m in "first try" "second try"; do git commit -m "$m"; done',
                 ),
             ),
