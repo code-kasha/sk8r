@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: Gemini Carbon (High)
-Date: 2026-12-23
+Written by: Gemini 4 Neon, Claude Opus 5.6
+Reviewed by: Gemini Carbon (High), GPT-6.3 Astra, Gemini Helium (Medium)
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -13,7 +13,12 @@ from typing import Any
 
 from sk8r.core.errors import UnsafePathError
 from sk8r.core.paths import resolve_project_path, validate_glob_pattern, validate_relative_path
-from sk8r.guard.baseline import verify_committed_file
+from sk8r.guard.baseline import (
+    compare_with_commit,
+    locate_project_file,
+    read_committed_files,
+    read_project_file,
+)
 from sk8r.guard.models import AgentPolicy, GuardDecision
 
 
@@ -24,16 +29,35 @@ def is_active_member(teammates: dict[str, dict[str, Any]], actor: str) -> bool:
     )
 
 
+def _parse_policy(data: bytes) -> dict[str, Any]:
+    return tomllib.loads(data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n"))
+
+
+def _named_agreement(root: Path, policy: bytes | None) -> list[str]:
+    try:
+        agents = _parse_policy(policy or b"").get("agents")
+        name = agents.get("agreement", "AGENTS.md") if isinstance(agents, dict) else None
+        if not isinstance(name, str):
+            return []
+        relative, _ = locate_project_file(root, resolve_project_path(root, name), kind="agreement")
+    except (OSError, ValueError, RecursionError, UnsafePathError):
+        return []
+    return [relative] if relative is not None else []
+
+
 def load_agent_policy(project_root: Path) -> tuple[AgentPolicy | None, GuardDecision | None]:
     root = Path(project_root).resolve(strict=False)
-    policy_path = root / "sk8r.toml"
-    issue = verify_committed_file(root, policy_path, kind="policy")
-    if issue is not None:
+    policy_file, issue = read_project_file(root, root / "sk8r.toml", kind="policy")
+    if policy_file is None:
+        return None, issue
+    committed = read_committed_files(root, [policy_file.relative_path, *_named_agreement(root, policy_file.data)])
+    issue = compare_with_commit(policy_file, committed, kind="policy")
+    if issue is not None or policy_file.data is None:
         return None, issue
 
     try:
-        config = tomllib.loads(policy_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        config = _parse_policy(policy_file.data)
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         return None, GuardDecision(
             allowed=False,
             code="invalid_policy",
@@ -106,7 +130,9 @@ def load_agent_policy(project_root: Path) -> tuple[AgentPolicy | None, GuardDeci
             next_step="Ask the owner to set agents.agreement to a relative path inside the repo.",
         )
 
-    agreement_issue = verify_committed_file(root, agreement_file, kind="agreement", leads=leads)
+    agreement, agreement_issue = read_project_file(root, agreement_file, kind="agreement", leads=leads)
+    if agreement is not None:
+        agreement_issue = compare_with_commit(agreement, committed, kind="agreement", leads=leads)
     if agreement_issue is not None:
         return None, agreement_issue
 

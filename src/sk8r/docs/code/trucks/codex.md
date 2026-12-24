@@ -29,8 +29,8 @@ It appends its hook groups to the existing JSON, preserves unrelated entries and
 and leaves an already-installed file byte-for-byte intact. On the first merge it reserializes
 the JSON. Duplicate JSON keys, conflicting sk8r groups, and a different skill at the same path
 require manual resolution. Local mode skips the two project files.
-Doctor checks the expected definitions, skill, executable visibility on the current PATH, and
-committed agreement. Hook loading and trust still belong to Codex.
+Doctor checks the expected definitions, skill, executable visibility on the current PATH
+outside the project ([`PROG-D1`](../core/programs.md)), and committed agreement. Hook loading and trust still belong to Codex.
 [Codex hooks](https://learn.chatgpt.com/docs/hooks#where-codex-looks-for-hooks) · [Codex skill discovery](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills)
 
 ### CODEX-D2: Check each patch target against one committed policy

@@ -1,7 +1,7 @@
 """
 Written by: Claude Opus 5.6
 Reviewed by: GPT-6.3 Astra, Gemini Helium (High)
-Date: 2026-12-23
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
 
@@ -18,7 +18,14 @@ from sk8r.guard.baseline import format_leads
 from sk8r.guard.policy.loader import is_active_member, load_agent_policy
 from sk8r.guard.policy.paths import evaluate_target_path
 from sk8r.trucks.agy.hook import handle_session_start as shared_session_start
-from sk8r.trucks.claude.config import LOCAL_SETTINGS_PATH, MANAGED_FILES, SETTINGS_PATH, SKILL_DIR
+from sk8r.trucks.claude.config import (
+    AFTER_TOOL_EVENTS,
+    LOCAL_SETTINGS_PATH,
+    MANAGED_FILES,
+    SETTINGS_PATH,
+    SHELL_TOOLS,
+    SKILL_DIR,
+)
 from sk8r.trucks.claude.targets import (
     WriteTarget,
     find_session_root,
@@ -54,6 +61,8 @@ def _is_managed_config(target: WriteTarget) -> bool:
 
 def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
     tool_name = payload.get("tool_name")
+    if tool_name in SHELL_TOOLS:
+        return {}
     path_key = _PATH_KEYS.get(tool_name) if isinstance(tool_name, str) else None
     tool_input = payload.get("tool_input")
     raw_path = tool_input.get(path_key) if path_key and isinstance(tool_input, dict) else None
@@ -137,6 +146,8 @@ def main(
             response = handle_pre_tool_use(payload)
         elif event == "SessionStart":
             response = handle_session_start(payload)
+        elif event in AFTER_TOOL_EVENTS:
+            response = {}
         else:
             raise Sk8rError(f"unexpected hook event {event!r}")
     except Exception as exc:

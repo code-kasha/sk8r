@@ -1,7 +1,7 @@
 """
 Written by: GPT-6.2 Sol, Claude Opus 5.6
-Reviewed by: GPT-6.3 Astra, Gemini Helium (High)
-Date: 2026-12-23
+Reviewed by: GPT-6.3 Astra, Gemini Helium (High), Gemini Helium (Medium)
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/codex.md
 """
 
@@ -135,7 +135,7 @@ class CodexTruckTests(unittest.TestCase):
 
             _git(root, "add", "sk8r.toml")
             _git(root, "commit", "--no-gpg-sign", "--allow-empty", "-m", "Confirm setup policy")
-            with mock.patch("sk8r.trucks.codex.setup.shutil.which", return_value=HOOK_COMMAND):
+            with mock.patch("sk8r.trucks.codex.setup.find_program", return_value=HOOK_COMMAND):
                 self.assertEqual(check_codex_setup({"project_root": root}), {"status": "ok"})
                 skill = root / SKILL_PATH
                 skill.write_bytes(skill.read_bytes().replace(b"\n", b"\r\n"))

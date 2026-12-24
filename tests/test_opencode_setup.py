@@ -1,5 +1,5 @@
 """
-Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon
+Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (Medium), GPT-6.3 Astra, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/opencode.md
@@ -159,7 +159,7 @@ class OpenCodeSetupTests(unittest.TestCase):
         _git(root, "commit", "--allow-empty", "-m", "setup")
 
         def doctor(executable: str | None = "git") -> list[tuple[str, str]]:
-            with mock.patch("sk8r.trucks.opencode.setup.shutil.which", return_value=executable):
+            with mock.patch("sk8r.trucks.opencode.setup.find_program", return_value=executable):
                 findings = project.doctor.run(quick=False).findings
             return [(f.group, f.summary) for f in findings if f.code == "opencode.plugin"]
 
@@ -212,7 +212,7 @@ class OpenCodeSetupTests(unittest.TestCase):
         if os.name == "nt":
             test_plugin = self.base / "sk8r-test.mjs"
             patched = PLUGIN_CONTENT.decode("utf-8").replace(
-                "execFile(\n      HOOK,\n      [],",
+                "execFile(\n      findHook([payload.cwd, payload.worktree]),\n      [],",
                 'execFile(\n      process.env.SK8R_TEST_PYTHON,\n      ["-m", "sk8r.trucks.opencode.hook"],',
                 1,
             )
