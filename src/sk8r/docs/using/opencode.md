@@ -43,7 +43,7 @@ Local setup (`--mode local`) writes no OpenCode project files.
 
 ## What it doesn't cover
 
-- Shell commands (`shell`), MCP tools outside the `edit` permission umbrella, and direct non-edit writers (`generate_image`, `generate_video`, or `Bun.write` under `full_codemode`) can still write files.
+- **The OpenCode guard checks file edits only.** Shell commands (`shell`), MCP tools outside the `edit` permission umbrella, and direct non-edit writers (`generate_image`, `generate_video`, or `Bun.write` under `full_codemode`) can still write files.
 - Global OpenCode settings and plugins under `~/.config/opencode/` are outside the repository guard.
 - OpenCode v1 is not supported; OpenCode v2's default `{ id, setup }` plugin loader is required.
 - Files outside any sk8r project (and not hard-linked or non-regular) are left to OpenCode's own permissions.

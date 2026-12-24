@@ -40,6 +40,7 @@ omits the model identity. It also denies writes to the installed plugin director
 of Claude Code, Codex and OpenCode, and checks
 named models against the project’s active teammates. When the client explicitly reports
 `auto`, a write that passes the path and policy checks still needs approval.
+**The Antigravity guard checks file edits only** — shell commands and other tools are not checked.
 
 At session start, the plugin can surface the project’s Pulse and open handoff count.
 Use the [handoff guide](handoff.md) to read the next steps and references for a specific handoff.

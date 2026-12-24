@@ -50,5 +50,5 @@ handoffs. See the [handoff guide](handoff.md).
 When Codex uses `apply_patch`, the truck checks every target, including both ends of a
 move. A denial identifies the path or policy issue. If Codex can't start `sk8r-codex-hook`, for
 example because it isn't on the PATH, Codex doesn't block the patch, so run Doctor after
-any change to your setup. Codex's normal permissions still apply, and shell commands and other write tools are outside the truck's patch coverage.
+any change to your setup. Codex's normal permissions still apply. **The Codex guard checks file edits only** — shell commands and other write tools are not checked.
 [Codex tool coverage](https://learn.chatgpt.com/docs/hooks#tool-coverage)

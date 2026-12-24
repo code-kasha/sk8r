@@ -8,7 +8,7 @@ The read-only, zero-dependency engine is available through `sk8r guard check` an
 
 Passing `--model` checks membership. Passing `--path` checks the supplied project-relative path against policy. Callers checking a proposed agent write should supply both. The guard evaluates the path text. The code performing the write still needs to resolve the destination safely and enforce its own filesystem checks.
 
-**Layout:** Package (`guard/`) split into data shapes (`models.py`), Git baseline verification (`baseline.py`), the `policy/` subpackage (`policy/loader.py`, `policy/paths.py`, `policy/evaluate.py`), and curated re-exports (`__init__.py`).
+**Layout:** Package (`guard/`) split into data shapes (`models.py`), Git baseline verification (`baseline.py`), the `policy/` subpackage (`policy/loader.py`, `policy/paths.py`, `policy/evaluate.py`), the client-independent command guard (`commands/tokens.py`, `commands/context.py`, `commands/targets.py`, `commands/handlers.py`, `commands/evaluate.py`), rule-file watch (`watch.py`), and curated re-exports (`__init__.py`).
 
 ## Minimal runnable example
 
@@ -50,6 +50,17 @@ print(decision.allowed, decision.code, decision.reason)
 | `matches_glob_pattern` | `policy/paths.py` | GUARD-D2 |
 | `evaluate_target_path` | `policy/paths.py` | GUARD-D2 |
 | `check_guard` | `policy/evaluate.py` | GUARD-D2, GUARD-D3 |
+| `Token` | `commands/tokens.py` | GUARD-D5 |
+| `tokenize` | `commands/tokens.py` | GUARD-D5 |
+| `ProtectedContext` | `commands/context.py` | GUARD-D5 |
+| `build_protected_context` | `commands/context.py` | GUARD-D5 |
+| `normalize_shell_path` | `commands/context.py` | GUARD-D5 |
+| `evaluate_command_target` | `commands/targets.py` | GUARD-D5 |
+| `check_command` | `commands/evaluate.py` | GUARD-D5 |
+| `snapshot_rule_files` | `watch.py` | GUARD-D6 |
+| `record_rule_state` | `watch.py` | GUARD-D6 |
+| `check_rule_changes` | `watch.py` | GUARD-D6 |
+| `check_session_rules` | `watch.py` | GUARD-D6 |
 
 ## Conscious decisions
 
@@ -84,10 +95,18 @@ print(decision.allowed, decision.code, decision.reason)
 - **Ruled out:** Caching the answer, because the check is only worth something when it's fresh. Comparing hashes from `git rev-parse`, which is weaker than comparing bytes and needs another call when Git holds CRLF line endings.
 - **Limits & failure modes:** An agreement file with a line break in its name has no baseline, because the names go to Git one per line.
 
-### GUARD-D7: Every tool protects the guard files of all tools
+### GUARD-D5: Client-independent delete/move command guard without Git subprocesses
 
-- **Where:** `src/sk8r/trucks/_guard_files.py` (`GUARD_FILES`, `is_guard_file`, `is_same_file`), used by all four trucks.
-- **Problem:** Each truck protected only its own files. In a project with several tools, Claude Code could edit `.codex/hooks.json` and switch off the guard for Codex.
-- **Chosen design:** One list names the settings, hooks, plugins and sk8r skills of all four tools. It also covers `.codex/`, OpenCode's plugin folders and `opencode.json` at any depth. A hard link to a listed file counts as that file. The list applies whether or not the project uses that tool, because a new settings file can also change what a guard does. `[Tested: test_every_tool_protects_the_guard_files_of_all_tools]` `[Tested: test_every_tool_denies_hard_links_to_another_tools_guard_file]` `[Tested: test_other_files_beside_the_guard_files_stay_writable]` `[Tested: test_a_plain_file_named_like_a_tool_folder_blocks_nothing]`
-- **Ruled out:** Importing the names from the four trucks, which loads all of them for every check and makes them import each other. A test compares the list with the trucks instead. `[Tested: test_shared_list_covers_every_file_the_tools_manage]`
-- **Limits & failure modes:** An agent can't edit these files even when that is the task; the person makes the change. Settings outside the project aren't covered.
+- **Where:** `commands/` (`tokens.py`, `context.py`, `targets.py`, `handlers.py`, `evaluate.py`).
+- **Problem:** File-edit checks do not stop `rm`, `mv`, `Remove-Item`, `Move-Item`, `Rename-Item`, or `find -delete` from deleting or moving the project folder, its Git history, owner-managed files, or another sk8r project.
+- **Chosen design:** `check_command()` tokenizes Bash and PowerShell commands, tracks simple variable assignments, `for`/`foreach` loops, `cd` changes (keeping both folders when a non-`&&` `cd` could fail), wrappers (`sudo`, `timeout`, `env`, `command`, `nohup`, `time`, `xargs`), subshells, and `bash -c`/`sh -c`/`cmd /c`. It protects the project root and ancestors, `.git` and linked worktree `gitdir`/`commondir` history (allowing `.git/index.lock`), owner-managed files and their holding directories, and other sk8r projects outside the system temp folder (unless the active project itself lives in temp). Wildcards count as matching hidden names. Unclear targets (`unclear_command_target`) stop and ask for the full path, except when an unknown segment follows a known non-protected folder prefix (`build/$name`). Reads `.git` and `sk8r.toml` directly without invoking Git so the check stays fast. `[Tested: test_bash_command_table]` `[Tested: test_powershell_command_table]` `[Tested: test_worktree_shared_git_dir_is_protected]` `[Tested: test_links_and_windows_paths]` `[Tested: test_custom_agreement_folder_and_temp_project_rule]`
+- **Ruled out:** Invoking Git or loading full policy on every command check, or trying to interpret arbitrary scripting languages (`python -c`, shell scripts).
+- **Limits & failure modes:** Not a sandbox; scripts, full-language one-liners, and exotic shell constructs can bypass it.
+
+### GUARD-D6: Private-state rule-file watch for post-command notices
+
+- **Where:** `watch.py` (`snapshot_rule_files`, `record_rule_state`, `check_rule_changes`, `check_session_rules`).
+- **Problem:** Commands that bypass or don't match the delete/move filter can still alter `sk8r.toml`, the agreement file, or client guard settings.
+- **Chosen design:** Stores normalized SHA-256 digests of `sk8r.toml`, the agreement file, and truck-supplied managed files in `guard-watch.json` inside `resolve_state_dir()` using atomic temp-file replacement so concurrent checks never corrupt the state file. `record_rule_state()` seeds the file at session start, `check_rule_changes()` diffs against it (falling back to Git `HEAD` via `read_committed_files()` if the state file is missing or damaged), and `check_session_rules()` reports uncommitted policy or agreement drift at session start. `[Tested: test_detects_changed_appeared_and_disappeared_files]` `[Tested: test_missing_or_damaged_state_falls_back_to_commit]` `[Tested: test_concurrent_checks_do_not_fail]` `[Tested: test_session_rules_reports_uncommitted_policy_or_agreement]`
+- **Ruled out:** Writing watch state into a committed project file, or failing loudly when the watch check encounters an error.
+- **Limits & failure modes:** Only detects changes to `sk8r.toml`, the agreement file, and supplied managed files, after the command has already run.

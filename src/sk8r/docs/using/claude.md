@@ -1,6 +1,10 @@
 # Set up sk8r for Claude Code
 
-The `claude` extension adds two things to a project: a check before Claude Code edits a file, and a short summary of the project's Pulse and open handoffs when a session starts.
+The `claude` extension adds three things to a project: a check before Claude Code edits a file or runs a delete/move command, a background notice if a command changes the project's rule files, and a short summary of the project's Pulse and open handoffs when a session starts.
+
+> **What the guard does:** It checks file edits before they happen. It stops the usual commands that would delete or move your project or its Git history. If another command changes your project's rules, your AI is told to let you know.
+>
+> **What stays your responsibility:** The guard can be bypassed. A script or an unusual command can still change or delete your files, and the guard may not notice. Watch what your AI runs, and keep a backup outside the project. It's a helmet, not a wall.
 
 You need Claude Code 2.1.345 or later, and an installed sk8r build that includes the `claude` extension. `sk8r-claude-hook` must be on the `PATH` of the shell or app that starts Claude Code, installed outside the project.
 
@@ -38,19 +42,23 @@ Before Claude uses `Write`, `Edit` or `NotebookEdit`, the hook checks:
 - the file isn't `sk8r.toml`, the agreement file, or a `never_create` match
 - the file isn't a guard file: the project settings, hooks, plugins or sk8r skills of Claude Code, Codex, Antigravity or OpenCode. Changing those could switch a check off
 
-A denied edit tells Claude why, and usually what to do next. When an edit passes, Claude Code's normal permission prompts still apply.
+Before Claude runs a delete or move command in Bash or PowerShell, the hook checks the command targets and stops commands that would delete or move the project folder, its Git history (including a linked worktree's shared Git folder), the owner's rule files, or another sk8r project. If a delete or move target isn't clear (for example an unknown variable or pipe), it stops and asks for the full path.
+
+After each Bash or PowerShell command (including failed ones), a background check compares `sk8r.toml`, the agreement file and Claude's managed files against the last known state. If one changed, appeared or disappeared, Claude is told to let you know so you can verify the change. At session start, Claude is also told if `sk8r.toml` or the agreement still differ from the Git commit.
+
+A denied edit or command tells Claude why, and usually what to do next. When an edit or command passes, Claude Code's normal permission prompts still apply.
 
 To change `.claude/settings.json` yourself, edit it in your own editor.
 
 ## What it doesn't cover
 
 - **Start Claude Code in the repository's root folder.** Claude Code only loads the shared project settings from the folder it starts in, so a session started in a subfolder runs without the check.
-- Shell commands and MCP tools can still write files. The hook only sees Claude Code's file-edit tools.
+- A script, an unusual shell command, or an MCP tool can still change or delete files without triggering the pre-command stop.
 - Files that don't belong to a sk8r project, such as Claude's own plans and memory, aren't checked.
 - Doctor reads the settings files in the project's root folder. It can't see `disableAllHooks` in your user settings, on the command line, or in the main checkout when you work in a worktree.
 
 ## Remove it
 
-Delete the two `sk8r-claude-hook` entries from `.claude/settings.json`, and delete `.claude/skills/sk8r/`.
+Delete the `sk8r-claude-hook` entries from `.claude/settings.json`, and delete `.claude/skills/sk8r/`.
 
 See the [Claude Code truck reference](../code/trucks/claude.md) for the design decisions.
