@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from sk8r.core.doctor import Doctor
-from sk8r.core.errors import SafetyLooseningError, SettingsError
+from sk8r.core.errors import RecordsError, SafetyLooseningError, SettingsError
 from sk8r.core.messages import MessageCatalogue
 from sk8r.core.records import RecordsStore, sanitize_display_text
 from sk8r.core.safewrite import SafeFileWriter, read_tail_digest
@@ -127,6 +127,16 @@ class SettingsAndRecordsTests(unittest.TestCase):
                     self.assertIn("records.pulse_missing", found)
                     self.assertNotIn("records.plan_unreadable", found)
                     self.assertEqual(warnings, {"missing_pulse"})
+
+    def test_log_entry_with_several_lines_keeps_the_words_apart(self) -> None:
+        records = RecordsStore(self.root, state_dir=self.state, catalogue=self.catalogue)
+        for text in ("one\ntwo", "one\r\ntwo", " one \n\n\t two \n", "one\u2028two", "\x1b[31mone\x1b[0m\n\x1b[1mtwo"):
+            with self.subTest(text=text):
+                entry, _ = records.append_log(text, actor="opus")
+                self.assertEqual(entry.message, "one two")
+                self.assertEqual(records.read_log_tail(limit=1)[0].message, "one two")
+        with self.assertRaises(RecordsError):
+            records.append_log("\n \r\n")
 
     def test_log_tail_is_bounded_and_append_scales_linearly(self) -> None:
         self.catalogue.apply_user_overrides({"core.20j": "Custom!"})

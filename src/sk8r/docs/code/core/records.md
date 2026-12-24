@@ -84,7 +84,7 @@ with TemporaryDirectory() as folder:
 
 - **Where:** `append_log.py`, `read_log.py`, `store.py`.
 - **Problem:** Rewriting `log.md` on every append causes O(N^2) backup growth; reading from byte 0 wastes memory; user message overrides would make shared logs inconsistent.
-- **Chosen design:** `append_log_action()` formats `message_id` through `catalogue.render_for_log()`, sanitizes actor and message to one line, and appends via `SafeFileWriter.append_bytes()`. `read_log_tail_action()` reverse-seeks up to `max_bytes`, drops a leading mid-line fragment when `position > 0`, and parses up to `limit` entries. `[Intent]` `[Tested: test_log_tail_is_bounded_and_append_scales_linearly]`
+- **Chosen design:** `append_log_action()` formats `message_id` through `catalogue.render_for_log()`, joins the lines of a message with a space, sanitizes actor and message `[Tested: test_log_entry_with_several_lines_keeps_the_words_apart]`, and appends via `SafeFileWriter.append_bytes()`. `read_log_tail_action()` reverse-seeks up to `max_bytes`, drops a leading mid-line fragment when `position > 0`, and parses up to `limit` entries. `[Intent]` `[Tested: test_log_tail_is_bounded_and_append_scales_linearly]`
 - **Limits & failure modes:** A single line longer than `max_bytes` is dropped when `position > 0`; hand-edited lines without three `|` separators degrade to message-only `LogEntry`. `[Untested]`
 
 ## Subtle invariants & quirks

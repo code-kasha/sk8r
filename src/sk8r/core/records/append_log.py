@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/records.md
 """
 
@@ -33,7 +33,7 @@ def append_log_action(
     else:
         raise RecordsError("sk8r: log entry needs a message or message ID.")
 
-    one_line = " ".join(sanitize_display_text(canonical).splitlines()).strip()
+    one_line = sanitize_display_text(" ".join(filter(None, map(str.strip, canonical.splitlines())))).strip()
     if not one_line:
         raise RecordsError("sk8r: log entry can't be empty.")
     safe_actor = sanitize_display_text(actor).replace("|", "/").strip() or "sk8r"
