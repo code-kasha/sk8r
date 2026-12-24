@@ -18,7 +18,14 @@ from sk8r.guard.baseline import format_leads
 from sk8r.guard.policy.loader import is_active_member, load_agent_policy
 from sk8r.guard.policy.paths import evaluate_target_path
 from sk8r.trucks.agy.hook import handle_session_start as shared_session_start
-from sk8r.trucks.claude.config import LOCAL_SETTINGS_PATH, MANAGED_FILES, SETTINGS_PATH, SKILL_DIR
+from sk8r.trucks.claude.config import (
+    AFTER_TOOL_EVENTS,
+    LOCAL_SETTINGS_PATH,
+    MANAGED_FILES,
+    SETTINGS_PATH,
+    SHELL_TOOLS,
+    SKILL_DIR,
+)
 from sk8r.trucks.claude.targets import (
     WriteTarget,
     find_session_root,
@@ -27,8 +34,6 @@ from sk8r.trucks.claude.targets import (
 )
 
 _PATH_KEYS = {"Write": "file_path", "Edit": "file_path", "NotebookEdit": "notebook_path"}
-_SHELL_TOOLS = ("Bash", "PowerShell")
-_AFTER_TOOL_EVENTS = ("PostToolUse", "PostToolUseFailure")
 _LONG_CONTEXT_SUFFIX = "[1m]"
 _MAX_REASON_CHARS = 600
 
@@ -56,7 +61,7 @@ def _is_managed_config(target: WriteTarget) -> bool:
 
 def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
     tool_name = payload.get("tool_name")
-    if tool_name in _SHELL_TOOLS:
+    if tool_name in SHELL_TOOLS:
         return {}
     path_key = _PATH_KEYS.get(tool_name) if isinstance(tool_name, str) else None
     tool_input = payload.get("tool_input")
@@ -141,7 +146,7 @@ def main(
             response = handle_pre_tool_use(payload)
         elif event == "SessionStart":
             response = handle_session_start(payload)
-        elif event in _AFTER_TOOL_EVENTS:
+        elif event in AFTER_TOOL_EVENTS:
             response = {}
         else:
             raise Sk8rError(f"unexpected hook event {event!r}")

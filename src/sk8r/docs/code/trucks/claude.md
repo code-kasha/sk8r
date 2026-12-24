@@ -31,6 +31,8 @@ print(connection.run_command("claude-info", ()))
 | `SKILL_CONTENT` | `config.py` | CLAUDE-D1, Q4 |
 | `HOOK_COMMAND` | `config.py` | CLAUDE-D2 |
 | `WRITE_TOOL_MATCHER` | `config.py` | CLAUDE-D3 |
+| `SHELL_TOOLS` | `config.py` | CLAUDE-D2 |
+| `AFTER_TOOL_EVENTS` | `config.py` | CLAUDE-D2 |
 | `HOOK_TIMEOUT_SECONDS` | `config.py` | CLAUDE-D2 |
 | `expected_groups` | `config.py` | CLAUDE-D1, CLAUDE-D2 |
 | `parse_settings` | `config.py` | CLAUDE-D1 |
@@ -53,7 +55,7 @@ print(connection.run_command("claude-info", ()))
 
 - **Where:** `config.py`, `setup.py`, `extension.py`.
 - **Problem:** The guard should reach everyone who clones the repository, but this file also holds the project's own settings.
-- **Chosen design:** `merge_settings()` changes only command handlers whose whole command is the `sk8r-claude-hook` executable. A longer shell command that mentions it belongs to the user and stays. It keeps every other setting, the indentation, the newline style and non-ASCII text. An outdated or weakened sk8r handler is replaced, and a user's handler in the same group is kept. Settings that already match are left byte for byte as they are. Invalid JSON, repeated keys, malformed hook groups and numbers that can't be rewritten exactly stop the plan instead of being guessed at. Local setup writes neither file. `[Tested: test_claude_settings_merge_keeps_user_settings]` `[Tested: test_claude_setup_applies_and_doctor_reports_disabled_guard]`
+- **Chosen design:** `merge_settings()` changes only command handlers whose whole command is the `sk8r-claude-hook` executable. A longer shell command that mentions it belongs to the user and stays. It keeps every other setting, the indentation, the newline style and non-ASCII text. An outdated or weakened sk8r handler is replaced, except the ones a newer sk8r added (CLAUDE-D2), and a user's handler in the same group is kept. Settings that already match are left byte for byte as they are. Invalid JSON, repeated keys, malformed hook groups and numbers that can't be rewritten exactly stop the plan instead of being guessed at. Local setup writes neither file. `[Tested: test_claude_settings_merge_keeps_user_settings]` `[Tested: test_claude_setup_applies_and_doctor_reports_disabled_guard]`
 - **Ruled out:** A Claude Code plugin, which each person would have to install and enable. `.claude/settings.local.json`, which other people don't get.
 - **Limits & failure modes:** A merge rewrites the JSON, so compact arrays become one item per line. Doctor reads the settings files in the project root only. It can't see `disableAllHooks` in user settings, managed settings, command-line flags, or the main checkout's local settings, which Claude Code also uses for a worktree. Claude Code reads the shared settings from the folder it starts in, so a session started in a subfolder doesn't run these hooks.
 
@@ -62,9 +64,9 @@ print(connection.run_command("claude-info", ()))
 - **Where:** `config.py` (`expected_groups`), `hook.py` (`main`), `setup.py`.
 - **Problem:** By default, Claude Code lets a tool call continue when its hook is missing, crashes or times out.
 - **Chosen design:** The `PreToolUse` handler sets `onFailure: "block"`, and `main()` exits `2` on any unexpected error. An empty `args` list makes Claude Code start the executable directly, without a shell. `SessionStart` only adds context, so its failures are silent. Doctor reports `broken` when the installed guard was weakened or disabled, when `sk8r-claude-hook` isn't on `PATH` outside the project ([`PROG-D1`](../core/programs.md)) or its `--check` fails, or when the policy isn't ready. It reports those before a missing skill or other tidy-up. `[Tested: test_claude_setup_applies_and_doctor_reports_disabled_guard]` `[Tested: test_claude_hook_failures_block_writes_but_not_sessions]`
-- **Shared settings:** The settings are committed, so a teammate may run an older sk8r than the one that wrote them. Shell tools, `PostToolUse` and `PostToolUseFailure` therefore get no decision instead of an error. This version doesn't install hooks for them. Other unknown tools and events are still blocked. `[Tested: test_claude_hook_failures_block_writes_but_not_sessions]`
+- **Shared settings:** The settings are committed, so a teammate may run an older sk8r than the one that wrote them. Shell tools, `PostToolUse` and `PostToolUseFailure` therefore get no decision instead of an error. This version doesn't install hooks for them, but setup keeps the ones a newer sk8r added, and Doctor doesn't count them as a change. Otherwise teammates on two versions would keep undoing each other's setup. Other unknown tools and events are still blocked, so setup removes sk8r hooks for those. `[Tested: test_claude_hook_failures_block_writes_but_not_sessions]` `[Tested: test_claude_setup_keeps_hooks_from_a_newer_sk8r]` `[Tested: test_claude_setup_still_replaces_hooks_that_would_fail]`
 - **Ruled out:** Failing open with a warning.
-- **Limits & failure modes:** Contributors without sk8r can't edit files through Claude Code in that repository. Claude Code older than 2.1.295 ignores `onFailure`, so there a missing hook lets the write through.
+- **Limits & failure modes:** This version can't tell whether a newer sk8r's hooks are complete; that version's Doctor can. The skill file has one text per version, so each version's setup still offers to replace the other's. Contributors without sk8r can't edit files through Claude Code in that repository. Claude Code older than 2.1.295 ignores `onFailure`, so there a missing hook lets the write through.
 
 ### CLAUDE-D3: Deny through the guard, and never approve on the user's behalf
 

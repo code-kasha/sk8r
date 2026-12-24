@@ -1,7 +1,7 @@
 """
 Written by: Claude Opus 5.6
 Reviewed by: GPT-6.3 Astra, Gemini Helium (High)
-Date: 2026-12-23
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
 
@@ -22,6 +22,8 @@ SKILL_PATH = f"{SKILL_DIR}/SKILL.md"
 MANAGED_FILES = (SETTINGS_PATH, LOCAL_SETTINGS_PATH, SKILL_PATH)
 HOOK_COMMAND = "sk8r-claude-hook"
 WRITE_TOOL_MATCHER = "Write|Edit|NotebookEdit"
+SHELL_TOOLS = ("Bash", "PowerShell")
+AFTER_TOOL_EVENTS = ("PostToolUse", "PostToolUseFailure")
 HOOK_TIMEOUT_SECONDS = 15
 SKILL_CONTENT = b"""---
 name: sk8r
@@ -110,11 +112,19 @@ def _is_own_handler(handler: dict[str, Any]) -> bool:
     return (name.lower() if os.name == "nt" else name) in _HOOK_NAMES
 
 
-def _split_groups(event: str, groups: Any) -> tuple[list[Any], list[Any]]:
+def _is_newer_group(event: str, group: dict[str, Any]) -> bool:
+    if event in AFTER_TOOL_EVENTS:
+        return True
+    matcher = group.get("matcher")
+    return event == "PreToolUse" and isinstance(matcher, str) and set(matcher.split("|")) <= set(SHELL_TOOLS)
+
+
+def _split_groups(event: str, groups: Any) -> tuple[list[Any], list[Any], list[Any]]:
     if not isinstance(groups, list):
         raise SetupError(f"{SETTINGS_PATH} must contain an array for hooks.{event}.")
     kept: list[Any] = []
     owned: list[Any] = []
+    newer: list[Any] = []
     for group in groups:
         handlers = group.get("hooks") if isinstance(group, dict) else None
         if not isinstance(handlers, list) or not all(isinstance(h, dict) for h in handlers):
@@ -123,20 +133,22 @@ def _split_groups(event: str, groups: Any) -> tuple[list[Any], list[Any]]:
         if len(others) == len(handlers):
             kept.append(group)
             continue
-        owned.append({**group, "hooks": [h for h in handlers if _is_own_handler(h)]})
+        own_group = {**group, "hooks": [h for h in handlers if _is_own_handler(h)]}
+        (newer if _is_newer_group(event, group) else owned).append(own_group)
         if others:
             kept.append({**group, "hooks": others})
-    return kept, owned
+    return kept, owned, newer
 
 
 def guard_state(settings: bytes | None) -> str:
     hooks = parse_settings(settings).get("hooks", {}) if settings is not None else {}
     if not isinstance(hooks, dict):
         raise SetupError(f"{SETTINGS_PATH} must contain an object for hooks.")
-    owned = {event: _split_groups(event, groups)[1] for event, groups in hooks.items()}
-    if not any(owned.values()):
+    split = {event: _split_groups(event, groups) for event, groups in hooks.items()}
+    if not any(owned or newer for _, owned, newer in split.values()):
         return "missing"
-    return "ready" if owned.get("PreToolUse") == [expected_groups()["PreToolUse"]] else "weakened"
+    _, owned, _ = split.get("PreToolUse", ([], [], []))
+    return "ready" if owned == [expected_groups()["PreToolUse"]] else "weakened"
 
 
 def _render(document: dict[str, Any], existing: bytes | None) -> bytes:
@@ -160,13 +172,13 @@ def merge_settings(existing: bytes | None) -> bytes:
     expected = expected_groups()
     changed = False
     for event in list(dict.fromkeys((*hooks, *expected))):
-        kept, owned = _split_groups(event, hooks.get(event, []))
+        kept, owned, newer = _split_groups(event, hooks.get(event, []))
         wanted = [expected[event]] if event in expected else []
         if owned == wanted:
             continue
         changed = True
-        if kept or wanted:
-            hooks[event] = kept + wanted
+        if kept or wanted or newer:
+            hooks[event] = kept + wanted + newer
         else:
             del hooks[event]
     if existing is not None and not changed:
