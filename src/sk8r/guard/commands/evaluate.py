@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import replace
-from itertools import product
 from pathlib import Path
 
 from sk8r.guard.commands import (
@@ -22,6 +21,7 @@ from sk8r.guard.commands import (
     statements,
     wrappers,
 )
+from sk8r.guard.commands.script_values import split_script_values
 from sk8r.guard.commands.targets import unclear_decision
 from sk8r.guard.commands.tokens import UNKNOWN, VARIABLE, Token, tokenize
 from sk8r.guard.models import GuardDecision
@@ -29,7 +29,6 @@ from sk8r.guard.models import GuardDecision
 MAX_COMMAND_CHARS = 1_000_000
 _MAYBE_SEPS = frozenset({"||", "|", "|&"})
 _JOINING_SEPS = _MAYBE_SEPS | {"&&"}
-_ENV_TEXT_FLAGS = ("-S", "--split-string")
 _SAFE_EVAL_CMDS = frozenset({
     "ssh-agent", "direnv", "brew", "pyenv", "rbenv", "nodenv", "starship", "zoxide", "fnm", "mise",
 })
@@ -106,31 +105,6 @@ def _dispatch(
     return wrappers.check_unknown_command(name, args, powershell=False)
 
 
-def _split_script_values(
-    tokens: list[Token], state: handlers.CommandState, *, cmd_mode: bool
-) -> list[list[Token]] | None:
-    powershell = state.shell == "powershell"
-    choices: list[list[Token]] = []
-    total, runs_text = 1, False
-    for tok in tokens:
-        choices.append([tok])
-        if tok.operator:
-            continue
-        values = (tok.text,) if VARIABLE not in tok.text else expand.expand_vars(
-            tok.text, state.env, state.cwds, powershell=powershell, cmd_mode=cmd_mode
-        )
-        runs_text |= any(
-            v.startswith(_ENV_TEXT_FLAGS) or handlers.cmd_name(v, powershell=powershell) in handlers.SHELLS
-            for v in values
-        )
-        if len(values) > 1 and any(len(value.split()) > 1 for value in values):
-            choices[-1] = [replace(tok, text=value, nested=()) for value in values]
-            total *= len(values)
-    if total == 1 or not runs_text:
-        return None
-    return [list(variant) for variant in product(*choices)] if total <= expand.MAX_EXPANSIONS else []
-
-
 def _eval_statement(
     tokens: list[Token], state: handlers.CommandState, piped: bool, cmd_mode: bool
 ) -> tuple[GuardDecision | None, list[str]]:
@@ -153,12 +127,12 @@ def _eval_statement(
         if op == "=" and (grouped := statements.unwrap_ps_group(rhs)) is not None:
             return ps_handlers.eval_ps_group(grouped, state, _eval_tokens)[1], []
         return _eval_statement(rhs, state, piped, False)
-    if (variants := _split_script_values(tokens, state, cmd_mode=cmd_mode)) is not None:
+    if (variants := split_script_values(tokens, state, cmd_mode=cmd_mode)) is not None:
         if not variants:
             return unclear_decision("The command has too many possible values to check."), []
         words: list[str] = []
-        for variant in variants:
-            issue, words = _eval_statement(variant, state, piped, cmd_mode)
+        for env in variants:
+            issue, words = _eval_statement(tokens, replace(state, env=env), piped, cmd_mode)
             if issue is not None:
                 return issue, []
         return None, words

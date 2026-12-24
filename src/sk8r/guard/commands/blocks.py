@@ -64,9 +64,14 @@ def _skip_newlines(tokens: list[Token], index: int) -> int:
 
 
 def _runs_in_own_process(tokens: list[Token], index: int) -> bool:
-    while index < len(tokens) and tokens[index].operator and tokens[index].text.endswith(_REDIRECTS):
-        index += 2
-    return index < len(tokens) and tokens[index].operator and tokens[index].text in _OWN_PROCESS_SEPS
+    while index < len(tokens):
+        tok = tokens[index]
+        if tok.operator and tok.text == "(":
+            index = find_matching_paren(tokens, index)
+        elif tok.operator and not tok.text.endswith(_REDIRECTS):
+            return tok.text in _OWN_PROCESS_SEPS
+        index += 1
+    return False
 
 
 def _scan_braces(tokens: list[Token]) -> BlockScan:

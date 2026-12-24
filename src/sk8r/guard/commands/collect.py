@@ -83,7 +83,7 @@ def collect_env_and_cwds(
         body = scan.loops.get(id(header))
         if is_top and body is not None:
             loop_values.bodies.setdefault(name, []).append(body)
-        if not maybe and (body is None or body.keeps_value):
+        if not maybe and body is not None and body.keeps_value:
             return
         if not is_top:
             _add_unset(name)

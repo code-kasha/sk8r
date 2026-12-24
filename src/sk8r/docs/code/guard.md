@@ -8,7 +8,7 @@ The read-only, zero-dependency engine is available through `sk8r guard check` an
 
 Passing `--model` checks membership. Passing `--path` checks the supplied project-relative path against policy. Callers checking a proposed agent write should supply both. The guard evaluates the path text. The code performing the write still needs to resolve the destination safely and enforce its own filesystem checks.
 
-**Layout:** Package (`guard/`) split into data shapes (`models.py`), Git baseline verification (`baseline.py`), the `policy/` subpackage (`policy/loader.py`, `policy/paths.py`, `policy/evaluate.py`), the client-independent command guard (`commands/tokens.py`, `commands/token_helpers.py`, `commands/statements.py`, `commands/context.py`, `commands/expand.py`, `commands/collect.py`, `commands/blocks.py`, `commands/resolve.py`, `commands/decisions.py`, `commands/nested.py`, `commands/targets.py`, `commands/handlers.py`, `commands/wrappers.py`, `commands/find_handler.py`, `commands/ps_handlers.py`, `commands/evaluate.py`), rule-file watch (`watch.py`), and curated re-exports (`__init__.py`).
+**Layout:** Package (`guard/`) split into data shapes (`models.py`), Git baseline verification (`baseline.py`), the `policy/` subpackage (`policy/loader.py`, `policy/paths.py`, `policy/evaluate.py`), the client-independent command guard (`commands/tokens.py`, `commands/token_helpers.py`, `commands/statements.py`, `commands/context.py`, `commands/expand.py`, `commands/collect.py`, `commands/blocks.py`, `commands/script_values.py`, `commands/resolve.py`, `commands/decisions.py`, `commands/nested.py`, `commands/targets.py`, `commands/handlers.py`, `commands/wrappers.py`, `commands/find_handler.py`, `commands/ps_handlers.py`, `commands/evaluate.py`), rule-file watch (`watch.py`), and curated re-exports (`__init__.py`).
 
 ## Minimal runnable example
 
@@ -101,6 +101,7 @@ print(decision.allowed, decision.code, decision.reason)
 | `LoopValues.empty_at` | `commands/blocks.py` | GUARD-D5 |
 | `LoopValues.env_for` | `commands/blocks.py` | GUARD-D5 |
 | `LoopValues.without_values` | `commands/blocks.py` | GUARD-D5 |
+| `split_script_values` | `commands/script_values.py` | GUARD-D5 |
 | `GLOB_CHARS` | `commands/targets.py` | GUARD-D5 |
 | `MAX_WILDCARD_ENTRIES` | `commands/targets.py` | GUARD-D5 |
 | `stop_decision` | `commands/decisions.py` | GUARD-D5 |

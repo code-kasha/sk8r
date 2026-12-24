@@ -29,6 +29,11 @@ _STOP = {
         'if a; then for d in build; do if b; then echo; fi; done; fi; rm -rf "$d"/*',
         'for d in build; do echo; done 2>/dev/null | cat; rm -rf "$d"/*',
         'for d in build; do echo; done 2>&1 | cat; rm -rf "$d"/*',
+        'for d in build; do cat; done <<EOF | cat\nhi\nEOF\nrm -rf "$d"/*',
+        'for d in build; do cat; done 2>/dev/null <<-EOF & true\nhi\nEOF\nrm -rf "$d"/*',
+        'for d in build; do echo; done > >(cat) | cat; rm -rf "$d"/*',
+        'for d in build; do cat; done < <(ls) | cat; rm -rf "$d"/*',
+        'for d in build; do cat; done <<< hi | cat; rm -rf "$d"/*',
         'for d in build; do echo; done >/dev/null & rm -rf "$d"/*',
         'if a; then for d in build; do echo done; done; fi; rm -rf "$d"/*',
         'if a; then for d in build .git; do rm -rf "$d"; done; fi',
@@ -56,6 +61,8 @@ _ALLOW = {
         'if a; then for d in build; do echo; done; fi; rm -rf "$d"',
         'a && for d in build dist; do rm -rf "$d"/*; done',
         'for d in build dist; do echo "$d"; done > out.txt; rm -rf "$d"/*',
+        'for d in build dist; do cat; done <<EOF\nhi\nEOF\nrm -rf "$d"/*',
+        'for d in build dist; do cat; done < <(ls | sort); rm -rf "$d"/*',
     ),
     "powershell": (
         "if ($a) { foreach ($d in @('build', 'dist')) { Remove-Item \"$d/*\" -Recurse } }",
@@ -85,6 +92,7 @@ class GuardCommandsLoopTests(unittest.TestCase):
                         self.assertEqual(decision.allowed, expected, decision.reason)
 
     def test_every_value_inside_a_script_text_is_checked(self) -> None:
+        nine = " ".join(f'"text {n}"' for n in range(9))
         for expected, commands in (
             (
                 False,
@@ -95,6 +103,7 @@ class GuardCommandsLoopTests(unittest.TestCase):
                     'for d in build .git; do env -S "rm -rf $d"; done',
                     'for d in build .git; do find src -exec sh -c "rm -rf $d" \\;; done',
                     'for c in "echo" "rm\t-rf\t.git"; do bash -c "$c"; done',
+                    f'for m in {nine} "x; rm -rf .git"; do bash -c "echo $m" "$m" "$m"; done',
                     'for a in "echo a" "rm -rf"; do for d in build .git; do bash -c "$a $d"; done; done',
                     'for d in build .git; do pwsh -c "Remove-Item $d -Recurse"; done',
                 ),
@@ -105,6 +114,9 @@ class GuardCommandsLoopTests(unittest.TestCase):
                     'for d in build dist; do bash -c "rm -rf $d"; done',
                     'for d in build dist; do echo "rm -rf $d"; done',
                     'for d in "a b" "c d"; do rm -rf ' + " ".join(f'"build/$d/{n}"' for n in range(9)) + "; done",
+                    f'for m in {nine}; do git commit -S -m "$m" -m "See $m"; done',
+                    f'for m in {nine}; do echo bash "$m" "$m" "$m"; done',
+                    f'for m in {nine}; do bash -c "echo $m" "$m" "$m"; done',
                     'for m in "a b" "c d"; do echo' + ' "$m"' * 9 + "; done",
                     'for m in "first try" "second try"; do git commit -m "$m"; done',
                 ),
