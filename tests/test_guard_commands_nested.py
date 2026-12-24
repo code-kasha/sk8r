@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: pending
+Reviewed by: Gemini Helium (High)
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -107,6 +107,8 @@ class GuardCommandsNestedProjectTests(unittest.TestCase):
                 'case "$x" in a|b) echo a;; done) echo b;; esac; D=build; rm -rf "$D"/*',
                 'log() { echo "$1"; }; D=build; rm -rf "$D"/*',
                 'function log { echo hi; }; D=build; rm -rf "$D"/*',
+                'if a; then echo x > out.txt; fi; export D=build; rm -rf "$D"/*',
+                'echo x > out.txt; D=build; rm -rf "$D"/*',
             ),
             ("bash", False): (
                 'if a; then if b; then echo; fi; D=build; fi; rm -rf "$D"/*',
@@ -122,6 +124,10 @@ class GuardCommandsNestedProjectTests(unittest.TestCase):
                 'D=build | cat; rm -rf "$D"/*',
                 'D=build & rm -rf "$D"/*',
                 'if a; then "fi"; D=build; fi; rm -rf "$D"/*',
+                'if a; then export D=build; fi; rm -rf "$D"/*',
+                'a && declare D=build; rm -rf "$D"/*',
+                'export D=build | cat; rm -rf "$D"/*',
+                'if a; then echo x > fi; D=build; fi; rm -rf "$D"/*',
             ),
             ("powershell", True): (
                 "if ($env:CI) { Write-Host 'ci' }; $d = 'build'; Remove-Item \"$d/*\" -Recurse",
@@ -131,6 +137,7 @@ class GuardCommandsNestedProjectTests(unittest.TestCase):
             ("powershell", False): (
                 "if ($a) { if ($b) { c }; $d = 'build' }; Remove-Item \"$d/*\" -Recurse",
                 "if ($a) { b } else { $d = 'build' }; Remove-Item \"$d/*\" -Recurse",
+                "$d = 'build' | Out-Null; Remove-Item \"$d/*\" -Recurse",
             ),
         }
         for (shell, allowed), commands in tables.items():

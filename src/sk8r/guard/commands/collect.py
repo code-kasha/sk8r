@@ -134,6 +134,8 @@ def collect_env_and_cwds(
                 var_name, op, rhs = parsed
                 if maybe:
                     _add_unset(var_name)
+                if item.sep in _OWN_PROCESS_SEPS:
+                    tainted.add(var_name)
                 unwrapped = (statements.unwrap_ps_group(rhs) or rhs) if op == "=" else []
                 _add_ps(var_name, unwrapped, allow_join=True)
                 continue
@@ -196,6 +198,8 @@ def collect_env_and_cwds(
                     if a.startswith("-"):
                         continue
                     if not tricky and (m := handlers.ASSIGN_RE.match(a)):
+                        if maybe:
+                            _add_unset(m.group(1))
                         _add(m.group(1), m.group(2))
                     elif cm := handlers.COMPOUND_ASSIGN_RE.match(a):
                         tainted.add(cm.group(1))

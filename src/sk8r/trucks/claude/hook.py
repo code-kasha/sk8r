@@ -166,7 +166,7 @@ def handle_session_start(payload: dict[str, Any]) -> dict[str, Any]:
             if drifted:
                 names = ", ".join(drifted)
                 parts.append(
-                    f"sk8r notice: {names} currently differ from the committed version in Git. "
+                    f"sk8r notice: The committed version in Git differs for {names}. "
                     "Tell the user so they can review or commit the change."
                 )
     except (Sk8rError, OSError, ValueError):

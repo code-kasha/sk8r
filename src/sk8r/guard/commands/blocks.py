@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: pending
+Reviewed by: Gemini Helium (High)
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -49,7 +49,7 @@ def tokens_in_blocks(tokens: list[Token], *, powershell: bool) -> set[int]:
             elif tok.text in ("(", ")"):
                 depth += 1 if tok.text == "(" else -1
             in_pattern = tok.text in _CASE_BREAKS
-            starts_command = True
+            starts_command = not tok.text.endswith(("<", ">", ">&", "<&", ">|"))
         elif (starts_command or in_pattern) and word in _CLOSERS:
             depth, in_pattern, starts_command = depth - 1, False, False
         elif starts_command and word in _OPENERS:
