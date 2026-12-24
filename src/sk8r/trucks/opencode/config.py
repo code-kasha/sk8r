@@ -1,43 +1,83 @@
 """
 Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon
-Reviewed by:
+Reviewed by: Gemini Helium (Medium), GPT-6.3 Astra, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/opencode.md
 """
 
 from __future__ import annotations
 
+import json
+
 PLUGIN_DIR = ".opencode/plugins"
+ALT_PLUGIN_DIR = ".opencode/plugin"
 PLUGIN_PATH = f"{PLUGIN_DIR}/sk8r.js"
 SKILL_DIR = ".opencode/skills/sk8r"
 SKILL_PATH = f"{SKILL_DIR}/SKILL.md"
 HOOK_COMMAND = "sk8r-opencode-hook"
 HOOK_TIMEOUT_MS = 15000
 WRITE_TOOLS = ("write", "edit", "patch", "apply_patch", "multiedit")
-PROTECTED_FILES = (
-    PLUGIN_PATH,
-    SKILL_PATH,
+CONFIG_FILES = (
     "opencode.json",
     "opencode.jsonc",
     ".opencode/opencode.json",
     ".opencode/opencode.jsonc",
 )
+PROTECTED_FILES = (
+    PLUGIN_PATH,
+    SKILL_PATH,
+    *CONFIG_FILES,
+)
 
-PLUGIN_CONTENT = b"""import { execFileSync } from "node:child_process"
+_PLUGIN_TEMPLATE = """import { execFile } from "node:child_process"
 
-const HOOK = "sk8r-opencode-hook"
-const TIMEOUT = 15000
-const WRITE_TOOLS = new Set(["write", "edit", "patch", "apply_patch", "multiedit"])
+const HOOK = __HOOK__
+const TIMEOUT = __TIMEOUT__
+const WRITE_TOOLS = new Set(__WRITE_TOOLS__)
+const INPUT_KEYS = ["path", "filePath", "file_path", "patchText", "patch", "command", "input"]
+const PATH_KEYS = ["path", "filePath", "file_path"]
+
+function slimInput(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return input ?? {}
+  const out = {}
+  for (const key of INPUT_KEYS) {
+    if (key in input) out[key] = input[key]
+  }
+  if ("edits" in input) {
+    if (Array.isArray(input.edits)) {
+      out.edits = input.edits.map((item) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)) return item
+        const slim = {}
+        for (const key of PATH_KEYS) {
+          if (key in item) slim[key] = item[key]
+        }
+        return slim
+      })
+    } else {
+      out.edits = input.edits
+    }
+  }
+  return out
+}
 
 function callHook(payload) {
-  const output = execFileSync(HOOK, [], {
-    input: JSON.stringify(payload),
-    encoding: "utf8",
-    timeout: TIMEOUT,
-    maxBuffer: 1024 * 1024,
-    windowsHide: true,
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      HOOK,
+      [],
+      { encoding: "utf8", timeout: TIMEOUT, maxBuffer: 1024 * 1024, windowsHide: true },
+      (error, stdout) => {
+        if (error) return reject(error)
+        try {
+          resolve(JSON.parse(stdout))
+        } catch (parseError) {
+          reject(parseError)
+        }
+      },
+    )
+    child.stdin.on("error", () => {})
+    child.stdin.end(JSON.stringify(payload))
   })
-  return JSON.parse(output)
 }
 
 export default {
@@ -54,16 +94,16 @@ export default {
       let text = summaries.get(key)
       if (text === undefined) {
         try {
-          const result = callHook({
+          const result = await callHook({
             event: "session.context",
             cwd: ctx.location?.directory ?? "",
             session_id: key,
           })
           text = typeof result?.context === "string" ? result.context : ""
+          summaries.set(key, text)
         } catch {
           text = ""
         }
-        summaries.set(key, text)
       }
       if (text) {
         event.system.push({ type: "text", text })
@@ -75,12 +115,13 @@ export default {
       }
     })
     await ctx.tool.hook("execute.before", async (event) => {
+      const toolName = typeof event?.tool === "string" ? event.tool.toLowerCase() : ""
       const permission = event?.info?.options?.permission ?? null
-      if (!WRITE_TOOLS.has(event?.tool) && permission !== "edit") return
+      if (!WRITE_TOOLS.has(toolName) && permission !== "edit") return
       const payload = {
         event: "tool.execute.before",
-        tool: event?.tool ?? "",
-        input: event?.input ?? {},
+        tool: toolName,
+        input: slimInput(event?.input),
         permission,
         cwd: ctx.location?.directory ?? "",
         worktree: ctx.location?.project?.directory ?? null,
@@ -88,7 +129,7 @@ export default {
       }
       let result
       try {
-        result = callHook(payload)
+        result = await callHook(payload)
       } catch (error) {
         throw new Error("sk8r: the write check could not run, so this write is blocked (" + (error?.message ?? "unknown error") + ")")
       }
@@ -105,6 +146,13 @@ export default {
   },
 }
 """
+
+PLUGIN_CONTENT = (
+    _PLUGIN_TEMPLATE.replace("__HOOK__", json.dumps(HOOK_COMMAND))
+    .replace("__TIMEOUT__", str(HOOK_TIMEOUT_MS))
+    .replace("__WRITE_TOOLS__", json.dumps(list(WRITE_TOOLS)))
+    .encode("utf-8")
+)
 
 SKILL_CONTENT = b"""---
 name: sk8r

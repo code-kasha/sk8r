@@ -35,16 +35,18 @@ Local setup (`--mode local`) writes no OpenCode project files.
 
 - **Session start and compaction:** The plugin adds a short reference note with the current Pulse and open handoff count. Run `sk8r handoff list` and `sk8r handoff read <id>` for full details.
 - **File edits:** Before OpenCode runs `write`, `edit`, `patch`, `apply_patch`, or `multiedit`, the plugin checks that:
-  - the active model is an active teammate in the committed `sk8r.toml`
-  - the target is not `sk8r.toml`, the agreement file, or a `never_create` match
-  - the target is not `.opencode/plugins/`, `.opencode/skills/sk8r/`, or an `opencode.json` / `opencode.jsonc` file
+  - the active model matches an active teammate's `model` value in the committed `sk8r.toml`
+  - the target is not `sk8r.toml`, the agreement file, a `never_create` match, or a hard-linked / non-regular file
+  - the target is not under `.opencode/plugin/`, `.opencode/plugins/`, `.opencode/skills/sk8r/`, or any `opencode.json` / `opencode.jsonc` file at any depth
 - When an edit passes, OpenCode's own permission prompts still apply.
 
 ## What it doesn't cover
 
-- Shell commands (`shell`) and MCP tools outside the `edit` permission umbrella can still write files.
+- Shell commands (`shell`), MCP tools outside the `edit` permission umbrella, and direct non-edit writers (`generate_image`, `generate_video`, or `Bun.write` under `full_codemode`) can still write files.
+- Global OpenCode settings and plugins under `~/.config/opencode/` are outside the repository guard.
 - OpenCode v1 is not supported; OpenCode v2's default `{ id, setup }` plugin loader is required.
-- Files outside any sk8r project (and not hard-linked to protected project files) are left to OpenCode's own permissions.
+- Files outside any sk8r project (and not hard-linked or non-regular) are left to OpenCode's own permissions.
+- On native Windows, POSIX-style `/c/...` or `/mnt/c/...` paths are rejected conservatively.
 
 ## Remove it
 

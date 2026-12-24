@@ -1,6 +1,6 @@
 """
 Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon
-Reviewed by:
+Reviewed by: Gemini Helium (Medium), GPT-6.3 Astra, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/opencode.md
 """
@@ -15,13 +15,11 @@ from typing import Any, BinaryIO, TextIO
 from sk8r.core.errors import Sk8rError, UnsafePathError
 from sk8r.core.records.models import sanitize_display_text
 from sk8r.guard.baseline import format_leads
-from sk8r.guard.policy.loader import is_active_member, load_agent_policy
+from sk8r.guard.policy.loader import load_agent_policy
 from sk8r.guard.policy.paths import evaluate_target_path
 from sk8r.trucks._session_context import session_summary
 from sk8r.trucks.opencode.config import (
-    PLUGIN_DIR,
     PROTECTED_FILES,
-    SKILL_DIR,
     WRITE_TOOLS,
 )
 from sk8r.trucks.opencode.targets import (
@@ -48,39 +46,48 @@ def _deny(*parts: str | None) -> dict[str, Any]:
     return {"decision": "deny", "reason": f"sk8r: {clean}"}
 
 
-def _first_str(data: Any, keys: tuple[str, ...]) -> str | None:
+def _all_strs(data: Any, keys: tuple[str, ...]) -> tuple[str, ...]:
     if not isinstance(data, dict):
-        return None
+        return ()
+    found: list[str] = []
     for key in keys:
-        value = data.get(key)
-        if isinstance(value, str) and value.strip():
-            return value
-    return None
+        if key not in data or data[key] is None:
+            continue
+        value = data[key]
+        if not isinstance(value, str) or not value.strip():
+            raise UnsafePathError(f"Expected `{key}` to be a non-empty string.")
+        found.append(value)
+    return tuple(dict.fromkeys(found))
 
 
-def _patch_text(data: Any) -> str | None:
+def _patch_texts(data: Any) -> tuple[str, ...]:
     if isinstance(data, str):
-        return data if data.strip() else None
-    return _first_str(data, _PATCH_KEYS)
+        return (data,) if data.strip() else ()
+    return _all_strs(data, _PATCH_KEYS)
 
 
 def _collect_paths(tool: str, tool_input: Any) -> tuple[str, ...]:
-    if tool in ("write", "edit"):
-        raw = _first_str(tool_input, _PATH_KEYS)
-        return (raw,) if raw else ()
     if tool == "multiedit":
-        raw = _first_str(tool_input, _PATH_KEYS)
-        if raw:
-            return (raw,)
-        if isinstance(tool_input, dict) and isinstance(tool_input.get("edits"), list):
-            paths = [value for item in tool_input["edits"] if (value := _first_str(item, _PATH_KEYS))]
-            return tuple(dict.fromkeys(paths))
-        return ()
+        top_paths = _all_strs(tool_input, _PATH_KEYS)
+        paths: list[str] = list(top_paths)
+        if isinstance(tool_input, dict) and "edits" in tool_input:
+            edits = tool_input["edits"]
+            if not isinstance(edits, list):
+                raise UnsafePathError("Expected multiedit `edits` to be a list.")
+            for item in edits:
+                if not isinstance(item, dict):
+                    raise UnsafePathError("Expected each multiedit entry to be an object.")
+                item_paths = _all_strs(item, _PATH_KEYS)
+                if item_paths:
+                    paths.extend(item_paths)
+                elif not top_paths:
+                    raise UnsafePathError("A multiedit entry is missing a target file path.")
+        return tuple(dict.fromkeys(paths))
     if tool in ("patch", "apply_patch"):
-        text = _patch_text(tool_input)
-        return extract_patch_paths(text) if text else ()
-    raw = _first_str(tool_input, _PATH_KEYS)
-    return (raw,) if raw else ()
+        texts = _patch_texts(tool_input)
+        paths = [path for text in texts for path in extract_patch_paths(text)]
+        return tuple(dict.fromkeys(paths))
+    return _all_strs(tool_input, _PATH_KEYS)
 
 
 def _model_candidates(model: Any) -> tuple[str, ...]:
@@ -99,22 +106,37 @@ def _model_candidates(model: Any) -> tuple[str, ...]:
     return ()
 
 
+def _is_active_model(teammates: dict[str, dict[str, Any]], candidates: tuple[str, ...]) -> bool:
+    active_models = {
+        model.strip()
+        for member in teammates.values()
+        if member.get("active", True)
+        and isinstance((model := member.get("model")), str)
+        and model.strip()
+    }
+    return any(name in active_models for name in candidates)
+
+
 def _is_protected_config(target: WriteTarget) -> bool:
-    key = target.relative_path.casefold()
-    plugin_dir = PLUGIN_DIR.casefold()
-    skill_dir = SKILL_DIR.casefold()
-    return (
-        key in {name.casefold() for name in PROTECTED_FILES}
-        or key in (plugin_dir, skill_dir)
-        or key.startswith((f"{plugin_dir}/", f"{skill_dir}/"))
-        or any(is_same_file(target.path, target.root, name) for name in PROTECTED_FILES)
-    )
+    parts = target.relative_path.casefold().split("/")
+    if parts[-1] in ("opencode.json", "opencode.jsonc"):
+        return True
+    for index, part in enumerate(parts):
+        if part != ".opencode":
+            continue
+        rest = parts[index + 1 :]
+        if rest and rest[0] in ("plugin", "plugins"):
+            return True
+        if rest[:2] == ["skills", "sk8r"]:
+            return True
+    return any(is_same_file(target.path, target.root, name) for name in PROTECTED_FILES)
 
 
 def handle_tool_execute_before(payload: dict[str, Any]) -> dict[str, Any]:
-    tool = payload.get("tool")
+    raw_tool = payload.get("tool")
+    tool = raw_tool.lower() if isinstance(raw_tool, str) else ""
     permission = payload.get("permission")
-    if not isinstance(tool, str) or (tool not in WRITE_TOOLS and permission != "edit"):
+    if not tool or (tool not in WRITE_TOOLS and permission != "edit"):
         return _allow()
 
     try:
@@ -151,7 +173,7 @@ def handle_tool_execute_before(payload: dict[str, Any]) -> dict[str, Any]:
                 "OpenCode did not report the active model.",
                 "Start a fresh session or confirm the sk8r OpenCode plugin is up to date.",
             )
-        if not any(is_active_member(policy.teammates, name) for name in candidates):
+        if not _is_active_model(policy.teammates, candidates):
             return _deny(
                 f"{candidates[0]} has no active agreement entry in sk8r.toml.",
                 f"Stop writing. Send a read-only proposal or draft to {leads}.",

@@ -1,6 +1,6 @@
 """
 Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon
-Reviewed by:
+Reviewed by: Gemini Helium (Medium), GPT-6.3 Astra, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/opencode.md
 """
@@ -8,6 +8,7 @@ Docs: src/sk8r/docs/code/trucks/opencode.md
 from __future__ import annotations
 
 import os
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -74,6 +75,18 @@ def find_session_root(raw: str) -> Path | None:
     return start
 
 
+def _validate_patch_target(target: str) -> str:
+    if (
+        not target
+        or target != target.strip()
+        or target.startswith("\ufeff")
+        or target.endswith("\ufeff")
+        or "\r" in target
+    ):
+        raise UnsafePathError("Ambiguous whitespace, CR, or BOM in patch target.")
+    return target
+
+
 def extract_patch_paths(patch_text: str) -> tuple[str, ...]:
     if not isinstance(patch_text, str):
         raise UnsafePathError("Expected patch text as a string.")
@@ -88,21 +101,18 @@ def extract_patch_paths(patch_text: str) -> tuple[str, ...]:
         if operation == "update" and line.startswith(" "):
             can_move = False
             continue
-        header = line.strip()
+        left = line.lstrip()
+        header = left.rstrip()
         for prefix, next_operation in _OPERATIONS.items():
-            if header.startswith(prefix):
-                target = header[len(prefix) :]
-                if not target:
-                    raise UnsafePathError("Empty file path in patch header.")
+            if left.startswith(prefix):
+                target = _validate_patch_target(left[len(prefix) :])
                 paths.append(target)
                 operation = next_operation
                 can_move = operation == "update"
                 break
         else:
-            if can_move and line.rstrip().startswith(_MOVE):
-                target = line.rstrip()[len(_MOVE) :]
-                if not target:
-                    raise UnsafePathError("Empty move target in patch header.")
+            if can_move and line.startswith(_MOVE):
+                target = _validate_patch_target(line[len(_MOVE) :])
                 paths.append(target)
             elif header.startswith("***"):
                 if operation != "update" or line.rstrip() != "*** End of File":
@@ -169,6 +179,17 @@ def _normalize_target(raw: str, cwd: Path | None) -> Path:
     return combined
 
 
+def _assert_regular_single_link(path: Path, raw: str) -> None:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+        raise UnsafePathError(
+            f"The target path `{raw}` must be a regular file without hard links."
+        )
+
+
 def resolve_write_target(
     raw: str, session_root: Path | None, cwd: Path | None = None
 ) -> WriteTarget | None:
@@ -183,6 +204,9 @@ def resolve_write_target(
         for name in ("sk8r.toml", *PROTECTED_FILES):
             if is_same_file(resolved, session_root, name):
                 raise UnsafePathError(f"The target path `{raw}` is a link to this project's {name}.")
+    _assert_regular_single_link(target, raw)
+    if resolved != target:
+        _assert_regular_single_link(resolved, raw)
     if root is None:
         return None
     resolved_root = root.resolve(strict=False)

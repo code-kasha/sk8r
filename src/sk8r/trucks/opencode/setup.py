@@ -1,12 +1,14 @@
 """
 Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon
-Reviewed by:
+Reviewed by: Gemini Helium (Medium), GPT-6.3 Astra, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/opencode.md
 """
 
 from __future__ import annotations
 
+import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -18,8 +20,11 @@ from sk8r.core.safewrite.snapshot import FileSnapshot, sha256_bytes, snapshot_fi
 from sk8r.core.setup.models import PlannedAction, SetupContext
 from sk8r.guard import check_guard
 from sk8r.trucks.opencode.config import (
+    ALT_PLUGIN_DIR,
+    CONFIG_FILES,
     HOOK_COMMAND,
     PLUGIN_CONTENT,
+    PLUGIN_DIR,
     PLUGIN_PATH,
     SKILL_CONTENT,
     SKILL_PATH,
@@ -28,6 +33,10 @@ from sk8r.trucks.opencode.config import (
 
 _MAX_ASSET_BYTES = 1024 * 1024
 _SETUP_HINT = "Review `sk8r --ext opencode setup plan --mode project`, then apply it."
+_JSONC_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*[\s\S]*?\*/')
+_TRAILING_COMMA = re.compile(r",(?=\s*[}\]])")
+_PLUGIN_ID_RE = re.compile(r"""(?:\b|['"])id['"]?\s*:\s*['"]sk8r['"]""")
+_PLUGIN_EXTS = {".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"}
 
 
 def _read_asset(root: Path, relative_path: str) -> tuple[FileSnapshot, bytes | None]:
@@ -126,6 +135,60 @@ def _check_policy(root: Path) -> dict[str, str] | None:
     )
 
 
+def _parse_jsonc(data: bytes) -> Any:
+    text = data.decode("utf-8-sig")
+    stripped = _JSONC_TOKEN.sub(lambda match: match.group(0) if match.group(0).startswith('"') else "", text)
+    return json.loads(_TRAILING_COMMA.sub("", stripped))
+
+
+def _check_project_configs(root: Path) -> dict[str, str] | None:
+    for rel in CONFIG_FILES:
+        _, raw = _read_asset(root, rel)
+        if raw is None:
+            continue
+        try:
+            parsed = _parse_jsonc(raw)
+        except (UnicodeDecodeError, ValueError) as exc:
+            return _finding(
+                "broken",
+                f"Could not parse {rel} to verify OpenCode plugin settings: {exc}",
+                rel,
+                f"Fix the JSON/JSONC syntax in {rel}, then run Doctor again.",
+            )
+        if not isinstance(parsed, dict):
+            continue
+        for key in ("plugins", "plugin"):
+            entries = parsed.get(key)
+            if isinstance(entries, list) and any(
+                isinstance(item, str) and item.strip() in ("-sk8r", "-*") for item in entries
+            ):
+                return _finding(
+                    "broken",
+                    f"{rel} disables the sk8r plugin for OpenCode.",
+                    rel,
+                    f"Remove `-sk8r` or `-*` from `{key}` in {rel}.",
+                )
+    for folder_rel in (ALT_PLUGIN_DIR, PLUGIN_DIR):
+        folder = resolve_project_path(root, folder_rel)
+        if not folder.is_dir():
+            continue
+        for entry in sorted(folder.iterdir(), key=lambda item: item.name.casefold()):
+            rel = f"{folder_rel}/{entry.name}"
+            if rel.casefold() == PLUGIN_PATH.casefold() or entry.suffix.casefold() not in _PLUGIN_EXTS:
+                continue
+            if not entry.is_file() or entry.is_symlink():
+                continue
+            text = entry.read_bytes()[:_MAX_ASSET_BYTES].decode("utf-8", errors="ignore")
+            if _PLUGIN_ID_RE.search(text):
+                return _finding(
+                    "broken",
+                    f"{rel} also declares OpenCode plugin id `sk8r` and can shadow the guard.",
+                    rel,
+                    f"Remove or rename the duplicate `sk8r` plugin in {rel}.",
+                )
+    return None
+
+
 def check_opencode_setup(context: dict[str, Any]) -> dict[str, str]:
     raw_root = context.get("project_root")
     if not isinstance(raw_root, (str, Path)):
@@ -141,7 +204,7 @@ def check_opencode_setup(context: dict[str, Any]) -> dict[str, str]:
                 "The sk8r plugin for OpenCode was changed from the expected template.",
                 PLUGIN_PATH,
             )
-        problem = _check_hook_command() or _check_policy(root)
+        problem = _check_project_configs(root) or _check_hook_command() or _check_policy(root)
         if problem is not None:
             return problem
         _, skill = _read_asset(root, SKILL_PATH)

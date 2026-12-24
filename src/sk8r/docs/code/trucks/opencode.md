@@ -24,12 +24,14 @@ print(connection.run_command("opencode-info", ()))
 | Symbol | File | Decision / Quirk |
 | --- | --- | --- |
 | `PLUGIN_DIR` | `config.py` | OPENCODE-D1, OPENCODE-D3 |
+| `ALT_PLUGIN_DIR` | `config.py` | OPENCODE-D1, OPENCODE-D3 |
 | `PLUGIN_PATH` | `config.py` | OPENCODE-D1, OPENCODE-D3 |
 | `SKILL_DIR` | `config.py` | OPENCODE-D1, OPENCODE-D3 |
 | `SKILL_PATH` | `config.py` | OPENCODE-D1, OPENCODE-D3 |
 | `HOOK_COMMAND` | `config.py` | OPENCODE-D2 |
 | `HOOK_TIMEOUT_MS` | `config.py` | OPENCODE-D2 |
 | `WRITE_TOOLS` | `config.py` | OPENCODE-D3 |
+| `CONFIG_FILES` | `config.py` | OPENCODE-D2, OPENCODE-D3 |
 | `PROTECTED_FILES` | `config.py` | OPENCODE-D3 |
 | `PLUGIN_CONTENT` | `config.py` | OPENCODE-D1, OPENCODE-D2, Q1 |
 | `SKILL_CONTENT` | `config.py` | OPENCODE-D1, Q3 |
@@ -60,7 +62,7 @@ print(connection.run_command("opencode-info", ()))
 
 - **Where:** `config.py` (`PLUGIN_CONTENT`), `hook.py` (`main`), `setup.py` (`check_opencode_setup`).
 - **Problem:** A missing `sk8r-opencode-hook` binary, timeout, crash, or invalid JSON must not let file edits pass silently.
-- **Chosen design:** The JS shim spawns `sk8r-opencode-hook` with `execFileSync` (15s timeout, 1 MiB buffer, UTF-8 stdin/stdout) and throws an `Error` on any spawn error, timeout, non-zero exit, malformed JSON, or missing `"allow"` decision. `main()` exits `2` on unexpected write-check errors. Doctor reports `broken` when the plugin differs from the template, when `sk8r-opencode-hook --check` fails, or when the committed policy is not ready. `[Tested: test_opencode_hook_fails_closed_for_writes_and_silent_for_session]` `[Tested: test_opencode_setup_and_doctor_verify_plugin_and_policy]`
+- **Chosen design:** The JS shim spawns `sk8r-opencode-hook` asynchronously with `execFile` (15s timeout, 1 MiB buffer, UTF-8 stdin/stdout, slimmed input containing only path/patch/edit-target fields) and throws an `Error` on any spawn error, timeout, non-zero exit, malformed JSON, or missing `"allow"` decision. `main()` exits `2` on unexpected write-check errors. Doctor reports `broken` when the plugin differs from the template, when project `opencode.json`/`opencode.jsonc` disables `-sk8r`/`-*` or another plugin shadows `id: "sk8r"`, when `sk8r-opencode-hook --check` fails, or when the committed policy is not ready. `[Tested: test_opencode_hook_fails_closed_for_writes_and_silent_for_session]` `[Tested: test_opencode_setup_and_doctor_verify_plugin_and_policy]` `[Tested: test_opencode_js_plugin_contract_under_node]`
 - **Ruled out:** Failing open with a warning.
 - **Limits & failure modes:** Contributors without `sk8r-opencode-hook` on `PATH` cannot use OpenCode's file-editing tools in a repository with this plugin installed.
 
@@ -68,14 +70,14 @@ print(connection.run_command("opencode-info", ()))
 
 - **Where:** `hook.py` (`handle_tool_execute_before`), `targets.py`.
 - **Problem:** OpenCode v2.6.7 exposes `write`, `edit`, and `patch` (all under the `edit` permission umbrella), and other versions or models may use `apply_patch` or `multiedit`.
-- **Chosen design:** `ctx.tool.hook("execute.before", ...)` intercepts `WRITE_TOOLS` and any tool with `info.options.permission === "edit"`. Passing checks return normally without altering OpenCode's own permission prompts (`allow`/`ask`/`deny`). Denied checks throw `new Error("sk8r: ...")`, which stops the tool before it writes. The hook checks active teammate membership (matching `providerID/id` or bare `id`), `sk8r.guard` policy paths, owner-managed `sk8r.toml` and agreement files, and OpenCode guard/config files (`.opencode/plugins/`, `.opencode/skills/sk8r/`, `opencode.json`, `opencode.jsonc`, `.opencode/opencode.json`, `.opencode/opencode.jsonc`), including behind hard links, symlinks, junctions, relative `..` escapes, and ambiguous Windows names. `[Tested: test_opencode_hook_checks_tools_models_and_protected_paths]` `[Tested: test_opencode_hook_checks_patch_and_multiedit_targets]` `[Tested: test_opencode_hook_denies_links_and_unverifiable_targets]`
+- **Chosen design:** `ctx.tool.hook("execute.before", ...)` intercepts `WRITE_TOOLS` (case-insensitive) and any tool with `info.options.permission === "edit"`. Passing checks return normally without altering OpenCode's own permission prompts (`allow`/`ask`/`deny`). Denied checks throw `new Error("sk8r: ...")`, which stops the tool before it writes. The hook checks active teammate `model` values (matching `providerID/id` or explicitly configured bare `id`, never teammate table keys alone), validates every declared path across `path`/`filePath`/`file_path` and `multiedit` `edits` entries (entries without a path inherit a valid top-level path and fail closed if none is present), rejects ambiguous leading/trailing whitespace, bare `\r`, or BOM in patch targets, checks `sk8r.guard` policy paths, owner-managed `sk8r.toml` and agreement files, and OpenCode guard/config paths at any depth (`.opencode/plugin/`, `.opencode/plugins/`, `.opencode/skills/sk8r/`, `opencode.json`, `opencode.jsonc`), and rejects hard-linked or non-regular write targets, symlinks, junctions, relative `..` escapes, and ambiguous Windows names. `[Tested: test_opencode_hook_checks_tools_models_and_protected_paths]` `[Tested: test_opencode_hook_checks_patch_and_multiedit_targets]` `[Tested: test_opencode_hook_denies_links_and_unverifiable_targets]`
 - **Ruled out:** Auto-approving through `ctx.permission` or parsing shell commands.
-- **Limits & failure modes:** Shell commands (`shell`), MCP tools without `permission: "edit"`, and external processes are outside this guard.
+- **Limits & failure modes:** Shell commands (`shell`), MCP tools without `permission: "edit"`, direct file writes outside `edit` tools (`generate_image`, `generate_video`, or `Bun.write` under `full_codemode`), global `~/.config/opencode/` config/plugins, and external processes are outside this guard. Under OpenCode's `machines` flag, `cd` can change relative path resolution relative to `ctx.location.directory`. Tools with `permission: "edit"` that do not pass a file path (such as `worktree_remove`) are denied conservatively. POSIX-style `/c/...` or `/mnt/c/...` paths are rejected on native Windows.
 
 ### OPENCODE-D4: Inject read-only session context on startup and after compaction
 
 - **Where:** `config.py` (`PLUGIN_CONTENT`), `hook.py` (`handle_session_context`).
-- **Chosen design:** `ctx.session.hook("context", ...)` calls `sk8r-opencode-hook` once per session to fetch the shared bounded Pulse and open-handoff summary from `sk8r.trucks._session_context.session_summary` and appends it to `event.system` as reference text. `ctx.session.hook("compaction", ...)` clears the cached summary for that session so the next turn after compaction refreshes it. All context errors fail silently so sessions are never blocked. `[Tested: test_opencode_hook_fails_closed_for_writes_and_silent_for_session]`
+- **Chosen design:** `ctx.session.hook("context", ...)` calls `sk8r-opencode-hook` once per session to fetch the shared bounded Pulse and open-handoff summary from `sk8r.trucks._session_context.session_summary` and appends it to `event.system` as reference text. `ctx.session.hook("compaction", ...)` clears the cached summary for that session so the next turn after compaction refreshes it. All context errors fail silently without caching an empty result so sessions are never blocked. `[Tested: test_opencode_hook_fails_closed_for_writes_and_silent_for_session]` `[Tested: test_opencode_js_plugin_contract_under_node]`
 - **Ruled out:** Duplicating Pulse/handoff parsing or mutating session storage on startup.
 - **Limits & failure modes:** Context injection depends on `event.system` being a mutable array in OpenCode v2's `session.context` hook.
 

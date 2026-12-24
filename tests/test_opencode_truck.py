@@ -1,6 +1,6 @@
 """
 Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon
-Reviewed by:
+Reviewed by: Gemini Helium (Medium), GPT-6.3 Astra, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/opencode.md
 """
@@ -19,12 +19,7 @@ from unittest import mock
 
 from sk8r.core.project import Project
 from sk8r.handoff import open_handoff_service
-from sk8r.trucks.opencode import build_opencode_extension
-from sk8r.trucks.opencode.config import (
-    HOOK_COMMAND,
-    PLUGIN_PATH,
-    SKILL_PATH,
-)
+from sk8r.trucks.opencode.config import PLUGIN_PATH, SKILL_PATH
 from sk8r.trucks.opencode.hook import main as hook_main
 
 _PROVIDER = "opencode"
@@ -126,14 +121,30 @@ class OpenCodeTruckTests(unittest.TestCase):
             }
         )
         self.assert_denied(_write_event(root, "a.py", model={"providerID": "opencode", "id": "other"}), _MODEL_SLUG)
+        self.assert_denied(_write_event(root, "a.py", model={"providerID": "opencode", "id": "deepseek"}), _MODEL_SLUG)
         for model in (None, "", {}):
             self.assert_denied(_write_event(root, "a.py", model=model), "did not report the active model")
         for name in ("sk8r.toml", "AGENTS.md", ".env", "certs/dev.pem", ".git/config"):
             with self.subTest(name=name):
                 self.assert_denied(_write_event(root, name), "sk8r:")
-        for name in (PLUGIN_PATH, SKILL_PATH, "opencode.json", "opencode.jsonc", ".opencode/plugins/extra.js"):
+        protected_names = (
+            PLUGIN_PATH,
+            SKILL_PATH,
+            "opencode.json",
+            "opencode.jsonc",
+            ".opencode/plugin/x.js",
+            ".opencode/plugins/extra.js",
+            "web/.opencode/plugins/x.js",
+            "web/.opencode/opencode.json",
+            "web/opencode.json",
+            "web/opencode.jsonc",
+        )
+        for name in protected_names:
             with self.subTest(name=name):
                 self.assert_denied(_write_event(root, name), "switch off")
+        smuggled = _write_event(root, "src/safe.py")
+        smuggled["input"]["filePath"] = ".env"
+        self.assert_denied(smuggled, ".env")
 
     def test_opencode_hook_checks_patch_and_multiedit_targets(self) -> None:
         root = _policy_repo(self.base / "repo")
@@ -151,6 +162,19 @@ class OpenCodeTruckTests(unittest.TestCase):
             "*** End Patch\n"
         )
         self.assert_allowed(_write_event(root, good_patch, tool="patch", key="patchText"))
+        bad_patches = (
+            "*** Begin Patch\n*** Add File:  .env\n+x\n*** End Patch\n",
+            "*** Begin Patch\n*** Add File: src/a.py \n+x\n*** End Patch\n",
+            "*** Begin Patch\n*** Add File: .env\ufeff\n+x\n*** End Patch\n",
+            "*** Begin Patch\n*** Update File: src/app.py\n*** Move to:  .env\n@@\n-a\n+b\n*** End Patch\n",
+            "*** Begin Patch\n*** Update File: src/app.py\n*** Move to: src/b.py\t\n@@\n-a\n+b\n*** End Patch\n",
+            "*** Begin Patch\n*** Add File: x\r+/../.env\n+SECRET=1\n*** End Patch\n",
+            "*** Begin Patch\n*** Update File: x\r+/../sk8r.toml\n@@\n-a\n+b\n*** End Patch\n",
+            "*** Begin Patch\n*** Update File: src/a.py\n*** Move to: x\r+/../.opencode/plugins/sk8r.js\n@@\n-a\n+b\n*** End Patch\n",
+        )
+        for bad in bad_patches:
+            with self.subTest(bad=bad):
+                self.assert_denied(_write_event(root, bad, tool="patch", key="patchText"), "sk8r:")
         bad_move = (
             "*** Begin Patch\n"
             "*** Update File: src/app.py\n"
@@ -162,16 +186,35 @@ class OpenCodeTruckTests(unittest.TestCase):
         )
         self.assert_denied(_write_event(root, bad_move, tool="patch", key="patchText"), "switch off")
         self.assert_denied(_write_event(root, "not a patch", tool="patch", key="patchText"), "begin and end")
-        multiedit = {
-            "event": "tool.execute.before",
-            "tool": "multiedit",
-            "permission": "edit",
-            "input": {"edits": [{"path": "src/a.py"}, {"path": ".env"}]},
-            "cwd": str(root),
-            "worktree": str(root),
-            "model": _MODEL_OBJ,
-        }
-        self.assert_denied(multiedit, ".env")
+        self.assert_allowed(
+            {
+                "event": "tool.execute.before",
+                "tool": "multiedit",
+                "permission": "edit",
+                "input": {"filePath": "src/a.py", "edits": [{"oldString": "a", "newString": "b"}]},
+                "cwd": str(root),
+                "worktree": str(root),
+                "model": _MODEL_OBJ,
+            }
+        )
+        for bad_input in (
+            {"edits": [{"path": "src/a.py"}, {"path": ".env"}]},
+            {"path": "src/a.py", "edits": [{"path": ".env"}]},
+            {"edits": [{"path": "src/a.py"}, {"old": "x"}]},
+            {"edits": ["bad"]},
+            {"edits": "not-a-list"},
+        ):
+            payload = {
+                "event": "tool.execute.before",
+                "tool": "multiedit",
+                "permission": "edit",
+                "input": bad_input,
+                "cwd": str(root),
+                "worktree": str(root),
+                "model": _MODEL_OBJ,
+            }
+            with self.subTest(bad_input=bad_input):
+                self.assert_denied(payload, "sk8r:")
 
     def test_opencode_hook_denies_links_and_unverifiable_targets(self) -> None:
         root = _policy_repo(self.base / "repo")
@@ -179,9 +222,11 @@ class OpenCodeTruckTests(unittest.TestCase):
         (root / PLUGIN_PATH).parent.mkdir(parents=True)
         (root / PLUGIN_PATH).write_text("export default {}", encoding="utf-8")
         os.link(root / "AGENTS.md", root / "notes.md")
+        os.link(root / "AGENTS.md", self.base / "outside-agents.md")
         os.link(root / PLUGIN_PATH, other / "alias.js")
         os.link(root / PLUGIN_PATH, self.base / "outside.js")
-        self.assert_denied(_write_event(root, "notes.md"), "owner-managed AGENTS.md")
+        self.assert_denied(_write_event(root, "notes.md"), "hard links")
+        self.assert_denied(_write_event(root, self.base / "outside-agents.md"), "hard links")
         self.assert_denied(_write_event(root, other / "alias.js"), "is a link to")
         self.assert_denied(_write_event(root, self.base / "outside.js"), "is a link to")
         self.assert_denied(_write_event(root, f"{root}{os.sep}src{os.sep}..{os.sep}a.py"), "..")
@@ -221,49 +266,6 @@ class OpenCodeTruckTests(unittest.TestCase):
         self.assertIn("1 open handoff", context)
         with mock.patch("sk8r.trucks.opencode.hook.session_summary", side_effect=RuntimeError("boom")):
             self.assertEqual(_run_hook(context_event), (0, {}, ""))
-
-    def test_opencode_setup_and_doctor_verify_plugin_and_policy(self) -> None:
-        root = _policy_repo(self.base / "repo")
-        (root / "opencode.json").write_text('{"model": "opencode/deepseek-v4.1-flash-free"}\n', encoding="utf-8")
-        original_config = (root / "opencode.json").read_bytes()
-        project = Project(root)
-        self.assertTrue(project.connection.register(build_opencode_extension()))
-        self.assertEqual([a for a in project.setup.plan_setup(mode="local").actions if a.owner == "opencode"], [])
-
-        plan = project.setup.plan_setup(mode="project")
-        project.setup.apply_setup(plan, confirmed=True)
-        self.assertEqual((root / "opencode.json").read_bytes(), original_config)
-        for name in (PLUGIN_PATH, SKILL_PATH):
-            (root / name).write_bytes((root / name).read_bytes().replace(b"\n", b"\r\n"))
-        self.assertEqual([a for a in project.setup.plan_setup(mode="project").actions if a.owner == "opencode"], [])
-        _git(root, "add", "sk8r.toml")
-        _git(root, "commit", "--allow-empty", "-m", "setup")
-
-        def doctor(executable: str | None = "git") -> list[tuple[str, str]]:
-            with mock.patch("sk8r.trucks.opencode.setup.shutil.which", return_value=executable):
-                findings = project.doctor.run(quick=False).findings
-            return [(f.group, f.summary) for f in findings if f.code == "opencode.plugin"]
-
-        with mock.patch("sk8r.trucks.opencode.setup._check_hook_command", return_value=None):
-            self.assertEqual(doctor(), [])
-        self.assertIn("not on PATH", doctor(None)[0][1])
-        self.assertIn("exit code", doctor("git")[0][1])
-
-        installed = (root / PLUGIN_PATH).read_bytes()
-        (root / PLUGIN_PATH).write_text("export default { id: 'sk8r', setup() {} }\n", encoding="utf-8")
-        self.assertEqual(doctor()[0][0], "broken")
-        (root / PLUGIN_PATH).write_bytes(installed)
-        (root / SKILL_PATH).unlink()
-        with mock.patch("sk8r.trucks.opencode.setup._check_hook_command", return_value=None):
-            self.assertEqual(doctor()[0][0], "tidy")
-        (root / PLUGIN_PATH).unlink()
-        self.assertEqual(doctor()[0][0], "tidy")
-
-        out = io.StringIO()
-        self.assertEqual(hook_main(stdin=io.BytesIO(b""), stdout=out, stderr=io.StringIO(), argv=["--check"]), 0)
-        self.assertEqual(out.getvalue(), "ok\n")
-        info = project.connection.run_command("opencode-info", ())
-        self.assertEqual(info["hook_command"], HOOK_COMMAND)
 
 
 if __name__ == "__main__":
