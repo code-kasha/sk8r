@@ -33,6 +33,7 @@ _BRACE_REQUIRED = re.compile(r"\{([A-Za-z_]\w*):\?[^{}$`\\]*\}")
 _BRACE_ASSIGN = re.compile(r"\{([A-Za-z_]\w*):?=[^}]*\}")
 _PS_SCOPE = re.compile(r"^(?:global|script|local|private|variable):")
 _PS_TYPE_CAST = re.compile(r"\[[A-Za-z_][\w.\[\],]*\]")
+_STARTS_VALUE = (":", "=", "+", "!", "]", ",")
 
 
 @dataclass(frozen=True)
@@ -212,7 +213,9 @@ class _TokenReader:
         elif char == "@" and following == "(":
             self.at += 2
             self._operator("@(")
-        elif self.word_parts is None and char == "[" and (cast := _PS_TYPE_CAST.match(text, self.at)):
+        elif char == "[" and (self.word_parts is None or self.word_parts[-1].endswith("=")) and (
+            cast := _PS_TYPE_CAST.match(text, self.at)
+        ):
             self.at = cast.end()
         else:
             return False
@@ -248,7 +251,7 @@ class _TokenReader:
             self._add(self._double_quoted(), quoted=True)
         elif char == "$":
             val = self._dollar()
-            starts_word = self.word_parts is None or self.word_parts[-1].endswith(":")
+            starts_word = self.word_parts is None or self.word_parts[-1].endswith(_STARTS_VALUE)
             if self.powershell and starts_word and val.startswith(VARIABLE):
                 unknown = f"{val[:-1]}{DEFAULT_SEP}{UNKNOWN}{VARIABLE}"
                 val, self.at = read_member(val, self.text, self.at, unknown=unknown)

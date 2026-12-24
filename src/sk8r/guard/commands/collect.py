@@ -72,10 +72,10 @@ def collect_env_and_cwds(
             loop_values.may_be_empty.add(name)
         loop_values.bodies.setdefault(name, []).append(body)
 
-    def _reach(scan: blocks.BlockScan, before: str, *, own_process: bool) -> blocks.LoopBody | None:
-        if position is None or own_process or before in ("||", "|", "|&"):
+    def _reach(scan: blocks.BlockScan, before: str, sep: str, *, joined: bool) -> blocks.LoopBody | None:
+        if position is None or sep in _OWN_PROCESS_SEPS or before in ("||", "|", "|&"):
             return None
-        return blocks.chain_from(tokens, position) if before == "&&" else blocks.rest_of_block(scan, position)
+        return blocks.chain_from(tokens, position) if joined else blocks.rest_of_block(scan, position)
 
     def _set(name: str, *, maybe: bool, chain: blocks.LoopBody | None, is_top: bool) -> None:
         if maybe and chain is not None:
@@ -127,13 +127,15 @@ def collect_env_and_cwds(
             called, prev_sep = before == "&", item.sep
             if item.kind == "op" and item.sep == "\n" and before in _MAYBE_SEPS:
                 prev_sep = before
-            maybe = (
-                before in _MAYBE_SEPS or any(id(tok) in scan.inside for tok in stmt[:1])
-                or (not powershell and item.sep in _OWN_PROCESS_SEPS)
-            )
             if is_top and stmt:
                 position = loop_values.positions[id(stmt[0])]
-            chain = _reach(scan, before, own_process=item.sep in _OWN_PROCESS_SEPS) if is_top else None
+            joins = not powershell and is_top and item.sep in _MAYBE_SEPS and position is not None
+            background = joins and blocks.in_background(tokens, scan.levels, position or 0)
+            maybe = (
+                before in _MAYBE_SEPS or any(id(tok) in scan.inside for tok in stmt[:1])
+                or background or (not powershell and item.sep in _OWN_PROCESS_SEPS)
+            )
+            chain = _reach(scan, before, item.sep, joined=background or before == "&&") if is_top else None
             if powershell and called and stmt and stmt[0].operator:
                 unsure.update(("values", "folder"))
             if item.kind == "bash_header":
@@ -195,8 +197,8 @@ def collect_env_and_cwds(
                 stmt = stmt[pos:]
                 if not stmt or stmt[0].operator:
                     continue
-                for assigned in names:
-                    collected.setdefault(assigned, []).append("")
+                for key in names:
+                    collected.setdefault(key, []).append("")
             name = handlers.cmd_name(stmt[0].text, powershell=powershell)
             while not powershell and name in _SAME_SHELL_WRAPPERS and len(stmt) > 1:
                 stmt = stmt[1:]

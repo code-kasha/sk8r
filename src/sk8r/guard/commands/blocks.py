@@ -16,6 +16,8 @@ _OPENERS = frozenset({"if", "while", "until", "for", "select", "case"})
 _CLOSERS = {"if": "fi", "case": "esac"}
 _CLOSING_WORDS = frozenset({"fi", "done", "esac"})
 _CONTINUES = frozenset({"then", "else", "elif", "do", "!", "time"})
+_AFTER_CLOSING = _CLOSING_WORDS | {"then", "else", "elif", "do"}
+_LIST_SEPS = frozenset({"&&", "||", "|", "|&"})
 _CASE_BREAKS = frozenset({";;", ";&", ";;&"})
 _OWN_PROCESS_SEPS = frozenset({"|", "|&", "&"})
 _REDIRECTS = ("<", ">", ">&", "<&", ">|")
@@ -106,6 +108,22 @@ def _runs_in_own_process(tokens: list[Token], index: int) -> bool:
     return False
 
 
+def in_background(tokens: list[Token], levels: list[int], index: int) -> bool:
+    level = levels[index] if index < len(tokens) else 0
+    while index < len(tokens):
+        tok = tokens[index]
+        if levels[index] < level:
+            return False
+        if levels[index] > level or (tok.operator and tok.text in (")", "}")):
+            pass
+        elif tok.operator and tok.text in _LIST_SEPS:
+            index = _skip_newlines(tokens, index + 1) - 1
+        elif tok.operator and not tok.text.endswith(_REDIRECTS):
+            return tok.text == "&"
+        index += 1
+    return False
+
+
 def _scan_braces(tokens: list[Token]) -> BlockScan:
     inside: set[int] = set()
     loops: dict[int, LoopBody] = {}
@@ -143,11 +161,13 @@ def scan_blocks(tokens: list[Token], *, powershell: bool) -> BlockScan:
     opened: list[tuple[str, int]] = []
     levels: list[int] = []
     breaks: set[int] = set()
-    depth, starts_command, in_pattern, names_function = 0, True, False, False
+    depth, starts_command, in_pattern, names_function, closed = 0, True, False, False, False
     lost = len(tokens) + 1
     for index, tok in enumerate(tokens):
         word = "" if tok.operator or tok.quoted else tok.text
         before = depth
+        starts_command |= closed and word in _AFTER_CLOSING
+        closed = False
         if (starts_command and word in ("else", "elif")) or (tok.operator and tok.text in _CASE_BREAKS):
             breaks.add(index)
         if in_pattern and word != "esac":
@@ -163,13 +183,12 @@ def scan_blocks(tokens: list[Token], *, powershell: bool) -> BlockScan:
             in_pattern = tok.text in _CASE_BREAKS
             starts_command = not tok.text.endswith(_REDIRECTS)
         elif (starts_command or in_pattern) and word in _CLOSING_WORDS:
-            depth, in_pattern, starts_command = depth - 1, False, False
+            depth, in_pattern, starts_command, closed = depth - 1, False, False, True
             opener, start = opened.pop() if opened else ("", 0)
             if _CLOSERS.get(opener, "done") != word:
                 depth = lost
             elif opener in ("for", "select") and depth < lost:
-                keeps_value = not _runs_in_own_process(tokens, index + 1)
-                loops[id(tokens[start])] = LoopBody(start + 1, index, keeps_value)
+                loops[id(tokens[start])] = LoopBody(start + 1, index, not _runs_in_own_process(tokens, index + 1))
         elif starts_command and word in _OPENERS:
             depth += 1
             opened.append((word, index))
@@ -185,6 +204,9 @@ def scan_blocks(tokens: list[Token], *, powershell: bool) -> BlockScan:
         if depth and (before or word not in _OPENERS or depth >= lost):
             inside.add(id(tok))
         levels.append(min(depth, lost))
+    for key, body in loops.items():
+        if in_background(tokens, levels, body.end + 1):
+            loops[key] = replace(body, keeps_value=False)
     return BlockScan(inside, loops, levels, breaks)
 
 
