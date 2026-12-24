@@ -10,8 +10,8 @@ Use this checklist for each code and public docs release until sk8r 2.0 has a de
 
 ## Verified baseline
 
-`v0.4.1` at `e561e5e` pairs with [public docs at `22090cc`](https://github.com/code-kasha/sk8r-docs/tree/22090cc).
-The suite passed 138 tests on Python 3.11–3.14, including Windows CI on Python 3.12, with `ruff`, `pyright`, and wheel build green. All nine public examples passed on Windows with Python 3.14.5.
+`v0.5.0` at `a764738` pairs with [public docs at `d13e09d`](https://github.com/code-kasha/sk8r-docs/tree/d13e09d).
+The suite ran 220 tests on Python 3.11–3.14, including Windows CI on Python 3.12, with no failures and 2 skipped on each. `ruff`, `pyright`, and the wheel build were green. All nine public examples passed on Windows with Python 3.14.5.
 
 ## v0.5.0
 
