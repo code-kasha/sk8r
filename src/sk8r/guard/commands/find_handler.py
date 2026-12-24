@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: pending
+Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -18,6 +18,7 @@ from sk8r.guard.commands.handlers import (
     BASH_MOVE,
     SHELLS,
     CommandState,
+    check_bash_mv,
     check_targets,
     cmd_name,
 )
@@ -152,8 +153,12 @@ def check_find(
             if cmd_words:
                 inner = cmd_name(cmd_words[0], powershell=False)
                 deletes = inner in BASH_DELETE or inner in BASH_MOVE
-                extras = [op for op in cmd_words[1:] if op != "{}" and not op.startswith("-")]
-                if deletes and (issue := check_targets(extras, exec_state)) is not None:
+                extras = [op for op in cmd_words[1:] if not op.startswith("{}") or ".." in op]
+                if inner in BASH_MOVE and (issue := check_bash_mv(extras, exec_state)) is not None:
+                    return issue
+                if inner in BASH_DELETE and (
+                    issue := check_targets([op for op in extras if not op.startswith("-")], exec_state)
+                ):
                     return issue
                 if not deletes and dispatch_fn is not None and (
                     issue := dispatch_fn(inner, cmd_words[1:], exec_state, False, False, False)

@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: pending
+Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -9,18 +9,20 @@ from __future__ import annotations
 
 import re
 import tempfile
+from itertools import pairwise
 from pathlib import Path
 
 from sk8r.guard.commands import expand, handlers, ps_handlers, statements, wrappers
+from sk8r.guard.commands.resolve import POPD_COMMANDS, expand_cwds, resolve_env
 from sk8r.guard.commands.tokens import DEFAULT_SEP, UNKNOWN, VARIABLE, Token, tokenize
 
 CD_COMMANDS = frozenset({"cd", "chdir", "set-location", "sl", "pushd", "push-location"})
-POPD_COMMANDS = frozenset({"popd", "pop-location"})
 _TAINT_BUILTINS = frozenset({"read", "mapfile", "readarray", "unset", "getopts"})
 _DECL_BUILTINS = frozenset({"export", "readonly", "local", "typeset", "declare"})
 BASH_ASSIGN_BUILTINS = _TAINT_BUILTINS | _DECL_BUILTINS
 _SAME_SHELL_WRAPPERS = frozenset({"command", "builtin", "time", "exec"})
 _PS_REASSIGN_RE = re.compile(rf"^[-+*/%]?=|{VARIABLE}[-+*/%]?=")
+_MAYBE_SEPS = frozenset({"&&", "||", "|", "|&"})
 _PS_VAR_BUILTINS = frozenset({
     "set-variable", "sv", "set", "new-variable", "nv",
     "clear-variable", "clv", "remove-variable", "rv",
@@ -53,98 +55,6 @@ def has_indirect_calls(tokens: list[Token], *, powershell: bool) -> bool:
     return False
 
 
-def _resolve_env(
-    base_env: dict[str, tuple[str, ...]],
-    collected: dict[str, list[str]],
-    tainted: set[str],
-    cwds: list[Path | None],
-    *,
-    powershell: bool,
-) -> dict[str, tuple[str, ...]]:
-    env = dict(base_env)
-    for key in set(collected) | tainted:
-        merged = list(dict.fromkeys((*base_env.get(key, ()), *collected.get(key, ()))))
-        env[key] = (UNKNOWN,) if (key in tainted or len(merged) > expand.MAX_EXPANSIONS) else tuple(merged)
-    pwd_key = "pwd" if powershell else "PWD"
-    pwd_vals = tuple(dict.fromkeys(str(c) if c is not None else UNKNOWN for c in cwds))
-    env[pwd_key] = (UNKNOWN,) if UNKNOWN in pwd_vals else pwd_vals
-    for _ in range(4):
-        changed = False
-        for key, vals in list(env.items()):
-            if key == pwd_key or vals == (UNKNOWN,):
-                continue
-            new_vals = [
-                e for v in vals
-                for e in (expand.expand_vars(v, env, cwds, powershell=powershell) if VARIABLE in v else (v,))
-            ]
-            too_big = any(UNKNOWN in x for x in new_vals) or len(new_vals) > expand.MAX_EXPANSIONS
-            deduped = (UNKNOWN,) if too_big else tuple(dict.fromkeys(new_vals))
-            if deduped != vals:
-                env[key], changed = deduped, True
-        if not changed:
-            break
-    for key, vals in list(env.items()):
-        if any(VARIABLE in v for v in vals):
-            env[key] = (UNKNOWN,)
-    return env
-
-
-def _expand_cwds(
-    cd_stmts: list[tuple[str, list[Token]]],
-    env: dict[str, tuple[str, ...]],
-    base_cwds: list[Path | None],
-    cur_cwds: list[Path | None],
-    *,
-    shell: str,
-    cmd_mode: bool,
-    repeatable: bool,
-) -> list[Path | None]:
-    powershell = shell == "powershell"
-    cd_ops: list[tuple[str | None, bool]] = []
-    pushd_count = popd_count = 0
-    for name, raw_args in cd_stmts:
-        if name in POPD_COMMANDS:
-            popd_count += 1
-            if popd_count > pushd_count or repeatable:
-                return [None]
-            continue
-        push = name in ("pushd", "push-location")
-        arg_lists = [
-            expand.expand_vars(t.text, env, cur_cwds, powershell=powershell, cmd_mode=cmd_mode)
-            for t in raw_args if not t.operator
-        ]
-        if any(UNKNOWN in v for vals in arg_lists for v in vals):
-            return [None]
-        target = handlers.extract_cd_target(
-            [vals[0] for vals in arg_lists if vals], shell=shell, cmd_mode=cmd_mode
-        )
-        if push and (target is None or handlers.STACK_ROTATE_RE.match(target)):
-            return [None]
-        pushd_count += int(push)
-        if target == "-":
-            if not cd_ops or repeatable:
-                return [None]
-            continue
-        targets = next(
-            (list(v) for v in arg_lists if target is not None and target in v and len(v) > 1), [target]
-        )
-        cd_ops.extend((t, push) for t in targets)
-    cwds = list(base_cwds)
-    for _ in range(handlers.MAX_CWDS + 1 if repeatable else 1):
-        before = len(cwds)
-        for target, push in cd_ops:
-            nxt = handlers.apply_cd_target(target, cwds, shell=shell, push=push)
-            if nxt is None:
-                continue
-            new = [p for p in nxt if p not in cwds]
-            if None in nxt or len(cwds) + len(new) > handlers.MAX_CWDS:
-                return [None]
-            cwds.extend(new)
-        if len(cwds) == before:
-            break
-    return cwds
-
-
 def collect_env_and_cwds(
     tokens: list[Token], state: handlers.CommandState, *, cmd_mode: bool
 ) -> tuple[dict[str, tuple[str, ...]], list[Path | None]]:
@@ -158,6 +68,10 @@ def collect_env_and_cwds(
 
     def _add(name: str, val: str) -> None:
         tainted.add(name) if UNKNOWN in val else collected.setdefault(name, []).append(val)
+
+    def _add_unset(name: str) -> None:
+        if name not in collected and name not in state.env:
+            collected[name] = [""]
 
     def _add_ps(var_name: str, rhs: list[Token], *, allow_join: bool = False) -> None:
         if not var_name:
@@ -181,9 +95,14 @@ def collect_env_and_cwds(
         for tok in cur_tokens:
             if not tok.operator and DEFAULT_SEP in tok.text:
                 tainted.update(m.group(1) for m in _BRACE_TAINT_RE.finditer(tok.text))
-        prev_sep = ""
+        prev_sep, branched = "", False
         for item in statements.iter_statements(cur_tokens, powershell=powershell):
-            stmt, called, prev_sep = item.tokens, prev_sep == "&", item.sep
+            stmt, before = item.tokens, prev_sep
+            called, prev_sep = before == "&", item.sep
+            if item.kind == "op" and item.sep == "\n" and before in _MAYBE_SEPS:
+                prev_sep = before
+            branched |= item.had_prefix or item.sep == "{"
+            maybe = branched or before in _MAYBE_SEPS
             if powershell and called and stmt and stmt[0].operator:
                 unsure.update(("values", "folder"))
             if item.kind == "bash_header":
@@ -206,14 +125,16 @@ def collect_env_and_cwds(
             if item.kind != "cmd" or not stmt or stmt[0].operator:
                 continue
             if powershell and stmt[0].text.startswith(VARIABLE):
-                unsure.update("values" for t in stmt[2:] if not t.operator and _PS_REASSIGN_RE.search(t.text))
+                unsure.update("values" for t in stmt[2:] if not t.operator and not t.quoted and _PS_REASSIGN_RE.search(t.text))
             if powershell and (parsed := ps_handlers.split_ps_assign(stmt)) is not None:
                 var_name, op, rhs = parsed
+                if maybe:
+                    _add_unset(var_name)
                 unwrapped = (statements.unwrap_ps_group(rhs) or rhs) if op == "=" else []
                 _add_ps(var_name, unwrapped, allow_join=True)
                 continue
             if not powershell:
-                pos = 0
+                pos, names = 0, []
                 while pos < len(stmt) and not stmt[pos].operator:
                     if m := handlers.ASSIGN_RE.match(stmt[pos].text):
                         parts = statements.single_nested_parts(m.group(2), stmt[pos].nested)
@@ -223,6 +144,9 @@ def collect_env_and_cwds(
                             and not any(p == "-p" or p.startswith("--tmpdir") for p in parts[1:])
                         )
                         val = str(Path(tempfile.gettempdir()) / "__sk8r_mktemp__") if mk else m.group(2)
+                        names.append(m.group(1))
+                        if maybe:
+                            _add_unset(m.group(1))
                         _add(m.group(1), val)
                     elif cm := handlers.COMPOUND_ASSIGN_RE.match(stmt[pos].text):
                         tainted.add(cm.group(1))
@@ -232,13 +156,18 @@ def collect_env_and_cwds(
                 stmt = stmt[pos:]
                 if not stmt or stmt[0].operator:
                     continue
+                for assigned in names:
+                    collected.setdefault(assigned, []).append("")
             name = handlers.cmd_name(stmt[0].text, powershell=powershell)
             while not powershell and name in _SAME_SHELL_WRAPPERS and len(stmt) > 1:
                 stmt = stmt[1:]
                 name = handlers.cmd_name(stmt[0].text, powershell=False)
                 if name.startswith("-"):
                     name = "command"
-            args = [t.text for t in stmt[1:] if not t.operator]
+            args = [
+                t.text for prev, t in pairwise(stmt)
+                if not t.operator and not (prev.operator and prev.text.endswith(("<", ">")))
+            ]
             if name in CD_COMMANDS or name in POPD_COMMANDS:
                 cd_stmts.append((name, stmt[1:]))
             elif not powershell and name in _TAINT_BUILTINS:
@@ -256,7 +185,9 @@ def collect_env_and_cwds(
             elif not powershell and name in _DECL_BUILTINS:
                 tricky = any(a.startswith("-") and a not in ("--", "-x", "-g") for a in args)
                 for a in args:
-                    if VARIABLE in a.split("=", 1)[0] or (a.startswith("-") and "n" in a):
+                    if VARIABLE in a.split("=", 1)[0] or (
+                        name not in ("export", "readonly") and a.startswith("-") and "n" in a
+                    ):
                         unsure.add("values")
                     if a.startswith("-"):
                         continue
@@ -283,17 +214,17 @@ def collect_env_and_cwds(
     if "values" in unsure:
         tainted.update(collected, (k for k in state.env if k.lower() not in ("pwd", "null", "true", "false")))
     cwds: list[Path | None] = [None] if "folder" in unsure else list(state.cwds)
-    env = _resolve_env(state.env, collected, tainted, cwds, powershell=powershell)
+    env = resolve_env(state.env, collected, tainted, cwds, powershell=powershell)
     if not cd_stmts or cwds == [None]:
         return env, cwds
     if not powershell and ("CDPATH" in collected or "CDPATH" in tainted):
         return env, [None]
     for _ in range(2):
-        next_cwds = _expand_cwds(
+        next_cwds = expand_cwds(
             cd_stmts, env, state.cwds, cwds, shell=state.shell, cmd_mode=cmd_mode, repeatable=repeatable
         )
         if next_cwds == cwds:
             break
         cwds = next_cwds
-        env = _resolve_env(state.env, collected, tainted, cwds, powershell=powershell)
+        env = resolve_env(state.env, collected, tainted, cwds, powershell=powershell)
     return env, cwds

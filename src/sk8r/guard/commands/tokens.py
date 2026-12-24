@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6, Gemini 4 Neon
-Reviewed by: pending
+Reviewed by: Gemini Helium (High), Claude Sonnet 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
 """

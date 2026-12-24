@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: pending
+Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -112,10 +112,6 @@ def _eval_statement(
         for nested in tok.nested:
             if (issue := _eval_nested(nested, state)) is not None:
                 return issue, []
-    if tokens[0].text == UNKNOWN and (
-        issue := wrappers.check_unknown_command("$(...)", list(tokens[0].nested), powershell=powershell)
-    ):
-        return issue, []
     if (
         not powershell and len(tokens) == 2 and not tokens[0].operator
         and handlers.cmd_name(tokens[0].text, powershell=False) == "eval"
@@ -139,6 +135,12 @@ def _eval_statement(
     cmd_words, wrap_issue, chdir_seen = wrappers.unwrap_command(expanded, state, eval_script_fn=_eval_script)
     if wrap_issue is not None or not cmd_words:
         return wrap_issue, []
+    if UNKNOWN in cmd_words[0] and (
+        issue := wrappers.check_unknown_command(
+            "$(...)", [n for t in tokens for n in t.nested], powershell=powershell
+        )
+    ):
+        return issue, []
     if powershell and len(cmd_words) > 1 and cmd_words[1].lower() in ps_handlers.PS_COMPARISONS:
         return None, []
     if state.depth > 0 and UNKNOWN in cmd_words[0]:

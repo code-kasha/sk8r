@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: pending
+Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -12,11 +12,12 @@ import re
 import tempfile
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 from sk8r.guard.baseline import read_agreement_name
 
-_OTHER_TILDE_RE = re.compile(r"^~[-+A-Za-z_]")
+_OTHER_TILDE_RE = re.compile(r"^~[-+0-9A-Za-z_]")
 _BASH_DRIVE_RE = re.compile(r"^/([A-Za-z])(?:/(.*))?$")
 _PS_PROVIDER_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_.-]+):(.*)$")
 
@@ -36,6 +37,15 @@ class ProtectedContext:
     resolve_cache: dict[str, Path] = field(default_factory=dict, compare=False, hash=False)
 
 
+@lru_cache(maxsize=8_192)
+def _file_identity(path: str) -> tuple[int, int] | None:
+    try:
+        found = os.stat(path)
+    except OSError:
+        return None
+    return found.st_dev, found.st_ino
+
+
 def _norm_key(path: Path) -> str:
     text = os.path.normpath(str(path))
     return text.casefold() if os.name == "nt" else text
@@ -44,10 +54,8 @@ def _norm_key(path: Path) -> str:
 def same_path(left: Path, right: Path) -> bool:
     if _norm_key(left) == _norm_key(right):
         return True
-    try:
-        return os.path.samefile(left, right)
-    except OSError:
-        return False
+    left_id = _file_identity(str(left))
+    return left_id is not None and left_id == _file_identity(str(right))
 
 
 def parts_ancestor(ancestor: Path, descendant: Path) -> bool:
@@ -120,6 +128,7 @@ def _collect_git_dirs(root: Path) -> tuple[Path, ...]:
 def build_protected_context(
     cwd: Path, *, project_root: Path | None = None, protected_files: Iterable[str] = ()
 ) -> ProtectedContext:
+    _file_identity.cache_clear()
     if project_root is not None:
         root: Path | None = Path(strip_extended_prefix(str(project_root))).resolve(strict=False)
     else:

@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: pending
+Reviewed by: Gemini Helium (High), Claude Sonnet 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -49,6 +49,13 @@ _STOP = {
         "rm -rf .[^x]*",
         "rm -rf ~+/.git",
         "$(which rm) -rf .git",
+        "sudo $(which rm) -rf .git",
+        "rm -rf ~0/.git",
+        '[ -d dist ] && D=dist; rm -rf "$D"/*',
+        'if [ -d dist ]; then D=dist; fi; rm -rf "$D"/*',
+        '[ -d build ] && D=build; cd "$D" && rm -rf *',
+        'D=build true; cd "$D" && rm -rf *',
+        "find . -name '*.pyc' -exec mv --target-directory=.git/refs {} +",
     ),
     "powershell": (
         "function f { Set-Location .. }; Set-Location build && f && Remove-Item *",
@@ -66,6 +73,7 @@ _STOP = {
         "$d = 'build'; $d, $e = '.git', 'x'; Remove-Item $d",
         "$d = 'build'; &('iex') \"`$d = '.git'\"; Remove-Item $d",
         "pwsh -en AAAA",
+        "if ($x) { $d = 'dist' }; Remove-Item \"$d/*\" -Recurse",
         "foreach ($d in @('build', '.git')) { Remove-Item $d }",
     ),
 }
@@ -75,6 +83,12 @@ _ALLOW = {
         "clean() { rm -rf build dist; }; clean",
         "while IFS= read -r line; do echo $line; done < a.txt; D=build; rm -rf $D",
         "cd build &&\nrm -rf *",
+        'D=dist; rm -rf "$D"/*',
+        'D=dist; if [ -d "$D" ]; then rm -rf "$D"/*; fi',
+        'if [ -n "$CI" ]; then D=dist; else D=build; fi; rm -rf "$D"',
+        'D=dist; read -r major minor <<< "$version"; rm -rf "$D"',
+        "export -n FOO; D=dist; rm -rf $D",
+        "find . -name '*.log' -execdir mv {} {}.old \\;",
         "if true; then cd build && rm -rf *; fi",
         "make && cd build && rm -rf *",
         "D=build; cd $D && rm -rf *",
@@ -87,6 +101,7 @@ _ALLOW = {
     "powershell": (
         "Set-Location build && Remove-Item *",
         "foreach ($d in @('build', 'dist')) { Remove-Item $d -Recurse -Force }",
+        '$d = "build"; $q = "$k=$v"; $line = "====="; Remove-Item $d',
         "npm run build; if ($LASTEXITCODE -ne 0) { exit 1 }; Remove-Item dist -Recurse",
         "if ($env:CI -eq 'true' -and $n -gt 1) { Remove-Item build }",
     ),
