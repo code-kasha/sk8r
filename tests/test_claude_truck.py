@@ -73,18 +73,12 @@ def _run_hook(payload: Any, session_dir: Path | str | None = None) -> tuple[int,
 
 
 def _write(path: Path | str, model: Any = _MODEL, tool: str = "Write", key: str = "file_path") -> dict[str, Any]:
-    return {
-        "hook_event_name": "PreToolUse",
-        "tool_name": tool,
-        "tool_input": {key: str(path)},
-        "model": model,
-    }
+    return {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {key: str(path)}, "model": model}
 
 
 def _link_dir(link: Path, destination: Path) -> None:
     if os.name == "nt":
-        command = ["cmd", "/c", "mklink", "/J", str(link), str(destination)]
-        subprocess.run(command, check=True, capture_output=True)
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(destination)], check=True, capture_output=True)
     else:
         link.symlink_to(destination, target_is_directory=True)
 

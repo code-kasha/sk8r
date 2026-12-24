@@ -7,7 +7,10 @@ Docs: src/sk8r/docs/code/guard.md
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from sk8r.guard.commands.context import normalize_shell_path
+from sk8r.guard.commands.expand import expand_vars, is_ps_literal_list
 from sk8r.guard.commands.handlers import (
     CommandState,
     check_move,
@@ -15,7 +18,7 @@ from sk8r.guard.commands.handlers import (
     unclear_decision,
 )
 from sk8r.guard.commands.targets import evaluate_command_target
-from sk8r.guard.commands.tokens import UNKNOWN
+from sk8r.guard.commands.tokens import UNKNOWN, VARIABLE, Token
 from sk8r.guard.models import GuardDecision
 
 PS_DELETE = frozenset({"remove-item", "ri", "rm", "rmdir", "del", "erase", "rd"})
@@ -110,3 +113,44 @@ def check_ps_cmd(name: str, args: list[str], state: CommandState, *, piped: bool
                 if issue is not None:
                     return issue
     return None
+
+
+def eval_ps_group(
+    inner: list[Token],
+    state: CommandState,
+    eval_tokens_fn: Callable[[list[Token], CommandState, bool], GuardDecision | None],
+    clone_fn: Callable[[CommandState, str | None], CommandState],
+) -> tuple[list[str], GuardDecision | None]:
+    if is_ps_literal_list(inner):
+        values = [v for tok in inner if not tok.operator for v in expand_vars(tok.text, state.env, state.cwds, powershell=True)]
+        return values, None
+    return [UNKNOWN], eval_tokens_fn(inner, clone_fn(state, "powershell"), False)
+
+
+def eval_ps_assign(
+    tokens: list[Token],
+    sep: str,
+    state: CommandState,
+    *,
+    piped: bool,
+    eval_stmt_fn: Callable[[list[Token], str, CommandState, bool, bool], GuardDecision | None],
+    eval_tokens_fn: Callable[[list[Token], CommandState, bool], GuardDecision | None],
+    clone_fn: Callable[[CommandState, str | None], CommandState],
+) -> tuple[bool, GuardDecision | None]:
+    if len(tokens) >= 3 and not tokens[1].operator and tokens[1].text == "=":
+        var_name, rhs = tokens[0].text.strip(VARIABLE).lower(), tokens[2:]
+        if is_ps_literal_list(rhs):
+            vals = [v for t in rhs if not t.operator for v in expand_vars(t.text, state.env, state.cwds, powershell=True)]
+            state.env[var_name] = tuple(vals)
+            return True, None
+        if len(rhs) >= 2 and rhs[0].operator and rhs[0].text in ("(", "@(") and rhs[-1].operator and rhs[-1].text == ")":
+            vals, issue = eval_ps_group(rhs[1:-1], state, eval_tokens_fn, clone_fn)
+            state.env[var_name] = tuple(vals)
+            return True, issue
+        state.env[var_name] = (UNKNOWN,)
+        return True, eval_stmt_fn(rhs, sep, state, piped, False)
+    if "=" in tokens[0].text and not tokens[0].quoted:
+        left, right = tokens[0].text.split("=", 1)
+        state.env[left.strip(VARIABLE).lower()] = expand_vars(right, state.env, state.cwds, powershell=True)
+        return True, None
+    return False, None

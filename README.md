@@ -34,7 +34,10 @@ This runs sk8r 2.0 without replacing an installed 1.x. Setup shows a plan first 
 - **Local.** There's no account or server. Your chat's AI does see the files it reads, so keep passwords out of your notes.
 - **Reversible.** sk8r backs up a file before changing it, and `sk8r undo` can bring the earlier version back.
 - **AI tools.** sk8r works with Claude Code, Codex, Google Antigravity and OpenCode.
-- **Guard (a helmet, not a wall).** In Claude Code, the guard checks file edits before they happen, stops usual delete/move commands aimed at your project or its Git history, and tells your AI to alert you if a command changes project rules. Codex, Antigravity and OpenCode currently check file edits only. Scripts or unusual commands can still bypass the guard, so watch what your AI runs and keep backups outside the project.
+- **Guard (a helmet, not a wall).** In Claude Code, the guard checks file edits before they happen, stops usual
+  delete/move commands aimed at your project or its Git history, and tells your AI to alert you if a command changes
+  project rules. Codex, Antigravity and OpenCode currently check file edits only. Scripts or unusual commands can still
+  bypass the guard, so watch what your AI runs and keep backups outside the project.
 - **Private files.** sk8r's checks help keep your private notes out of shared repositories.
 
 ## Learn more

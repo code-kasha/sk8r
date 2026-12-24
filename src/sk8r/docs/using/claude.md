@@ -30,7 +30,7 @@ Commit the result, including any change to `sk8r.toml`. Then check it:
 sk8r --ext claude doctor
 ```
 
-**Everyone who uses Claude Code in this repository now needs sk8r installed.** If `sk8r-claude-hook` can't run, Claude Code blocks file edits.
+**Everyone who uses Claude Code in this repository now needs sk8r installed.** If `sk8r-claude-hook` can't run, Claude Code blocks file edits and filtered delete/move commands.
 
 Local setup (`--mode local`) skips the Claude Code files.
 

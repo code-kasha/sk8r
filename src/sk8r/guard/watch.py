@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import os
 import time
-import tomllib
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -22,26 +21,20 @@ from sk8r.core.paths import (
     resolve_state_dir,
 )
 from sk8r.core.safewrite.snapshot import new_record_id, sha256_bytes
-from sk8r.guard.baseline import compare_with_commit, read_committed_files, read_project_file
+from sk8r.guard.baseline import (
+    compare_with_commit,
+    parse_agreement_name,
+    read_agreement_name,
+    read_committed_files,
+    read_project_file,
+)
 
 WATCH_STATE_FILE = "guard-watch.json"
-
-
-def _agreement_name(root: Path) -> str:
-    policy_path = root / "sk8r.toml"
-    if policy_path.is_symlink() or not policy_path.is_file():
-        return "AGENTS.md"
-    try:
-        parsed = tomllib.loads(policy_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
-        return "AGENTS.md"
-    agents = parsed.get("agents")
-    name = agents.get("agreement", "AGENTS.md") if isinstance(agents, dict) else "AGENTS.md"
-    return name if isinstance(name, str) and name.strip() else "AGENTS.md"
+_MAX_STATE_BYTES = 262_144
 
 
 def _watched_names(root: Path, managed_files: Iterable[str]) -> tuple[str, ...]:
-    names = ["sk8r.toml", _agreement_name(root), *managed_files]
+    names = ["sk8r.toml", read_agreement_name(root), *managed_files]
     return tuple(dict.fromkeys(name.replace("\\", "/").strip("/") for name in names if name.strip()))
 
 
@@ -104,8 +97,10 @@ def _write_state(path: Path, snapshot: dict[str, str | None]) -> bool:
 def _read_state(path: Path) -> dict[str, str | None] | None:
     try:
         raw = path.read_bytes()
+        if len(raw) > _MAX_STATE_BYTES:
+            return None
         parsed = json.loads(raw.decode("utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     if not isinstance(parsed, dict):
         return None
@@ -139,21 +134,36 @@ def check_rule_changes(project_root: Path, managed_files: Iterable[str] = ()) ->
     current = snapshot_rule_files(root, managed_files)
     state_path = _state_file(root)
     previous = _read_state(state_path) if state_path is not None else None
-    if previous is None:
+    from_commit = previous is None
+    if from_commit:
         previous = _commit_baseline(root, current.keys())
     if state_path is not None:
         _write_state(state_path, current)
     if previous is None:
         return ()
     all_keys = dict.fromkeys((*previous.keys(), *current.keys()))
-    changed = [key for key in all_keys if previous.get(key) != current.get(key)]
-    return tuple(changed)
+    if from_commit:
+        return tuple(
+            key
+            for key in all_keys
+            if previous.get(key) is not None and previous.get(key) != current.get(key)
+        )
+    return tuple(key for key in all_keys if previous.get(key) != current.get(key))
 
 
 def check_session_rules(project_root: Path) -> tuple[str, ...]:
     root = Path(project_root).resolve(strict=False)
-    agreement = _agreement_name(root)
-    committed = read_committed_files(root, ("sk8r.toml", agreement))
+    policy_path = root / "sk8r.toml"
+    has_disk_policy = not policy_path.is_symlink() and policy_path.is_file()
+    if has_disk_policy:
+        agreement = read_agreement_name(root)
+        committed = read_committed_files(root, ("sk8r.toml", agreement))
+    else:
+        head_only = read_committed_files(root, ("sk8r.toml",))
+        if head_only is None or head_only["sk8r.toml"].head is None:
+            return ()
+        agreement = parse_agreement_name(head_only["sk8r.toml"].head)
+        committed = read_committed_files(root, ("sk8r.toml", agreement))
     if committed is None:
         return ()
     changed: list[str] = []

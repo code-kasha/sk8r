@@ -206,9 +206,29 @@ def extract_subshell_script(name: str, args: list[str]) -> tuple[str, str | None
                 continue
             if low.startswith("-") and not low.startswith("--") and "c" in low[1:]:
                 return inner_shell, args[idx + 1] if idx + 1 < len(args) else ""
-        elif inner_shell == "powershell" and len(low) >= 2 and "-command".startswith(low):
-            return inner_shell, " ".join(args[idx + 1 :])
-        elif inner_shell == "cmd" and low in ("/c", "/k", "//c", "//k"):
+        elif (inner_shell == "powershell" and len(low) >= 2 and "-command".startswith(low)) or (
+            inner_shell == "cmd" and low in ("/c", "/k", "//c", "//k")
+        ):
             return inner_shell, " ".join(args[idx + 1 :])
         idx += 1
     return inner_shell, None
+
+
+def merge_cwds(
+    cwds: list[Path | None],
+    next_cwds: list[Path | None],
+    sep: str,
+    *,
+    max_cwds: int,
+) -> list[Path | None] | None:
+    if sep == "||":
+        return None
+    if sep == "&&":
+        return next_cwds if len(next_cwds) <= max_cwds else [None]
+    combined: list[Path | None] = []
+    for old, new in zip(cwds, next_cwds, strict=False):
+        for item in ((new,) if (new is not None and new.is_dir()) else (old, new)):
+            if item not in combined:
+                combined.append(item)
+    result = combined or next_cwds
+    return result if len(result) <= max_cwds else [None]

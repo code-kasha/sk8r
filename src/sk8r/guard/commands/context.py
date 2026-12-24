@@ -10,10 +10,11 @@ from __future__ import annotations
 import os
 import re
 import tempfile
-import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+
+from sk8r.guard.baseline import read_agreement_name
 
 _BASH_DRIVE_RE = re.compile(r"^/([A-Za-z])(?:/(.*))?$")
 _PS_PROVIDER_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_.-]+):(.*)$")
@@ -34,7 +35,7 @@ def _norm_key(path: Path) -> str:
     return text.casefold() if os.name == "nt" else text
 
 
-def _same_path(left: Path, right: Path) -> bool:
+def same_path(left: Path, right: Path) -> bool:
     if _norm_key(left) == _norm_key(right):
         return True
     try:
@@ -43,13 +44,13 @@ def _same_path(left: Path, right: Path) -> bool:
         return False
 
 
-def _is_ancestor(ancestor: Path, descendant: Path) -> bool:
-    if _same_path(ancestor, descendant):
+def is_ancestor(ancestor: Path, descendant: Path) -> bool:
+    if same_path(ancestor, descendant):
         return True
-    return any(_same_path(ancestor, parent) for parent in descendant.parents)
+    return any(same_path(ancestor, parent) for parent in descendant.parents)
 
 
-def _strip_extended_prefix(raw: str) -> str:
+def strip_extended_prefix(raw: str) -> str:
     if os.name != "nt":
         return raw
     normalized = raw.replace("/", "\\")
@@ -69,25 +70,12 @@ def _strip_fs_provider(raw: str) -> tuple[str, bool]:
     return text, False
 
 
-def _is_non_fs_provider(raw: str) -> bool:
+def is_non_fs_provider(raw: str) -> bool:
     text, is_fs = _strip_fs_provider(raw)
     if is_fs:
         return False
     match = _PS_PROVIDER_RE.match(text)
     return match is not None and len(match.group(1)) >= 2
-
-
-def _read_agreement_name(root: Path) -> str:
-    policy_path = root / "sk8r.toml"
-    if policy_path.is_symlink() or not policy_path.is_file():
-        return "AGENTS.md"
-    try:
-        data = tomllib.loads(policy_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
-        return "AGENTS.md"
-    agents = data.get("agents")
-    name = agents.get("agreement", "AGENTS.md") if isinstance(agents, dict) else "AGENTS.md"
-    return name if isinstance(name, str) and name.strip() else "AGENTS.md"
 
 
 def _collect_git_dirs(root: Path) -> tuple[Path, ...]:
@@ -118,7 +106,7 @@ def _collect_git_dirs(root: Path) -> tuple[Path, ...]:
                     found.append(common.resolve(strict=False))
     deduped: list[Path] = []
     for item in found:
-        if not any(_same_path(item, existing) for existing in deduped):
+        if not any(same_path(item, existing) for existing in deduped):
             deduped.append(item)
     return tuple(deduped)
 
@@ -138,16 +126,16 @@ def build_protected_context(
     protected_files: Iterable[str] = (),
 ) -> ProtectedContext:
     root = (
-        Path(_strip_extended_prefix(str(project_root))).resolve(strict=False)
+        Path(strip_extended_prefix(str(project_root))).resolve(strict=False)
         if project_root is not None
-        else _find_project_root(Path(_strip_extended_prefix(str(cwd))))
+        else _find_project_root(Path(strip_extended_prefix(str(cwd))))
     )
     temp_root = Path(tempfile.gettempdir()).resolve(strict=False)
     if root is None:
         return ProtectedContext(None, (), (), (), temp_root, False)
 
     git_dirs = _collect_git_dirs(root)
-    agreement = _read_agreement_name(root)
+    agreement = read_agreement_name(root)
     names = dict.fromkeys(("sk8r.toml", agreement, *protected_files))
     files: list[Path] = []
     holders: list[Path] = [root]
@@ -158,8 +146,8 @@ def build_protected_context(
         file_path = root.joinpath(*clean.split("/"))
         files.append(file_path)
         current = file_path.parent
-        while _is_ancestor(root, current) and not _same_path(current, root):
-            if not any(_same_path(current, item) for item in holders):
+        while is_ancestor(root, current) and not same_path(current, root):
+            if not any(same_path(current, item) for item in holders):
                 holders.append(current)
             current = current.parent
     return ProtectedContext(
@@ -168,7 +156,7 @@ def build_protected_context(
         protected_files=tuple(files),
         protected_holders=tuple(holders),
         temp_root=temp_root,
-        project_in_temp=_is_ancestor(temp_root, root),
+        project_in_temp=is_ancestor(temp_root, root),
     )
 
 
@@ -178,9 +166,9 @@ def normalize_shell_path(raw: str, *, shell: str, cwd: Path | None) -> Path | No
         return None
     if shell == "powershell":
         text, is_fs = _strip_fs_provider(text)
-        if not is_fs and _is_non_fs_provider(text):
+        if not is_fs and is_non_fs_provider(text):
             return None
-    text = _strip_extended_prefix(text)
+    text = strip_extended_prefix(text)
     if text == "~" or text.startswith(("~/", "~\\")):
         rest = text[2:] if len(text) > 2 else ""
         base = Path.home()

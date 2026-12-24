@@ -160,7 +160,7 @@ def handle_session_start(payload: dict[str, Any]) -> dict[str, Any]:
         parts.append(f"Project notes recorded by sk8r, for reference:\n{summary}")
     try:
         root = _session_root(payload)
-        if root is not None and os.path.lexists(root / "sk8r.toml"):
+        if root is not None and (os.path.lexists(root / "sk8r.toml") or os.path.lexists(root / ".git")):
             record_rule_state(root, MANAGED_FILES)
             drifted = check_session_rules(root)
             if drifted:
