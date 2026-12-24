@@ -96,10 +96,16 @@ def read_pulse_action(
         warnings = [PulseWarning(code="missing_pulse", message=f"`{plan_rel}` has no Pulse section.")]
     else:
         statuses: dict[str, bool] | None = None
+        raw = head
         if check_consistency:
             with plan_file.open("rb") as handle:
-                statuses = parse_task_statuses(handle.read(max_plan_bytes).decode("utf-8", errors="replace"))
-        warnings = collect_pulse_warnings(plan_rel, clean_in_progress, clean_next, statuses)
+                raw = handle.read(max_plan_bytes)
+            statuses = parse_task_statuses(raw.decode("utf-8", errors="replace"))
+        warnings = list(collect_pulse_warnings(plan_rel, clean_in_progress, clean_next, statuses))
+        if not is_utf8_text(raw, complete=len(raw) < (max_plan_bytes if check_consistency else max_pulse_bytes)):
+            warnings.append(
+                PulseWarning("unreadable_plan", f"`{plan_rel}` isn't UTF-8 text, so sk8r can't update its Pulse.")
+            )
 
     warning_tuple = tuple(warnings)
     return PulseState(

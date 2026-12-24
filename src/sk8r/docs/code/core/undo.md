@@ -6,7 +6,7 @@
 
 It is intentionally **not** a blind rollback mechanism. Every undo step is verified against the current working tree and backup SHA-256 before writing, any edited or damaged path blocks older undo entries for that same path, and backups are always preserved on disk for manual recovery.
 
-**Layout:** Package (`undo/`) split by lifecycle stage — pure dataclasses (`models.py`), checksum/backup verification (`verify.py`), dual-file JSONL history (`history.py`), unrecorded-mutation recovery markers (`recovery.py`) and their reviewed clearing (`resolve.py`), comparison across changed line endings (`line_endings.py`), read-only preview (`plan.py`), low-level TOCTOU-checked restore primitives (`restore.py`), single-record dispatch (`apply.py`), and the `UndoStore` facade (`store.py`).
+**Layout:** Package (`undo/`) split by lifecycle stage — pure dataclasses (`models.py`), checksum/backup verification (`verify.py`), dual-file JSONL history (`history.py`), combining both copies after damage (`combine.py`), unrecorded-mutation recovery markers (`recovery.py`) and their reviewed clearing (`resolve.py`), comparison across changed line endings (`line_endings.py`), read-only preview (`plan.py`), low-level TOCTOU-checked restore primitives (`restore.py`), single-record dispatch (`apply.py`), and the `UndoStore` facade (`store.py`).
 
 ## Minimal runnable example
 
@@ -89,6 +89,8 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
 | `safe_backup_path` | `verify.py` | UNDO-D5 |
 | `verify_backup` | `verify.py` | UNDO-D5 |
 | `validate_committed_integrity` | `verify.py` | UNDO-D2, UNDO-D7 |
+| `path_key` | `combine.py` | UNDO-D2 |
+| `combine_in_order` | `combine.py` | UNDO-D2 |
 | `history_digest` | `history.py` | UNDO-D2, UNDO-D4 |
 | `parse_history_line` | `history.py` | UNDO-D2, Q1 |
 | `preflight_history_writable` | `history.py` | UNDO-D2 |
@@ -154,7 +156,7 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
   - `record_receipt()` ignores `local_only=True` receipts, uncommitted receipts (`committed=False`), and duplicate `record_id`s already recorded in `history.jsonl` (looked up via `HistoryIdIndex`). `record_planned()` writes a `committed=False` entry which `load_active_records()` skips so planned-but-unwritten records are never undone.
   - Undoing a record appends a `{"type": "reversed", "reverses": <record_id>, "reversed_at_ns": ...}` tombstone rather than editing previous lines; `load_active_records()` filters out uncommitted and reversed entries and reverses the active list to newest-first order.
   - `parse_history_line()` validates JSON structure, field types (guarding `isinstance(kind, str)` before `VALID_UNDO_KINDS` membership and rejecting `bool` for integer fields), and `validate_committed_integrity()`, returning a `DamagedRecord` (recording `relative_path` when extractable) rather than aborting the load. `[Tested: test_undo_create_append_modify_chain_binding_and_non_string_kind]`
-  - When `history.jsonl` has a `DamagedRecord`, `load_active_records()` also reads `history.last_good.jsonl`. It adds the changes and reversals that `history.jsonl` lacks, in their original order. The damage is still reported. A path named by a damaged line stays blocked, and nothing is added for it. `[Tested: test_damaged_history_keeps_older_steps_after_the_next_save]` `[Tested: test_damaged_line_in_the_middle_keeps_the_order_and_undone_steps]` `[Tested: test_planned_entries_skipped_and_damaged_history_protects_affected_path]`
+  - When `history.jsonl` has a `DamagedRecord`, `load_active_records()` also reads `history.last_good.jsonl`. It adds the changes and reversals that `history.jsonl` lacks, in their original order. Steps that only one file has are placed by `sequence_ns`. `[Tested: test_step_missing_from_the_second_copy_keeps_its_place]` The damage is still reported. A path named by a damaged line stays blocked however it's written, and nothing is added for it. `[Tested: test_damaged_line_blocks_its_file_however_the_path_is_written]` `[Tested: test_damaged_history_keeps_older_steps_after_the_next_save]` `[Tested: test_damaged_line_in_the_middle_keeps_the_order_and_undone_steps]` `[Tested: test_planned_entries_skipped_and_damaged_history_protects_affected_path]`
 - **Ruled out:**
   - Editing or truncating `history.jsonl` in place on undo: loses audit trail and increases corruption exposure on crash.
   - Using `history.last_good.jsonl` only when `history.jsonl` has no valid record left: the next save adds one, and the older steps then disappear from the list. A damaged reversal would also offer a step again that was already undone.

@@ -33,7 +33,8 @@ def append_log_action(
     else:
         raise RecordsError("sk8r: log entry needs a message or message ID.")
 
-    one_line = sanitize_display_text(" ".join(filter(None, map(str.strip, canonical.splitlines())))).strip()
+    lines = [line.strip() for line in canonical.splitlines() if sanitize_display_text(line).strip()]
+    one_line = sanitize_display_text(" ".join(lines)).strip()
     if not one_line:
         raise RecordsError("sk8r: log entry can't be empty.")
     safe_actor = sanitize_display_text(actor).replace("|", "/").strip() or "sk8r"

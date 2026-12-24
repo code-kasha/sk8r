@@ -128,9 +128,17 @@ class SettingsAndRecordsTests(unittest.TestCase):
                     self.assertNotIn("records.plan_unreadable", found)
                     self.assertEqual(warnings, {"missing_pulse"})
 
+    def test_pulse_with_unreadable_text_below_it_is_reported(self) -> None:
+        records = RecordsStore(self.root, state_dir=self.state, catalogue=self.catalogue)
+        text = b"# Plan\n\n## Pulse\n\n- In progress:\n  - T1\n- Next: T2\n\nA \x97 dash\n"
+        (self.root / "TODO.md").write_bytes(text)
+        pulse = records.read_pulse()
+        self.assertEqual((pulse.found, pulse.next_step), (True, "T2"))
+        self.assertIn("unreadable_plan", {w.code for w in pulse.warnings})
+
     def test_log_entry_with_several_lines_keeps_the_words_apart(self) -> None:
         records = RecordsStore(self.root, state_dir=self.state, catalogue=self.catalogue)
-        for text in ("one\ntwo", "one\r\ntwo", " one \n\n\t two \n", "one\u2028two", "\x1b[31mone\x1b[0m\n\x1b[1mtwo"):
+        for text in ("one\ntwo", "one\r\ntwo", " one \n\n\t two \n", "one\u2028two", "\x1b[31mone\x1b[0m\n\x1b[1mtwo", "one\n\x1b[31m\ntwo"):
             with self.subTest(text=text):
                 entry, _ = records.append_log(text, actor="opus")
                 self.assertEqual(entry.message, "one two")

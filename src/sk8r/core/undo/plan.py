@@ -12,6 +12,7 @@ from pathlib import Path
 from sk8r.core.errors import Sk8rError, SymlinkRefusedError, UnsafePathError
 from sk8r.core.paths import is_link_or_reparse, resolve_project_path, validate_relative_path
 from sk8r.core.safewrite.snapshot import sha256_bytes, snapshot_file
+from sk8r.core.undo.combine import path_key
 from sk8r.core.undo.line_endings import file_matches, find_append, matches_except_line_endings
 from sk8r.core.undo.models import (
     DamagedRecord,
@@ -144,7 +145,7 @@ def inspect_undo_record(
     except UnsafePathError:
         return _block(blocked_paths, rec.relative_path, rec, "it's outside the project or inside `.git`")
 
-    if clean_rel in damaged_paths:
+    if path_key(clean_rel) in damaged_paths:
         return _block(blocked_paths, clean_rel, rec, "part of its undo history is damaged", backup_path)
     if clean_rel in blocked_paths:
         return UndoPlanItem(
@@ -246,13 +247,7 @@ def build_undo_plan(
     state_dir: Path | None = None,
     digest: str = "",
 ) -> UndoPlan:
-    damaged_paths: set[str] = set()
-    for dmg in damaged:
-        if dmg.relative_path:
-            try:
-                damaged_paths.add(validate_relative_path(dmg.relative_path, allow_git_dir=False))
-            except UnsafePathError:
-                damaged_paths.add(dmg.relative_path)
+    damaged_paths = {path_key(dmg.relative_path) for dmg in damaged if dmg.relative_path}
     blocked_paths = set(damaged_paths)
     scheduled_removals: set[str] = set()
     virtual_state: VirtualState = {}

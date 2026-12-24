@@ -7,6 +7,8 @@ Docs: src/sk8r/docs/code/core/undo.md
 
 from __future__ import annotations
 
+import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -103,6 +105,29 @@ class UndoHistoryTests(unittest.TestCase):
                 broken = [*lines[:index], "{broken", *lines[index + 1 :]]
                 self.undo.history_file.write_text("\n".join(broken) + "\n", encoding="utf-8")
                 self.assertEqual([r.record_id for r in self.undo.load_active_records()[0]], expected)
+
+    def test_step_missing_from_the_second_copy_keeps_its_place(self) -> None:
+        for name in ("a.txt", "b.txt"):
+            self.writer.write_text(name, "v1\n")
+        copy = self.undo.last_good_file.read_bytes()
+        self.writer.write_text("a.txt", "v2\n")
+        newest = self.undo.history_file.read_text(encoding="utf-8").splitlines()[-1]
+        self.undo.last_good_file.write_bytes(copy)
+        self.undo.history_file.write_text("{broken\n" + newest + "\n", encoding="utf-8")
+        self.assertEqual([r.relative_path for r in self.undo.load_active_records()[0]], ["a.txt", "b.txt", "a.txt"])
+        self.assertEqual(self._undone(), 3)
+
+    def test_damaged_line_blocks_its_file_however_the_path_is_written(self) -> None:
+        self.writer.write_text("dir/a.txt", "v1\n")
+        spellings = ["./dir/a.txt", "dir//a.txt", "dir/x/../a.txt", "dir\\a.txt"]
+        for spelling in [*spellings, "DIR/A.TXT"] if os.name == "nt" else spellings:
+            with self.subTest(spelling=spelling):
+                line = json.dumps({"type": "change", "relative_path": spelling, "kind": "bogus"})
+                self.undo.history_file.write_text(line + "\n", encoding="utf-8")
+                self.assertEqual(self.undo.plan_undo().actionable_count, 0)
+                good = self.undo.last_good_file.read_text(encoding="utf-8")
+                self.undo.history_file.write_text(line + "\n" + good, encoding="utf-8")
+                self.assertEqual(self.undo.plan_undo().actionable_count, 0)
 
 
 if __name__ == "__main__":
