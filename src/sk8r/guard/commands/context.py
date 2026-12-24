@@ -60,9 +60,18 @@ def _strip_extended_prefix(raw: str) -> str:
     return raw
 
 
-def _is_non_fs_provider(raw: str) -> bool:
+def _strip_fs_provider(raw: str) -> tuple[str, bool]:
     text = raw.strip()
-    if text.lower().startswith("filesystem::"):
+    low = text.lower()
+    for prefix in ("microsoft.powershell.core\\filesystem::", "filesystem::"):
+        if low.startswith(prefix):
+            return text[len(prefix) :], True
+    return text, False
+
+
+def _is_non_fs_provider(raw: str) -> bool:
+    text, is_fs = _strip_fs_provider(raw)
+    if is_fs:
         return False
     match = _PS_PROVIDER_RE.match(text)
     return match is not None and len(match.group(1)) >= 2
@@ -168,9 +177,8 @@ def normalize_shell_path(raw: str, *, shell: str, cwd: Path | None) -> Path | No
     if not text:
         return None
     if shell == "powershell":
-        if text.lower().startswith("filesystem::"):
-            text = text[12:]
-        elif _is_non_fs_provider(text):
+        text, is_fs = _strip_fs_provider(text)
+        if not is_fs and _is_non_fs_provider(text):
             return None
     text = _strip_extended_prefix(text)
     if text == "~" or text.startswith(("~/", "~\\")):

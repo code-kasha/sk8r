@@ -47,8 +47,10 @@ def _unclear(reason: str, target: str) -> GuardDecision:
     )
 
 
-def _is_git_history_path(path: Path, git_dir: Path) -> bool:
-    if _is_ancestor(path, git_dir):
+def _is_git_history_path(path: Path, git_dir: Path, *, is_destination: bool = False) -> bool:
+    if _same_path(path, git_dir):
+        return True
+    if not is_destination and _is_ancestor(path, git_dir):
         return True
     if not _is_ancestor(git_dir, path):
         return False
@@ -108,7 +110,7 @@ def _check_exact_path(
             if not is_destination and _is_ancestor(candidate, ctx.project_root):
                 return _stop(f"`{raw}` would delete or move the project folder.", raw)
             for git_dir in ctx.git_dirs:
-                if _is_git_history_path(candidate, git_dir):
+                if _is_git_history_path(candidate, git_dir, is_destination=is_destination):
                     return _stop(f"`{raw}` targets the project's Git history.", raw)
             for protected in ctx.protected_files:
                 if _same_path(candidate, protected):
@@ -168,6 +170,8 @@ def _check_wildcard(
     if base is None:
         return _unclear(f"The target folder for `{raw}` is not clear.", raw)
     tail = tuple(parts[first_glob:])
+    if ".." in tail:
+        return _unclear(f"The wildcard target `{raw}` traverses parent folders and is not clear.", raw)
     if ctx.project_root is not None:
         if (_same_path(base, ctx.project_root) or _is_ancestor(base, ctx.project_root)) and _wildcard_matches_path(
             base, tail, ctx.project_root

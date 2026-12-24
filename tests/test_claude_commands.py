@@ -20,6 +20,7 @@ from unittest import mock
 from sk8r.core.project import Project
 from sk8r.trucks.claude import build_claude_extension
 from sk8r.trucks.claude.config import (
+    BASH_COMMAND_FILTERS,
     HOOK_COMMAND,
     HOOK_TIMEOUT_SECONDS,
     SETTINGS_PATH,
@@ -180,6 +181,15 @@ class ClaudeCommandsTests(unittest.TestCase):
         self.assertIn("What the guard does:", preview)
         self.assertIn("What stays your responsibility:", preview)
         self.assertIn("helmet, not a wall", preview)
+
+    def test_bash_filters_include_cmd_unlink_shred_and_session_reports_deleted_policy(self) -> None:
+        for pattern in ("Bash(cmd *)", "Bash(unlink *)", "Bash(shred *)"):
+            self.assertIn(pattern, BASH_COMMAND_FILTERS)
+        (self.repo / "sk8r.toml").unlink()
+        start = {"hook_event_name": "SessionStart", "cwd": str(self.repo)}
+        code, response, _ = _run_hook(start, self.repo)
+        self.assertEqual(code, 0)
+        self.assertIn("sk8r.toml", response.get("hookSpecificOutput", {}).get("additionalContext", ""))
 
 
 if __name__ == "__main__":

@@ -98,6 +98,31 @@ class GuardWatchTests(unittest.TestCase):
         (self.repo / "sk8r.toml").unlink()
         self.assertEqual(check_session_rules(self.repo), ("sk8r.toml", "AGENTS.md"))
 
+    def test_uncommitted_local_settings_not_flagged_without_saved_state(self) -> None:
+        (self.repo / ".claude" / "settings.local.json").write_text('{"foo": 1}', encoding="utf-8")
+        self.assertEqual(check_rule_changes(self.repo, _MANAGED), ())
+        (self.repo / ".claude" / "settings.local.json").write_text('{"foo": 2}', encoding="utf-8")
+        self.assertEqual(check_rule_changes(self.repo, _MANAGED), (".claude/settings.local.json",))
+
+    def test_deleted_policy_with_custom_agreement_reports_only_policy(self) -> None:
+        custom = self.base / "custom"
+        custom.mkdir()
+        _git(custom, "init", "-q")
+        (custom / "docs").mkdir()
+        (custom / "docs" / "RULES.md").write_text("# Custom\n", encoding="utf-8")
+        (custom / "sk8r.toml").write_text(_POLICY.replace("AGENTS.md", "docs/RULES.md"), encoding="utf-8")
+        _git(custom, "add", "sk8r.toml", "docs/RULES.md")
+        _git(custom, "commit", "-q", "-m", "init")
+        (custom / "sk8r.toml").unlink()
+        self.assertEqual(check_session_rules(custom), ("sk8r.toml",))
+
+    def test_deeply_nested_state_file_falls_back_cleanly(self) -> None:
+        state_file = resolve_state_dir(self.repo) / WATCH_STATE_FILE
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        state_file.write_text("[" * 2000 + "]" * 2000, encoding="utf-8")
+        (self.repo / "AGENTS.md").write_text("# Edited\n", encoding="utf-8")
+        self.assertEqual(check_rule_changes(self.repo, _MANAGED), ("AGENTS.md",))
+
 
 if __name__ == "__main__":
     unittest.main()

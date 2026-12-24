@@ -24,6 +24,7 @@ class Token:
     operator: bool = False
     nested: tuple[str, ...] = ()
     quoted: bool = False
+    has_brace: bool = False
 
 
 class _TokenReader:
@@ -32,29 +33,35 @@ class _TokenReader:
         self.powershell = powershell
         self.escape = "`" if powershell else "\\"
         self.at = 0
-        self.word: str | None = None
+        self.word_parts: list[str] | None = None
         self.word_quoted = False
+        self.word_has_brace = False
         self.nested: list[str] = []
         self.tokens: list[Token] = []
         self.documents: list[tuple[str, bool]] = []
         self.document_mark: bool | None = None
 
-    def _add(self, text: str, *, quoted: bool = False) -> None:
-        self.word = (self.word or "") + text
+    def _add(self, text: str, *, quoted: bool = False, brace: bool = False) -> None:
+        if self.word_parts is None:
+            self.word_parts = []
+        self.word_parts.append(text)
         if quoted:
             self.word_quoted = True
+        if brace:
+            self.word_has_brace = True
 
     def _finish(self) -> None:
-        if self.word is None:
+        if self.word_parts is None:
             return
+        word = "".join(self.word_parts)
         if self.document_mark is not None:
-            self.documents.append((self.word, self.document_mark))
+            self.documents.append((word, self.document_mark))
             self.document_mark = None
         else:
             self.tokens.append(
-                Token(self.word, nested=tuple(self.nested), quoted=self.word_quoted)
+                Token(word, nested=tuple(self.nested), quoted=self.word_quoted, has_brace=self.word_has_brace)
             )
-        self.word, self.nested, self.word_quoted = None, [], False
+        self.word_parts, self.nested, self.word_quoted, self.word_has_brace = None, [], False, False
 
     def _skip_quoted_in_group(self, quote: str) -> None:
         self.at += 1
@@ -64,24 +71,68 @@ class _TokenReader:
                 self.at += 2
                 continue
             if char == quote:
-                if self.powershell and self.text[self.at + 1 : self.at + 2] == quote:
-                    self.at += 2
-                    continue
-                self.at += 1
-                return
+                self.at += 2 if (self.powershell and self.text[self.at + 1 : self.at + 2] == quote) else 1
+                if not (self.powershell and self.text[self.at - 1 : self.at] == quote and self.text[self.at - 2 : self.at - 1] == quote):
+                    return
+                continue
             self.at += 1
 
+    def _read_heredoc_mark_in_group(self) -> tuple[str, bool] | None:
+        strip_tabs = self.text.startswith("<<-", self.at)
+        self.at += 3 if strip_tabs else 2
+        while self.at < len(self.text) and self.text[self.at] in " \t":
+            self.at += 1
+        chars: list[str] = []
+        while self.at < len(self.text) and self.text[self.at] not in " \t\n);&|":
+            ch = self.text[self.at]
+            if ch in "'\"":
+                self.at += 1
+            elif ch == "\\" and self.at + 1 < len(self.text):
+                chars.append(self.text[self.at + 1])
+                self.at += 2
+            else:
+                chars.append(ch)
+                self.at += 1
+        mark = "".join(chars)
+        return (mark, strip_tabs) if mark else None
+
+    def _skip_group_documents(self, docs: list[tuple[str, bool]]) -> None:
+        for mark, strip_tabs in docs:
+            while self.at < len(self.text):
+                end = self.text.find("\n", self.at)
+                end = end if end >= 0 else len(self.text)
+                line, self.at = self.text[self.at : end], end + 1
+                if (line.lstrip("\t") if strip_tabs else line) == mark:
+                    break
+        docs.clear()
+
     def _group(self, close: str, opening: str = "") -> str:
-        depth, start = 1, self.at
+        depth, start, docs, word_start = 1, self.at, [], True
         while self.at < len(self.text):
             char = self.text[self.at]
             if char == self.escape and close != self.escape:
-                self.at += 2
+                self.at, word_start = self.at + 2, False
+                continue
+            if not self.powershell and close == ")" and char == "#" and word_start:
+                end = self.text.find("\n", self.at)
+                self.at = end if end >= 0 else len(self.text)
+                continue
+            if not self.powershell and close == ")" and self.text.startswith("<<", self.at) and not self.text.startswith("<<<", self.at):
+                if mark := self._read_heredoc_mark_in_group():
+                    docs.append(mark)
+                word_start = True
                 continue
             if char in "'\"" and close == ")":
                 self._skip_quoted_in_group(char)
+                word_start = False
                 continue
             self.at += 1
+            if char == "\n":
+                word_start = True
+                if docs:
+                    self._skip_group_documents(docs)
+                continue
+            word_start = char in " \t;|&("
             if opening and char == opening:
                 depth += 1
             elif char == close:
@@ -125,23 +176,23 @@ class _TokenReader:
         return "$"
 
     def _double_quoted(self) -> str:
-        found = ""
+        parts: list[str] = []
         while self.at < len(self.text):
             char, following = self.text[self.at], self.text[self.at + 1 : self.at + 2]
             if char == '"' and not (self.powershell and following == '"'):
                 self.at += 1
                 break
             if char == '"' or (char == self.escape and (self.powershell or following in '$`"\\\n')):
-                found += following.strip("\n")
+                parts.append(following.strip("\n"))
                 self.at += 2
             elif char == "$":
-                found += self._dollar()
+                parts.append(self._dollar())
             elif char == "`" and not self.powershell:
-                found += self._backquoted()
+                parts.append(self._backquoted())
             else:
-                found += char
+                parts.append(char)
                 self.at += 1
-        return found
+        return "".join(parts)
 
     def _backquoted(self) -> str:
         self.at += 1
@@ -168,7 +219,7 @@ class _TokenReader:
     def _powershell_part(self) -> bool:
         text, following = self.text, self.text[self.at + 1 : self.at + 2]
         char = text[self.at]
-        if self.word is None and char == "@" and following in ("'", '"') and following:
+        if self.word_parts is None and char == "@" and following in ("'", '"') and following:
             end = text.find(f"\n{following}@", self.at)
             body = text[self.at + 2 : end if end >= 0 else len(text)].lstrip("\n")
             self._add(body if following == "'" else UNKNOWN, quoted=True)
@@ -178,8 +229,7 @@ class _TokenReader:
             self.at = end + 2 if end >= 0 else len(text)
         elif char == "@" and following == "(":
             self.at += 2
-            self.nested.append(self._group(")", "("))
-            self._add(UNKNOWN)
+            self._operator("@(")
         else:
             return False
         return True
@@ -204,7 +254,7 @@ class _TokenReader:
             self._add(self._dollar())
         elif char == "`" and not self.powershell:
             self._add(self._backquoted())
-        elif char == "#" and self.word is None:
+        elif char == "#" and self.word_parts is None:
             end = self.text.find("\n", self.at)
             self.at = end if end >= 0 else len(self.text)
         elif char in " \t\r\n":
@@ -214,20 +264,20 @@ class _TokenReader:
                 self.tokens.append(Token("\n", operator=True))
                 self._skip_documents()
         elif (match := pattern.match(self.text, self.at)) and not (
-            self.word is not None and match[0][0].isdigit()
+            self.word_parts is not None and match[0][0].isdigit()
         ):
             self.at = match.end()
             self._operator(match[0])
         elif (
             not self.powershell
             and char in "{}"
-            and self.word is None
+            and self.word_parts is None
             and self.text[self.at + 1 : self.at + 2] in (" ", "\t", "\n", ";", "")
         ):
             self.at += 1
             self._operator(char)
         else:
-            self._add(char)
+            self._add(char, brace=(not self.powershell and char == "{"))
             self.at += 1
 
     def read(self) -> list[Token]:
