@@ -6,7 +6,7 @@
 
 It is intentionally **not** a blind rollback mechanism. Every undo step is verified against the current working tree and backup SHA-256 before writing, any edited or damaged path blocks older undo entries for that same path, and backups are always preserved on disk for manual recovery.
 
-**Layout:** Package (`undo/`) split by lifecycle stage — pure dataclasses (`models.py`), checksum/backup verification (`verify.py`), dual-file JSONL history (`history.py`), unrecorded-mutation recovery markers (`recovery.py`) and their reviewed clearing (`resolve.py`), read-only preview (`plan.py`), low-level TOCTOU-checked restore primitives (`restore.py`), single-record dispatch (`apply.py`), and the `UndoStore` facade (`store.py`).
+**Layout:** Package (`undo/`) split by lifecycle stage — pure dataclasses (`models.py`), checksum/backup verification (`verify.py`), dual-file JSONL history (`history.py`), unrecorded-mutation recovery markers (`recovery.py`) and their reviewed clearing (`resolve.py`), comparison across changed line endings (`line_endings.py`), read-only preview (`plan.py`), low-level TOCTOU-checked restore primitives (`restore.py`), single-record dispatch (`apply.py`), and the `UndoStore` facade (`store.py`).
 
 ## Minimal runnable example
 
@@ -111,6 +111,10 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
 | `write_recovery_marker` | `recovery.py` | UNDO-D2 |
 | `clear_recovery_marker` | `recovery.py` | UNDO-D2 |
 | `load_recovery_markers` | `recovery.py` | UNDO-D2, UNDO-D3 |
+| `other_line_endings` | `line_endings.py` | UNDO-D8 |
+| `matches_except_line_endings` | `line_endings.py` | UNDO-D8 |
+| `file_matches` | `line_endings.py` | UNDO-D8 |
+| `find_append` | `line_endings.py` | UNDO-D8 |
 | `inspect_undo_record` | `plan.py` | UNDO-D3, UNDO-D5, UNDO-D7, Q5 |
 | `build_undo_plan` | `plan.py` | UNDO-D1, UNDO-D3 |
 | `_current_hash_state` | `plan.py` | UNDO-D3, UNDO-D7, Q4 |
@@ -243,6 +247,14 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
   - Bounded-append undo checks file size, metadata, and the appended slice `[append_offset : append_offset + append_length]`, **not** bytes before `append_offset`; an external equal-size in-place edit to the prefix goes undetected by a standalone bounded-append undo (though an older `modified`/`created` record in the same plan hashes the prefix via `sha256_prefix()`). `[Untested]`
   - Unlike backup restores, `apply_bounded_append_undo()` truncates the target file in place (`r+b` + `truncate`) rather than staging a temp copy and calling `os.replace()`.
   - Neither `_inspect_bounded_append()` nor `apply_bounded_append_undo()` catches `OSError` around `read_slice(target, ...)`; an unreadable file during slice reading propagates `OSError` instead of returning a soft plan/outcome failure. `[Untested]`
+
+### UNDO-D8: A change of line endings alone doesn't count as an edit
+
+- **Where:** `line_endings.py`, used by `plan.py`, `apply.py` and `restore.py`.
+- **Problem:** Git on Windows often rewrites a file's line endings on checkout (`core.autocrlf`). The checksum then differs although the text is the same, so undo left every such file alone.
+- **Chosen design:** When a checksum doesn't match, undo compares once more with the other line endings: CRLF read as LF, or LF read as CRLF. Only a file whose line endings are all the same kind qualifies. A file with mixed endings, a lone `\r` or a NUL byte needs an exact match. A replaced file gets its backup back byte for byte. An undone append cuts the file at the matching place and keeps its current line endings. The checks just before the write still compare exact bytes. `[Tested: test_changed_line_endings_do_not_stop_undo]` `[Tested: test_undo_after_a_line_ending_change_keeps_the_earlier_text]` `[Tested: test_real_edits_still_stop_undo_when_line_endings_changed]` `[Tested: test_edit_during_undo_is_noticed_when_line_endings_changed]`
+- **Ruled out:** Asking Git, because undo also works without a repository. Ignoring line endings everywhere, because a mixed file may be a real edit.
+- **Limits & failure modes:** If sk8r's own write left mixed line endings and Git then made them uniform, undo leaves the file alone. The second comparison reads the whole file into memory, but only after the first one failed.
 
 ## Subtle invariants & quirks
 

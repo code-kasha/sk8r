@@ -32,6 +32,7 @@ or a declined request leaves the files untouched.
 | What happened since the save? | What to expect |
 | --- | --- |
 | The itinerary still contains exactly what sk8r saved. | The earlier version can be restored after approval. |
+| Git only changed the file's line endings, as it often does on Windows. | Undo still works, because the text is the same. |
 | sk8r created a new packing list and nobody changed it. | Undo can remove the new file. Check the preview before agreeing. |
 | sk8r created the list, revised it and added another item. | One undo can reverse all three changes, including creation. Save a separate copy first if you want to keep the list. |
 | A backup fails verification. | The current file stays in place. Do not rely on the damaged copy to restore it. |

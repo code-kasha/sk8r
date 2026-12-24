@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/undo.md
 """
 
@@ -12,6 +12,7 @@ from pathlib import Path
 from sk8r.core.errors import Sk8rError, SymlinkRefusedError, UnsafePathError
 from sk8r.core.paths import is_link_or_reparse, resolve_project_path, validate_relative_path
 from sk8r.core.safewrite.snapshot import sha256_bytes, snapshot_file
+from sk8r.core.undo.line_endings import file_matches, find_append, matches_except_line_endings
 from sk8r.core.undo.models import (
     DamagedRecord,
     UndoPlan,
@@ -47,6 +48,22 @@ def _current_hash_state(
             return True, sha256_prefix(target, virt_size)
     snap = snapshot_file(target, include_hash=True)
     return snap.exists, snap.sha256
+
+
+def _holds_recorded_content(
+    target: Path,
+    clean_rel: str,
+    virtual_state: VirtualState,
+    current_sha256: str | None,
+    expected_sha256: str | None,
+) -> bool:
+    if not is_valid_sha256(expected_sha256):
+        return False
+    if clean_rel not in virtual_state:
+        return file_matches(target, current_sha256, expected_sha256)
+    _, _, virt_size, virt_bytes = virtual_state[clean_rel]
+    data = virt_bytes if virt_bytes is not None else read_slice(target, 0, virt_size or 0)
+    return current_sha256 == expected_sha256 or matches_except_line_endings(data, expected_sha256)
 
 
 def _block(
@@ -94,19 +111,20 @@ def _inspect_bounded_append(
         return _block(blocked_paths, clean_rel, rec, "it's now a link")
     except Sk8rError:
         return _block(blocked_paths, clean_rel, rec, "it isn't a regular file")
-    if cur_size != rec.append_offset + rec.append_length:
-        return _block(blocked_paths, clean_rel, rec, "it has changed since", backup_path)
-    if virt_bytes is not None:
-        tail = virt_bytes[rec.append_offset : rec.append_offset + rec.append_length]
-        if len(tail) != rec.append_length or sha256_bytes(tail) != rec.append_sha256:
-            return _block(blocked_paths, clean_rel, rec, "it has changed since", backup_path)
-        prefix_bytes = virt_bytes[: rec.append_offset]
-        virtual_state[clean_rel] = (True, sha256_bytes(prefix_bytes), len(prefix_bytes), prefix_bytes)
-    else:
+    end = rec.append_offset + rec.append_length
+    tail = virt_bytes[rec.append_offset : end] if virt_bytes is not None else b""
+    if virt_bytes is None and cur_size == end:
         tail = read_slice(target, rec.append_offset, rec.append_length)
-        if len(tail) != rec.append_length or sha256_bytes(tail) != rec.append_sha256:
-            return _block(blocked_paths, clean_rel, rec, "it has changed since", backup_path)
-        virtual_state[clean_rel] = (True, None, rec.append_offset, None)
+    if cur_size == end and len(tail) == rec.append_length and sha256_bytes(tail) == rec.append_sha256:
+        prefix = virt_bytes[: rec.append_offset] if virt_bytes is not None else None
+        prefix_sha = sha256_bytes(prefix) if prefix is not None else None
+        virtual_state[clean_rel] = (True, prefix_sha, rec.append_offset, prefix)
+        return UndoPlanItem(record=rec, will_undo=True, backup_path=backup_path)
+    data = virt_bytes if virt_bytes is not None else read_slice(target, 0, cur_size)
+    found = find_append(data, rec.append_offset, rec.append_length, rec.append_sha256)
+    if found is None:
+        return _block(blocked_paths, clean_rel, rec, "it has changed since", backup_path)
+    virtual_state[clean_rel] = (True, sha256_bytes(found[0]), len(found[0]), found[0])
     return UndoPlanItem(record=rec, will_undo=True, backup_path=backup_path)
 
 
@@ -158,7 +176,7 @@ def inspect_undo_record(
             return _block(blocked_paths, clean_rel, rec, "it isn't a regular file")
         if not exists:
             return _block(blocked_paths, clean_rel, rec, "it's already gone")
-        if not is_valid_sha256(rec.after_sha256) or sha != rec.after_sha256:
+        if not _holds_recorded_content(target, clean_rel, virtual_state, sha, rec.after_sha256):
             return _block(blocked_paths, clean_rel, rec, "it has changed since")
         scheduled_removals.add(clean_rel)
         virtual_state[clean_rel] = (False, None, None, None)
@@ -179,7 +197,7 @@ def inspect_undo_record(
             return _block(blocked_paths, clean_rel, rec, "it isn't a regular file", backup_path)
         if not exists:
             return _block(blocked_paths, clean_rel, rec, "it was removed since", backup_path)
-        if not is_valid_sha256(rec.after_sha256) or sha != rec.after_sha256:
+        if not _holds_recorded_content(target, clean_rel, virtual_state, sha, rec.after_sha256):
             return _block(blocked_paths, clean_rel, rec, "it has changed since", backup_path)
         virtual_state[clean_rel] = (True, rec.before_sha256, len(backup_bytes), backup_bytes)
         return UndoPlanItem(record=rec, will_undo=True, backup_path=backup_path)

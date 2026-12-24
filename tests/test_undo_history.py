@@ -1,0 +1,83 @@
+"""
+Written by: Claude Opus 5.6
+Reviewed by: pending
+Date: 2026-12-24
+Docs: src/sk8r/docs/code/core/undo.md
+"""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from sk8r.core.safewrite import SafeFileWriter
+from sk8r.core.undo import UndoStore
+
+
+def _to_crlf(path: Path) -> None:
+    path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+
+
+def _to_lf(path: Path) -> None:
+    path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n"))
+
+
+class UndoHistoryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "project"
+        self.root.mkdir()
+        self.file = self.root / "log.md"
+        self.writer = SafeFileWriter(self.root, state_dir=Path(tmp.name) / "state")
+        self.undo = UndoStore(self.root, state_dir=Path(tmp.name) / "state", writer=self.writer)
+        self.writer.set_commit_callback(lambda r: self.undo.record_receipt(r, command="test"))
+
+    def _undone(self) -> int:
+        return self.undo.apply_undo(confirmed=True).undone_count
+
+    def test_changed_line_endings_do_not_stop_undo(self) -> None:
+        for newline, convert in ((b"\n", _to_crlf), (b"\r\n", _to_lf)):
+            with self.subTest(written_with=newline):
+                self.writer.write_bytes("log.md", b"one" + newline)
+                self.writer.write_bytes("log.md", b"one" + newline + b"two" + newline)
+                self.writer.append_bytes("log.md", b"three" + newline)
+                self.writer.append_bytes("log.md", b"four" + newline)
+                convert(self.file)
+                self.assertEqual(self.undo.plan_undo().actionable_count, 4)
+                self.assertEqual(self._undone(), 4)
+                self.assertFalse(self.file.exists())
+
+    def test_undo_after_a_line_ending_change_keeps_the_earlier_text(self) -> None:
+        self.file.write_bytes(b"mine\nalso mine\n")
+        self.writer.append_bytes("log.md", b"added\n")
+        _to_crlf(self.file)
+        self.assertEqual(self._undone(), 1)
+        self.assertEqual(self.file.read_bytes(), b"mine\r\nalso mine\r\n")
+
+    def test_real_edits_still_stop_undo_when_line_endings_changed(self) -> None:
+        for edited in (b"one\r\ntwo!\r\n", b"one\r\ntwo\n", b"one\r\ntwo\r\n\r\n", b"one\rtwo\r", b"one\r\r\ntwo\r\r\n"):
+            for append in (False, True):
+                with self.subTest(edited=edited, append=append):
+                    self.file.unlink(missing_ok=True)
+                    if append:
+                        self.file.write_bytes(b"one\n")
+                        self.writer.append_bytes("log.md", b"two\n")
+                    else:
+                        self.writer.write_bytes("log.md", b"one\ntwo\n")
+                    self.file.write_bytes(edited)
+                    self.assertEqual(self._undone(), 0)
+                    self.assertEqual(self.file.read_bytes(), edited)
+
+    def test_edit_during_undo_is_noticed_when_line_endings_changed(self) -> None:
+        self.file.write_bytes(b"mine\n")
+        self.writer.append_bytes("log.md", b"added\n")
+        _to_crlf(self.file)
+        self.undo.set_before_replace_hook(lambda path: path.write_bytes(b"mine\r\nedited\r\n"))
+        self.assertEqual(self._undone(), 0)
+        self.assertEqual(self.file.read_bytes(), b"mine\r\nedited\r\n")
+
+
+if __name__ == "__main__":
+    unittest.main()
