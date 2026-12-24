@@ -15,7 +15,7 @@ from sk8r.guard.commands.targets import unclear_decision
 from sk8r.guard.commands.tokens import UNKNOWN, Token, tokenize
 from sk8r.guard.models import GuardDecision
 
-_WRAPPER_ARG_FLAGS: dict[str, frozenset[str]] = {
+WRAPPER_ARG_FLAGS: dict[str, frozenset[str]] = {
     "command": frozenset(),
     "nohup": frozenset(),
     "time": frozenset(),
@@ -146,8 +146,8 @@ def check_process_input(
             words = words[1:]
         elif wrapper == "timeout":
             words = words[_skip_flags(words, 1, _TIMEOUT_ARG_FLAGS) + 1 :]
-        elif wrapper in _WRAPPER_ARG_FLAGS:
-            words = words[_skip_flags(words, 1, _WRAPPER_ARG_FLAGS[wrapper]) :]
+        elif wrapper in WRAPPER_ARG_FLAGS:
+            words = words[_skip_flags(words, 1, WRAPPER_ARG_FLAGS[wrapper]) :]
         else:
             break
     if not words:
@@ -200,8 +200,8 @@ def unwrap_command(
         if state.shell == "powershell" and low == "return":
             idx += 1
             continue
-        if low in _WRAPPER_ARG_FLAGS:
-            arg_flags, idx = _WRAPPER_ARG_FLAGS[low], idx + 1
+        if low in WRAPPER_ARG_FLAGS:
+            arg_flags, idx = WRAPPER_ARG_FLAGS[low], idx + 1
             while idx < len(words):
                 cur = words[idx]
                 if cur == "--":

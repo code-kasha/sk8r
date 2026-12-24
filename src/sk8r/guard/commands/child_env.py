@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from sk8r.guard.commands import expand, handlers
+from sk8r.guard.commands import expand, handlers, wrappers
 from sk8r.guard.commands.tokens import UNKNOWN
 
 ALL_NAMES = "*"
@@ -22,11 +22,22 @@ _UNSET_RE = re.compile(r"-[0iv]*u(.*)|--unset(?:=(.*))?")
 Values = dict[str, tuple[str, ...]]
 
 
+def _all_names(args: list[str]) -> dict[str, bool]:
+    found: dict[str, bool] = {}
+    index = 0
+    while index < len(args) and args[index][:1] in ("-", "+") and args[index] != "--":
+        flags, after = args[index], args[index + 1] if index + 1 < len(args) else ""
+        if "a" in flags or ("o" in flags and after == "allexport"):
+            found = {ALL_NAMES: flags[0] == "-"}
+        index += 2 if "o" in flags else 1
+    return found
+
+
 def exported_names(name: str, args: list[str]) -> dict[str, bool]:
+    if name == "set":
+        return _all_names(args)
     flags = "".join(arg[1:] for arg in args if arg.startswith("-") and not arg.startswith("--"))
     names = [arg.split("=", 1)[0] for arg in args if not arg.startswith(("-", "+"))]
-    if name == "set":
-        return {ALL_NAMES: True} if "a" in flags or ("o" in flags and "allexport" in args) else {}
     if any(arg.startswith("+") and "x" in arg for arg in args) or (name == "export" and "n" in flags):
         return dict.fromkeys(names, False)
     return dict.fromkeys(names, True) if name == "export" or "x" in flags else {}
@@ -38,12 +49,16 @@ def _inherited(name: str) -> tuple[str, ...]:
 
 def _from_bash(state: handlers.CommandState) -> Values:
     return {
-        name: values if state.exported.get(name, state.exported.get(ALL_NAMES)) else (*values, *_inherited(name))
+        name: values if state.exported.get(name) else (*values, *_inherited(name))
         for name, values in state.env.items()
     }
 
 
-def _after_sudo(known: Values, options: list[str]) -> Values:
+def _after_sudo(known: Values, words: tuple[str, ...]) -> Values:
+    options, index = [], 0
+    while index < len(words) and words[index].startswith("-") and words[index] != "--":
+        options.append(words[index])
+        index += 2 if words[index] in wrappers.WRAPPER_ARG_FLAGS["sudo"] else 1
     if any(_KEEPS_ALL_RE.fullmatch(word) for word in options):
         return known
     kept = {name for word in options if word.startswith("--preserve-env=") for name in word[15:].split(",")}
@@ -63,12 +78,14 @@ def _apply_prefix(known: Values, prefix: tuple[str, ...]) -> Values:
         last = ""
         command = handlers.cmd_name(word, powershell=False)
         if command in ("sudo", "doas"):
-            known, in_env = _after_sudo(known, list(prefix[index:])), False
+            known, in_env = _after_sudo(known, prefix[index:]), False
         elif command == "env":
             in_env = True
         elif in_env and _CLEARS_RE.fullmatch(word):
             known = dict.fromkeys(known, ("",))
         elif in_env and (match := _UNSET_RE.fullmatch(word)):
+            if "i" in word.split("u", 1)[0]:
+                known = dict.fromkeys(known, ("",))
             known[match[1] or match[2] or after] = ("",)
     return {name: (UNKNOWN,) if any(UNKNOWN in v for v in values) else values for name, values in known.items()}
 

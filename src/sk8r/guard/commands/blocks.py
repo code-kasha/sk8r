@@ -62,6 +62,9 @@ class LoopValues:
             name: True for name, bodies in self.exports.items() if any(b.start <= position < b.end for b in bodies)
         }
 
+    def exports_all(self, position: int) -> bool:
+        return any(b.start <= position < b.end for b in self.exports.get("*", ()))
+
     def end_exports(self, name: str, position: int | None) -> None:
         end = 0 if position is None else position
         self.exports[name] = [replace(b, end=min(b.end, end)) for b in self.exports.get(name, ())]

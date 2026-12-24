@@ -60,6 +60,8 @@ def collect_env_and_cwds(
     def _add(name: str, val: str) -> None:
         tainted.add(name) if UNKNOWN in val else collected.setdefault(name, []).append(val)
         assigned.append((name, val, position))
+        if state.exported.get(child_env.ALL_NAMES):
+            state.exported[name] = True
 
     def _add_unset(name: str) -> None:
         if name not in collected and name not in state.env:
@@ -71,6 +73,8 @@ def collect_env_and_cwds(
         if name not in collected and name not in state.env:
             loop_values.may_be_empty.add(name)
         loop_values.bodies.setdefault(name, []).append(body)
+        if position is not None and loop_values.exports_all(position):
+            loop_values.exports.setdefault(name, []).append(body)
 
     def _reach(scan: blocks.BlockScan, before: str, sep: str, *, joined: bool) -> blocks.LoopBody | None:
         if position is None or sep in _OWN_PROCESS_SEPS or before in ("||", "|", "|&"):
