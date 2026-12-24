@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Claude Opus 5.6
-Date: 2026-12-23
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/undo.md
 """
 
@@ -266,18 +266,30 @@ def load_entries_from(path: Path) -> tuple[list[UndoRecord], set[str], list[Dama
     return records, reversed_ids, damaged
 
 
+def _combine_in_order(records: list[UndoRecord], copies: list[UndoRecord]) -> list[UndoRecord]:
+    own_ids = {rec.record_id for rec in records}
+    positions = {rec.record_id: index for index, rec in enumerate(copies)}
+    combined: list[UndoRecord] = []
+    start = 0
+    for rec in records:
+        end = positions.get(rec.record_id, start)
+        combined.extend(copy for copy in copies[start:end] if copy.record_id not in own_ids)
+        combined.append(rec)
+        start = max(start, end)
+    combined.extend(copy for copy in copies[start:] if copy.record_id not in own_ids)
+    return combined
+
+
 def load_active_history(
     history_file: Path,
     last_good_file: Path,
 ) -> tuple[tuple[UndoRecord, ...], tuple[DamagedRecord, ...]]:
     records, reversed_ids, damaged = load_entries_from(history_file)
-    if (
-        not records
-        and damaged
-        and last_good_file.exists()
-        and not any(d.relative_path for d in damaged)
-    ):
-        records, reversed_ids, _ = load_entries_from(last_good_file)
+    if damaged:
+        damaged_paths = {entry.relative_path for entry in damaged if entry.relative_path}
+        found, copied_reversals, _ = load_entries_from(last_good_file)
+        copies = [rec for rec in found if rec.relative_path not in damaged_paths]
+        records, reversed_ids = _combine_in_order(records, copies), reversed_ids | copied_reversals
     active = [rec for rec in records if rec.committed and rec.record_id not in reversed_ids]
     active.reverse()
     return tuple(active), tuple(damaged)

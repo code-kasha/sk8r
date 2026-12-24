@@ -78,6 +78,32 @@ class UndoHistoryTests(unittest.TestCase):
         self.assertEqual(self._undone(), 0)
         self.assertEqual(self.file.read_bytes(), b"mine\r\nedited\r\n")
 
+    def test_damaged_history_keeps_older_steps_after_the_next_save(self) -> None:
+        for name in ("a.txt", "b.txt"):
+            self.writer.write_text(name, "v1\n")
+        self.undo.history_file.write_text("{broken\n", encoding="utf-8")
+        self.writer.write_text("c.txt", "v1\n")
+        active, damaged = self.undo.load_active_records()
+        self.assertEqual([r.relative_path for r in active], ["c.txt", "b.txt", "a.txt"])
+        self.assertEqual(len(damaged), 1)
+        self.assertEqual(self._undone(), 3)
+        self.assertEqual(self.undo.load_active_records()[0], ())
+
+    def test_damaged_line_in_the_middle_keeps_the_order_and_undone_steps(self) -> None:
+        for number in range(4):
+            self.writer.write_text("a.txt", f"v{number}\n")
+        self.writer.write_text("undone.txt", "v1\n")
+        self.undo.apply_undo(confirmed=True)
+        for number in range(4):
+            self.writer.write_text("a.txt", f"w{number}\n")
+        lines = self.undo.history_file.read_text(encoding="utf-8").splitlines()
+        expected = [r.record_id for r in self.undo.load_active_records()[0]]
+        for index in range(len(lines)):
+            with self.subTest(damaged_line=index + 1):
+                broken = [*lines[:index], "{broken", *lines[index + 1 :]]
+                self.undo.history_file.write_text("\n".join(broken) + "\n", encoding="utf-8")
+                self.assertEqual([r.record_id for r in self.undo.load_active_records()[0]], expected)
+
 
 if __name__ == "__main__":
     unittest.main()
