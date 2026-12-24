@@ -167,6 +167,10 @@ class ClaudeCommandsTests(unittest.TestCase):
         weakened["hooks"]["PreToolUse"][1]["hooks"][0].pop("onFailure")
         self.assertEqual(guard_state(json.dumps(weakened).encode("utf-8")), "weakened")
 
+        missing_session = json.loads(upgraded)
+        missing_session["hooks"].pop("SessionStart")
+        self.assertEqual(guard_state(json.dumps(missing_session).encode("utf-8")), "weakened")
+
         (self.repo / ".claude").mkdir()
         (self.repo / SETTINGS_PATH).write_bytes(raw_legacy)
         project = Project(self.repo)

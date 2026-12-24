@@ -42,7 +42,7 @@ Before Claude uses `Write`, `Edit` or `NotebookEdit`, the hook checks:
 - the file isn't `sk8r.toml`, the agreement file, or a `never_create` match
 - the file isn't a guard file: the project settings, hooks, plugins or sk8r skills of Claude Code, Codex, Antigravity or OpenCode. Changing those could switch a check off
 
-Before Claude runs a delete or move command in Bash or PowerShell, the hook checks the command targets and stops commands that would delete or move the project folder, its Git history (including a linked worktree's shared Git folder), the owner's rule files, or another sk8r project. If a delete or move target isn't clear (for example an unknown variable or pipe), it stops and asks for the full path.
+Before Claude runs a delete or move command in Bash or PowerShell, the hook checks the command targets and stops commands that would delete or move the project folder, its Git history (including a linked worktree's shared Git folder), the home folder, the owner's rule files, or another sk8r project. If a delete or move target isn't clear (for example an unknown variable or pipe), it stops and asks for the full path.
 
 After each Bash or PowerShell command (including failed ones), a background check compares `sk8r.toml`, the agreement file and Claude's managed files against the last known state. If one changed, appeared or disappeared, Claude is told to let you know so you can verify the change. At session start, Claude is also told if `sk8r.toml` or the agreement still differ from the Git commit.
 

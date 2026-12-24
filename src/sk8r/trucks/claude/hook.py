@@ -170,16 +170,7 @@ def handle_session_start(payload: dict[str, Any]) -> dict[str, Any]:
                     "Tell the user so they can review or commit the change."
                 )
     except (Sk8rError, OSError, ValueError):
-        return (
-            {
-                "hookSpecificOutput": {
-                    "hookEventName": "SessionStart",
-                    "additionalContext": "\n\n".join(parts),
-                }
-            }
-            if parts
-            else {}
-        )
+        pass
     if not parts:
         return {}
     return {

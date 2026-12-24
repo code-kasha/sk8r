@@ -25,13 +25,18 @@ WRITE_TOOL_MATCHER = "Write|Edit|NotebookEdit"
 SHELL_TOOL_MATCHER = "Bash|PowerShell"
 BASH_COMMAND_FILTERS = (
     "Bash(rm *)",
+    "Bash(*/rm *)",
     "Bash(mv *)",
+    "Bash(*/mv *)",
     "Bash(rmdir *)",
     "Bash(unlink *)",
     "Bash(shred *)",
     "Bash(cmd *)",
-    "Bash(bash -c *)",
-    "Bash(sh -c *)",
+    "Bash(bash -*c *)",
+    "Bash(sh -*c *)",
+    "Bash(eval *)",
+    "Bash(pwsh *)",
+    "Bash(powershell *)",
     "Bash(find *-delete*)",
     "Bash(find *-exec*)",
 )
@@ -39,6 +44,9 @@ POWERSHELL_COMMAND_FILTERS = (
     "PowerShell(Remove-Item *)",
     "PowerShell(Move-Item *)",
     "PowerShell(Rename-Item *)",
+    "PowerShell(Invoke-Expression *)",
+    "PowerShell(pwsh *)",
+    "PowerShell(powershell *)",
     "PowerShell(cmd *)",
 )
 GUARD_PROMISE_LINES = (
@@ -56,7 +64,7 @@ GUARD_PROMISE_LINES = (
 HOOK_TIMEOUT_SECONDS = 15
 SKILL_CONTENT = b"""---
 name: sk8r
-description: Use when picking up, recording or handing off work in a project configured with sk8r, or when a file edit was denied by the sk8r guard.
+description: Use when picking up, recording or handing off work in a project configured with sk8r, or when a file edit or command was denied by the sk8r guard.
 ---
 
 # sk8r workflow
@@ -195,6 +203,7 @@ def guard_state(settings: bytes | None) -> str:
         owned.get("PreToolUse") == expected["PreToolUse"]
         and owned.get("PostToolUse") == expected["PostToolUse"]
         and owned.get("PostToolUseFailure") == expected["PostToolUseFailure"]
+        and owned.get("SessionStart") == expected["SessionStart"]
     ):
         return "ready"
     legacy_pre = [expected["PreToolUse"][0]]

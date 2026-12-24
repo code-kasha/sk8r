@@ -8,7 +8,7 @@ The read-only, zero-dependency engine is available through `sk8r guard check` an
 
 Passing `--model` checks membership. Passing `--path` checks the supplied project-relative path against policy. Callers checking a proposed agent write should supply both. The guard evaluates the path text. The code performing the write still needs to resolve the destination safely and enforce its own filesystem checks.
 
-**Layout:** Package (`guard/`) split into data shapes (`models.py`), Git baseline verification (`baseline.py`), the `policy/` subpackage (`policy/loader.py`, `policy/paths.py`, `policy/evaluate.py`), the client-independent command guard (`commands/tokens.py`, `commands/context.py`, `commands/expand.py`, `commands/targets.py`, `commands/handlers.py`, `commands/find_handler.py`, `commands/ps_handlers.py`, `commands/evaluate.py`), rule-file watch (`watch.py`), and curated re-exports (`__init__.py`).
+**Layout:** Package (`guard/`) split into data shapes (`models.py`), Git baseline verification (`baseline.py`), the `policy/` subpackage (`policy/loader.py`, `policy/paths.py`, `policy/evaluate.py`), the client-independent command guard (`commands/tokens.py`, `commands/token_helpers.py`, `commands/context.py`, `commands/expand.py`, `commands/flow.py`, `commands/targets.py`, `commands/handlers.py`, `commands/wrappers.py`, `commands/find_handler.py`, `commands/ps_handlers.py`, `commands/evaluate.py`), rule-file watch (`watch.py`), and curated re-exports (`__init__.py`).
 
 ## Minimal runnable example
 
@@ -55,8 +55,12 @@ print(decision.allowed, decision.code, decision.reason)
 | `Token` | `commands/tokens.py` | GUARD-D5 |
 | `UNKNOWN` | `commands/tokens.py` | GUARD-D5 |
 | `VARIABLE` | `commands/tokens.py` | GUARD-D5 |
+| `DEFAULT_SEP` | `commands/tokens.py` | GUARD-D5 |
 | `MAX_TOKENS` | `commands/tokens.py` | GUARD-D5 |
+| `MAX_TOKEN_CHARS` | `commands/tokens.py` | GUARD-D5 |
 | `tokenize` | `commands/tokens.py` | GUARD-D5 |
+| `scan_nested_in_body` | `commands/token_helpers.py` | GUARD-D5 |
+| `read_group` | `commands/token_helpers.py` | GUARD-D5 |
 | `ProtectedContext` | `commands/context.py` | GUARD-D5 |
 | `same_path` | `commands/context.py` | GUARD-D5 |
 | `is_ancestor` | `commands/context.py` | GUARD-D5 |
@@ -70,13 +74,25 @@ print(decision.allowed, decision.code, decision.reason)
 | `expand_braces` | `commands/expand.py` | GUARD-D5 |
 | `find_matching_paren` | `commands/expand.py` | GUARD-D5 |
 | `is_ps_literal_list` | `commands/expand.py` | GUARD-D5 |
-| `extract_ps_cd_target` | `commands/expand.py` | GUARD-D5 |
-| `compute_next_cwds` | `commands/expand.py` | GUARD-D5 |
-| `extract_subshell_script` | `commands/expand.py` | GUARD-D5 |
-| `merge_cwds` | `commands/expand.py` | GUARD-D5 |
+| `clone_state` | `commands/flow.py` | GUARD-D5 |
+| `merge_uncertain` | `commands/flow.py` | GUARD-D5 |
+| `extract_cd_target` | `commands/flow.py` | GUARD-D5 |
+| `compute_next_cwds` | `commands/flow.py` | GUARD-D5 |
+| `merge_cwds` | `commands/flow.py` | GUARD-D5 |
+| `update_cwd` | `commands/flow.py` | GUARD-D5 |
+| `extract_subshell_script` | `commands/flow.py` | GUARD-D5 |
+| `handle_bash_assign_builtin` | `commands/flow.py` | GUARD-D5 |
+| `is_safe_mktemp` | `commands/flow.py` | GUARD-D5 |
+| `is_safe_eval_nested` | `commands/flow.py` | GUARD-D5 |
+| `expand_stmt` | `commands/flow.py` | GUARD-D5 |
+| `record_created_dirs` | `commands/flow.py` | GUARD-D5 |
+| `try_safe_mktemp_assign` | `commands/flow.py` | GUARD-D5 |
+| `or_branch_exits` | `commands/flow.py` | GUARD-D5 |
+| `GLOB_CHARS` | `commands/targets.py` | GUARD-D5 |
 | `MAX_WILDCARD_ENTRIES` | `commands/targets.py` | GUARD-D5 |
 | `evaluate_command_target` | `commands/targets.py` | GUARD-D5 |
 | `ASSIGN_RE` | `commands/handlers.py` | GUARD-D5 |
+| `COMPOUND_ASSIGN_RE` | `commands/handlers.py` | GUARD-D5 |
 | `MAX_TARGET_CHECKS` | `commands/handlers.py` | GUARD-D5 |
 | `MAX_CWDS` | `commands/handlers.py` | GUARD-D5 |
 | `MAX_DIR_STACK` | `commands/handlers.py` | GUARD-D5 |
@@ -91,7 +107,7 @@ print(decision.allowed, decision.code, decision.reason)
 | `check_targets` | `commands/handlers.py` | GUARD-D5 |
 | `check_move` | `commands/handlers.py` | GUARD-D5 |
 | `check_bash_mv` | `commands/handlers.py` | GUARD-D5 |
-| `unwrap_command` | `commands/handlers.py` | GUARD-D5 |
+| `unwrap_command` | `commands/wrappers.py` | GUARD-D5 |
 | `check_find` | `commands/find_handler.py` | GUARD-D5 |
 | `PS_DELETE` | `commands/ps_handlers.py` | GUARD-D5 |
 | `PS_MOVE` | `commands/ps_handlers.py` | GUARD-D5 |
@@ -142,9 +158,9 @@ print(decision.allowed, decision.code, decision.reason)
 
 ### GUARD-D5: Client-independent delete/move command guard without Git subprocesses
 
-- **Where:** `commands/` (`tokens.py`, `context.py`, `expand.py`, `targets.py`, `handlers.py`, `find_handler.py`, `ps_handlers.py`, `evaluate.py`).
-- **Problem:** File-edit checks do not stop `rm`, `mv`, `Remove-Item`, `Move-Item`, `Rename-Item`, or `find -delete` from deleting or moving the project folder, its Git history, owner-managed files, or another sk8r project.
-- **Chosen design:** `check_command()` tokenizes Bash and PowerShell commands, tracks simple variable assignments, brace lists, `for`/`foreach` loops, `cd`/`pushd`/`popd`/`Push-Location`/`Pop-Location`/`cd -` changes (isolating Bash `( )` subshells and keeping both folders when a non-`&&` `cd` could fail), wrappers (`sudo`, `timeout`, `env`, `env -S`, `command`, `nohup`, `time`, `xargs`), subshells, `eval`/`iex`, and `bash -c`/`sh -c`/`pwsh -Command`/`cmd /c`. It protects the project root and ancestors, `.git` and linked worktree `gitdir`/`commondir` history (allowing `.git/index.lock`), owner-managed files and their holding directories, and other sk8r projects outside the system temp folder (unless the active project itself lives in temp). Wildcards count as matching hidden names; `find -name` filters that cannot match any protected name or sibling sk8r project are allowed. Firm work limits (`MAX_COMMAND_CHARS`, `MAX_TOKENS`, `MAX_TARGET_CHECKS`, `MAX_CWDS`, `MAX_WILDCARD_ENTRIES`) stop oversized or pathological inputs cleanly with `unclear_command_target` without raising. Reads `.git` and `sk8r.toml` directly without invoking Git so the check stays fast. `[Tested: test_bash_command_table]` `[Tested: test_powershell_command_table]` `[Tested: test_worktree_shared_git_dir_is_protected]` `[Tested: test_links_and_windows_paths]` `[Tested: test_custom_agreement_folder_and_temp_project_rule]` `[Tested: test_group_a_bash_bypasses_are_stopped]` `[Tested: test_group_a_powershell_bypasses_are_stopped]` `[Tested: test_group_b_everyday_commands_are_allowed]` `[Tested: test_group_c_limits_and_odd_inputs]` `[Tested: test_git_objects_wildcard_reports_project_git_history]`
+- **Where:** `commands/` (`tokens.py`, `context.py`, `expand.py`, `targets.py`, `handlers.py`, `wrappers.py`, `find_handler.py`, `ps_handlers.py`, `evaluate.py`).
+- **Problem:** File-edit checks do not stop `rm`, `mv`, `Remove-Item`, `Move-Item`, `Rename-Item`, or `find -delete` from deleting or moving the project folder, its Git history, the home folder, owner-managed files, or another sk8r project.
+- **Chosen design:** `check_command()` tokenizes Bash and PowerShell commands and applies a single uncertainty rule: whenever the working folder, a variable value, or a command is not certain (after a `&&` chain ends, across `if`/loops/`case`/`||`/`|`/`&`, unrecognized assignments, or extended globs), the old folder stays possible and uncertain values become unknown, causing deletes or moves to ask for the full path. One shared wrapper reader (`wrappers.py`) unwraps `sudo`, `timeout`, `env`/`env -S`, `command`, `nohup`, `time`, `xargs`, and `find -exec`. It protects the project root and ancestors, the home folder and its parents (including wildcards like `~/*` and `~/../*`), `.git` and linked worktree `gitdir`/`commondir` history (allowing `.git/index.lock`), owner-managed files and their holding directories, and other sk8r projects outside the system temp folder (unless the active project itself lives in temp). Wildcards are matched segment by segment (including above and below `.git`) and count as matching hidden names; `find` allows only a short junk-name allowlist (`*.pyc`, `__pycache__`, `*.log`, ...) before the action (or `-type d -empty -delete`) without `,` or `!`. Every work limit (`MAX_COMMAND_CHARS`, `MAX_TOKENS`, `MAX_TOKEN_CHARS`, `MAX_EXPANSIONS`, `MAX_TARGET_CHECKS`, `MAX_CWDS`, `MAX_WILDCARD_ENTRIES`) fails closed with `unclear_command_target` without raising. Reads `.git` and `sk8r.toml` directly without invoking Git so the check stays fast. `[Tested: test_bash_command_table]` `[Tested: test_powershell_command_table]` `[Tested: test_worktree_shared_git_dir_is_protected]` `[Tested: test_links_and_windows_paths]` `[Tested: test_custom_agreement_folder_and_temp_project_rule]` `[Tested: test_group_a_bash_bypasses_are_stopped]` `[Tested: test_group_a_powershell_bypasses_are_stopped]` `[Tested: test_group_b_everyday_commands_are_allowed]` `[Tested: test_group_c_limits_and_odd_inputs]` `[Tested: test_git_objects_wildcard_reports_project_git_history]` `[Tested: test_round2_bash_rules_stop_variants]` `[Tested: test_round2_powershell_rules_stop_variants]` `[Tested: test_round2_everyday_commands_are_allowed]` `[Tested: test_limits_say_unclear_and_brace_limit_is_fast]` `[Tested: test_home_folder_rules]` `[Tested: test_generated_combinations_never_let_protected_target_through]`
 - **Ruled out:** Invoking Git or loading full policy on every command check, or trying to interpret arbitrary scripting languages (`python -c`, shell scripts).
 - **Limits & failure modes:** Not a sandbox; scripts, full-language one-liners, and exotic shell constructs can bypass it.
 
@@ -152,6 +168,6 @@ print(decision.allowed, decision.code, decision.reason)
 
 - **Where:** `watch.py` (`snapshot_rule_files`, `record_rule_state`, `check_rule_changes`, `check_session_rules`).
 - **Problem:** Commands that bypass or don't match the delete/move filter can still alter `sk8r.toml`, the agreement file, or client guard settings.
-- **Chosen design:** Stores normalized SHA-256 digests of `sk8r.toml`, the agreement file, and truck-supplied managed files in `guard-watch.json` inside `resolve_state_dir()` using atomic temp-file replacement so concurrent checks never corrupt the state file. `record_rule_state()` seeds the file at session start, `check_rule_changes()` diffs against it (falling back to Git `HEAD` via `read_committed_files()` for committed files if the state file is missing, oversized, or damaged—including deeply nested JSON), and `check_session_rules()` reports uncommitted policy or agreement drift at session start even when `sk8r.toml` was deleted (reading the committed agreement name from `HEAD`). `[Tested: test_detects_changed_appeared_and_disappeared_files]` `[Tested: test_missing_or_damaged_state_falls_back_to_commit]` `[Tested: test_concurrent_checks_do_not_fail]` `[Tested: test_session_rules_reports_uncommitted_policy_or_agreement]` `[Tested: test_uncommitted_local_settings_not_flagged_without_saved_state]` `[Tested: test_deleted_policy_with_custom_agreement_reports_only_policy]` `[Tested: test_deeply_nested_state_file_falls_back_cleanly]`
+- **Chosen design:** Stores normalized SHA-256 digests of `sk8r.toml`, the agreement file, and truck-supplied managed files in `guard-watch.json` inside `resolve_state_dir()` using atomic temp-file replacement so concurrent checks never corrupt the state file. `record_rule_state()` seeds the file at session start, `check_rule_changes()` diffs against it (falling back to Git `HEAD` via `read_committed_files()` for committed files if the state file is missing, oversized, or damaged—including deeply nested JSON), and `check_session_rules()` reports uncommitted policy or agreement drift at session start even when `sk8r.toml` was deleted (reading the committed agreement name from `HEAD`). `[Tested: test_detects_changed_appeared_and_disappeared_files]` `[Tested: test_missing_or_damaged_state_falls_back_to_commit]` `[Tested: test_concurrent_checks_do_not_fail]` `[Tested: test_session_rules_reports_uncommitted_policy_or_agreement]` `[Tested: test_uncommitted_local_settings_not_flagged_without_saved_state]` `[Tested: test_deleted_policy_with_custom_agreement_reports_only_policy]` `[Tested: test_deeply_nested_state_file_falls_back_cleanly]` `[Tested: test_deleted_policy_with_custom_agreement_rule_changes_only_names_policy]` `[Tested: test_concurrent_rule_change_reports_once]`
 - **Ruled out:** Writing watch state into a committed project file, or failing loudly when the watch check encounters an error.
 - **Limits & failure modes:** Only detects changes to `sk8r.toml`, the agreement file, and supplied managed files, after the command has already run.
