@@ -13,16 +13,18 @@ Use this checklist for each code and public docs release until sk8r 2.0 has a de
 `v0.4.0` at `6531897` pairs with [public docs at `26898e6`](https://github.com/code-kasha/sk8r-docs/tree/26898e6).
 The suite passed 78 tests on Python 3.11–3.14, including Windows CI on Python 3.12, with `ruff`, `pyright`, and wheel build green. The quickstart, the CLI walkthrough and all seven core examples passed on Windows with Python 3.14.5.
 
-## Unreleased
+## v0.4.1
 
-On `main` since `v0.4.0`:
+- **Security fix:** sk8r starts only programs that are installed outside the project. Update from 0.4.0 or older. [Reference](code/core/programs.md)
+- **Faster guard check:** one Git call instead of six before each file edit. [Reference](code/guard.md)
 
 - **Locks and undo ([#34](https://github.com/code-kasha/sk8r/pull/34)):** a crashed command no longer leaves the project locked, and `sk8r undo resolve` clears recovery markers you have checked. [Recovery guide](using/recovery.md)
 - **Claude Code truck ([#35](https://github.com/code-kasha/sk8r/pull/35)):** `--ext claude`, with the `sk8r-claude-hook` console script. [Guide](using/claude.md) · [Reference](code/trucks/claude.md)
 - **Codex truck ([#36](https://github.com/code-kasha/sk8r/pull/36)):** `--ext codex`, with the `sk8r-codex-hook` console script. [Guide](using/codex.md) · [Reference](code/trucks/codex.md)
 - **Private files ([#37](https://github.com/code-kasha/sk8r/pull/37)):** Git ignores handoffs by default, `sk8r commit` refuses private files, and Doctor reports more of them. [Guide](using/privacy.md)
+- **OpenCode truck ([#39](https://github.com/code-kasha/sk8r/pull/39)):** `--ext opencode`, with the `sk8r-opencode-hook` console script. If you used its plugin from `main` before this release, run setup again. [Guide](using/opencode.md) · [Reference](code/trucks/opencode.md)
 
-The public docs cover `v0.4.0`. Add these four changes, and the missing `sk8r status --workspace` command, when the next release is paired.
+The public docs still cover `v0.4.0`. Add these changes, and the missing `sk8r status --workspace` command, when this release is paired.
 
 ## v0.4.0
 

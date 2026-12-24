@@ -22,7 +22,7 @@ your decisions in your project, so a fresh chat, a teammate or a different model
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Git](https://git-scm.com/downloads). Then, in a
 practice project, ask your AI:
 
-> Run `uvx --from git+https://github.com/code-kasha/sk8r@v0.4.0 sk8r docs read using/setup.md`, follow it, and show me
+> Run `uvx --from git+https://github.com/code-kasha/sk8r@v0.4.1 sk8r docs read using/setup.md`, follow it, and show me
 > the plan before you change anything.
 
 This runs sk8r 2.0 without replacing an installed 1.x. Setup shows a plan first and changes nothing until you apply it.
@@ -33,8 +33,8 @@ This runs sk8r 2.0 without replacing an installed 1.x. Setup shows a plan first 
   the settings.
 - **Local.** There's no account or server. Your chat's AI does see the files it reads, so keep passwords out of your notes.
 - **Reversible.** sk8r backs up a file before changing it, and `sk8r undo` can bring the earlier version back.
-- **AI tools.** Release 0.4.0 works with Google Antigravity. Claude Code, Codex and OpenCode support is built and comes
-  with the next release, along with checks that keep private files out of shared repositories.
+- **AI tools.** sk8r works with Claude Code, Codex, Google Antigravity and OpenCode.
+- **Private files.** sk8r's checks help keep your private notes out of shared repositories.
 
 ## Learn more
 
