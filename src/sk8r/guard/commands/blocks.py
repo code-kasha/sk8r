@@ -7,37 +7,93 @@ Docs: src/sk8r/docs/code/guard.md
 
 from __future__ import annotations
 
-from sk8r.guard.commands.tokens import Token
+from dataclasses import dataclass, field
+
+from sk8r.guard.commands.expand import find_matching_paren
+from sk8r.guard.commands.tokens import UNKNOWN, VARIABLE, Token
 
 _OPENERS = frozenset({"if", "while", "until", "for", "select", "case"})
-_CLOSERS = frozenset({"fi", "done", "esac"})
+_CLOSERS = {"if": "fi", "case": "esac"}
+_CLOSING_WORDS = frozenset({"fi", "done", "esac"})
 _CONTINUES = frozenset({"then", "else", "elif", "do", "!", "time"})
 _CASE_BREAKS = frozenset({";;", ";&", ";;&"})
+_OWN_PROCESS_SEPS = frozenset({"|", "|&", "&"})
 
 
-def _in_braces(tokens: list[Token]) -> set[int]:
+@dataclass(frozen=True)
+class LoopBody:
+    start: int
+    end: int
+    keeps_value: bool
+
+
+@dataclass(frozen=True)
+class BlockScan:
+    inside: set[int]
+    loops: dict[int, LoopBody]
+
+
+@dataclass
+class LoopValues:
+    positions: dict[int, int] = field(default_factory=dict)
+    bodies: dict[str, list[LoopBody]] = field(default_factory=dict)
+    may_be_empty: set[str] = field(default_factory=set)
+
+    def empty_at(self, position: int | None) -> set[str]:
+        return {
+            name for name in self.may_be_empty
+            if position is None or not any(b.start <= position < b.end for b in self.bodies.get(name, ()))
+        }
+
+    def env_for(self, tokens: list[Token], env: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
+        names = self.empty_at(self.positions.get(id(tokens[0])) if tokens else None)
+        added = {name: (*env[name], "") for name in names if env.get(name, (UNKNOWN,)) != (UNKNOWN,)}
+        return {**env, **added} if added else env
+
+    def without_values(self, text: str, position: int | None) -> str:
+        for name in self.empty_at(position) if VARIABLE in text else ():
+            text = text.replace(f"{VARIABLE}{name}{VARIABLE}", "")
+        return text
+
+
+def _scan_braces(tokens: list[Token]) -> BlockScan:
     inside: set[int] = set()
+    loops: dict[int, LoopBody] = {}
+    headers = {
+        find_matching_paren(tokens, i + 1) + 1: tokens[i + 2]
+        for i, tok in enumerate(tokens[:-2])
+        if not tok.operator and not tok.quoted and tok.text.lower() == "foreach"
+        and tokens[i + 1].operator and tokens[i + 1].text == "("
+    }
+    opened: list[int] = []
     depth = 0
-    for tok in tokens:
+    for index, tok in enumerate(tokens):
         if tok.operator and tok.text == "}":
             depth -= 1
+            start = opened.pop() if opened else -1
+            if start in headers:
+                loops[id(headers[start])] = LoopBody(start, index, True)
         if depth != 0:
             inside.add(id(tok))
         if depth < 0:
             depth = len(tokens) + 1
         if tok.operator and tok.text == "{":
             depth += 1
-    return inside
+            opened.append(index)
+    return BlockScan(inside, loops)
 
 
-def tokens_in_blocks(tokens: list[Token], *, powershell: bool) -> set[int]:
+def scan_blocks(tokens: list[Token], *, powershell: bool) -> BlockScan:
     if powershell:
-        return _in_braces(tokens)
+        return _scan_braces(tokens)
     inside: set[int] = set()
+    loops: dict[int, LoopBody] = {}
+    opened: list[tuple[str, int]] = []
     depth, starts_command, in_pattern, names_function = 0, True, False, False
     lost = len(tokens) + 1
-    for tok in tokens:
+    for index, tok in enumerate(tokens):
         word = "" if tok.operator or tok.quoted else tok.text
+        before = depth
         if in_pattern and word != "esac":
             in_pattern = not (tok.operator and tok.text == ")")
             starts_command = not in_pattern
@@ -50,10 +106,18 @@ def tokens_in_blocks(tokens: list[Token], *, powershell: bool) -> set[int]:
                 depth += 1 if tok.text == "(" else -1
             in_pattern = tok.text in _CASE_BREAKS
             starts_command = not tok.text.endswith(("<", ">", ">&", "<&", ">|"))
-        elif (starts_command or in_pattern) and word in _CLOSERS:
+        elif (starts_command or in_pattern) and word in _CLOSING_WORDS:
             depth, in_pattern, starts_command = depth - 1, False, False
+            opener, start = opened.pop() if opened else ("", 0)
+            if _CLOSERS.get(opener, "done") != word:
+                depth = lost
+            elif opener in ("for", "select") and depth < lost:
+                after = tokens[index + 1] if index + 1 < len(tokens) else None
+                keeps = after is None or not after.operator or after.text not in _OWN_PROCESS_SEPS
+                loops[id(tokens[start])] = LoopBody(start + 1, index, keeps)
         elif starts_command and word in _OPENERS:
             depth += 1
+            opened.append((word, index))
             in_pattern, starts_command = word == "case", word in ("if", "while", "until")
         elif starts_command and word == "function":
             names_function = True
@@ -63,6 +127,6 @@ def tokens_in_blocks(tokens: list[Token], *, powershell: bool) -> set[int]:
             starts_command = starts_command and word in _CONTINUES
         if depth < 0:
             depth = lost
-        if depth:
+        if depth and (before or word not in _OPENERS or depth >= lost):
             inside.add(id(tok))
-    return inside
+    return BlockScan(inside, loops)

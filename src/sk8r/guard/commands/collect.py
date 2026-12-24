@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import tempfile
+from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
 
@@ -58,7 +59,7 @@ def has_indirect_calls(tokens: list[Token], *, powershell: bool) -> bool:
 
 def collect_env_and_cwds(
     tokens: list[Token], state: handlers.CommandState, *, cmd_mode: bool
-) -> tuple[dict[str, tuple[str, ...]], list[Path | None]]:
+) -> tuple[dict[str, tuple[str, ...]], list[Path | None], blocks.LoopValues]:
     powershell = state.shell == "powershell"
     collected: dict[str, list[str]] = {}
     tainted: set[str] = set()
@@ -67,12 +68,27 @@ def collect_env_and_cwds(
     join_env = {k: v for k, v in state.env.items() if k != "null"}
     pwd_placeholder: list[Path | None] = [Path(f"{VARIABLE}pwd{VARIABLE}")]
 
+    loop_values = blocks.LoopValues({id(tok): i for i, tok in enumerate(tokens)})
+    position: int | None = None
+
     def _add(name: str, val: str) -> None:
-        tainted.add(name) if UNKNOWN in val else collected.setdefault(name, []).append(val)
+        values = dict.fromkeys((val, loop_values.without_values(val, position)))
+        tainted.add(name) if UNKNOWN in val else collected.setdefault(name, []).extend(values)
 
     def _add_unset(name: str) -> None:
         if name not in collected and name not in state.env:
             collected[name] = [""]
+
+    def _add_loop(name: str, header: Token, scan: blocks.BlockScan, *, maybe: bool, is_top: bool) -> None:
+        body = scan.loops.get(id(header))
+        if is_top and body is not None:
+            loop_values.bodies.setdefault(name, []).append(body)
+        if not maybe and body is not None and body.keeps_value:
+            return
+        if not is_top:
+            _add_unset(name)
+        elif name not in collected and name not in state.env:
+            loop_values.may_be_empty.add(name)
 
     def _add_ps(var_name: str, rhs: list[Token], *, allow_join: bool = False) -> None:
         if not var_name:
@@ -90,6 +106,7 @@ def collect_env_and_cwds(
             tainted.add(var_name)
 
     def _walk(cur_tokens: list[Token], depth: int) -> bool:
+        nonlocal position
         if depth >= 4:
             return True
         rep = _has_repeatable(cur_tokens, powershell=powershell)
@@ -97,20 +114,24 @@ def collect_env_and_cwds(
             if not tok.operator and DEFAULT_SEP in tok.text:
                 tainted.update(m.group(1) for m in _BRACE_TAINT_RE.finditer(tok.text))
         prev_sep = ""
-        in_blocks = blocks.tokens_in_blocks(cur_tokens, powershell=powershell)
+        is_top = cur_tokens is tokens
+        scan = blocks.scan_blocks(cur_tokens, powershell=powershell)
         for item in statements.iter_statements(cur_tokens, powershell=powershell):
             stmt, before = item.tokens, prev_sep
             called, prev_sep = before == "&", item.sep
             if item.kind == "op" and item.sep == "\n" and before in _MAYBE_SEPS:
                 prev_sep = before
             maybe = (
-                before in _MAYBE_SEPS or any(id(tok) in in_blocks for tok in stmt[:1])
+                before in _MAYBE_SEPS or any(id(tok) in scan.inside for tok in stmt[:1])
                 or (not powershell and item.sep in _OWN_PROCESS_SEPS)
             )
+            if is_top and stmt:
+                position = loop_values.positions[id(stmt[0])]
             if powershell and called and stmt and stmt[0].operator:
                 unsure.update(("values", "folder"))
             if item.kind == "bash_header":
                 if len(stmt) >= 2 and stmt[0].text in ("for", "select") and not stmt[1].operator:
+                    _add_loop(stmt[1].text, stmt[0], scan, maybe=maybe, is_top=is_top)
                     if len(stmt) >= 3 and not stmt[2].operator and stmt[2].text == "in":
                         for tok in stmt[3:]:
                             if not tok.operator:
@@ -121,7 +142,10 @@ def collect_env_and_cwds(
                 continue
             if item.kind == "ps_foreach":
                 values = statements.unwrap_ps_group(stmt[1:]) or stmt[1:]
-                _add_ps(stmt[0].text.strip(VARIABLE).lower() if stmt else "", values)
+                if stmt:
+                    name = stmt[0].text.strip(VARIABLE).lower()
+                    _add_loop(name, stmt[0], scan, maybe=maybe, is_top=is_top)
+                    _add_ps(name, values)
                 continue
             if item.kind == "ps_cond" and stmt:
                 rep |= _walk(stmt, depth + 1)
@@ -176,6 +200,9 @@ def collect_env_and_cwds(
             ]
             if name in CD_COMMANDS or name in POPD_COMMANDS:
                 cd_stmts.append((name, stmt[1:]))
+                emptied = [replace(t, text=loop_values.without_values(t.text, position)) for t in stmt[1:]]
+                if emptied != stmt[1:]:
+                    cd_stmts.append((name, emptied))
             elif not powershell and name in _TAINT_BUILTINS:
                 tainted.update(a for a in args if not a.startswith("-") and a.isidentifier())
                 unsure.update("values" for a in args if VARIABLE in a)
@@ -224,9 +251,9 @@ def collect_env_and_cwds(
     cwds: list[Path | None] = [None] if "folder" in unsure else list(state.cwds)
     env = resolve_env(state.env, collected, tainted, cwds, powershell=powershell)
     if not cd_stmts or cwds == [None]:
-        return env, cwds
+        return env, cwds, loop_values
     if not powershell and ("CDPATH" in collected or "CDPATH" in tainted):
-        return env, [None]
+        return env, [None], loop_values
     for _ in range(2):
         next_cwds = expand_cwds(
             cd_stmts, env, state.cwds, cwds, shell=state.shell, cmd_mode=cmd_mode, repeatable=repeatable
@@ -235,4 +262,4 @@ def collect_env_and_cwds(
             break
         cwds = next_cwds
         env = resolve_env(state.env, collected, tainted, cwds, powershell=powershell)
-    return env, cwds
+    return env, cwds, loop_values

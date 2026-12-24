@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import replace
+from itertools import product
 from pathlib import Path
 
 from sk8r.guard.commands import (
@@ -104,6 +105,26 @@ def _dispatch(
     return wrappers.check_unknown_command(name, args, powershell=False)
 
 
+def _split_script_values(
+    tokens: list[Token], state: handlers.CommandState, *, cmd_mode: bool
+) -> list[list[Token]] | None:
+    choices: list[list[Token]] = []
+    total = 1
+    for tok in tokens:
+        choices.append([tok])
+        if tok.operator or VARIABLE not in tok.text:
+            continue
+        values = expand.expand_vars(
+            tok.text, state.env, state.cwds, powershell=state.shell == "powershell", cmd_mode=cmd_mode
+        )
+        if len(values) > 1 and any(" " in value for value in values):
+            choices[-1] = [replace(tok, text=value, nested=()) for value in values]
+            total *= len(values)
+    if total == 1:
+        return None
+    return [list(variant) for variant in product(*choices)] if total <= expand.MAX_EXPANSIONS else []
+
+
 def _eval_statement(
     tokens: list[Token], state: handlers.CommandState, piped: bool, cmd_mode: bool
 ) -> tuple[GuardDecision | None, list[str]]:
@@ -126,6 +147,15 @@ def _eval_statement(
         if op == "=" and (grouped := statements.unwrap_ps_group(rhs)) is not None:
             return ps_handlers.eval_ps_group(grouped, state, _eval_tokens)[1], []
         return _eval_statement(rhs, state, piped, False)
+    if (variants := _split_script_values(tokens, state, cmd_mode=cmd_mode)) is not None:
+        if not variants:
+            return unclear_decision("The command has too many possible values to check."), []
+        words: list[str] = []
+        for variant in variants:
+            issue, words = _eval_statement(variant, state, piped, cmd_mode)
+            if issue is not None:
+                return issue, []
+        return None, words
     expanded, exp_issue, stdin_script = expand.expand_stmt_tokens(
         tokens, state.env, state.cwds, powershell=powershell, cmd_mode=cmd_mode,
         eval_group_fn=lambda inner: ps_handlers.eval_ps_group(inner, state, _eval_tokens),
@@ -172,15 +202,17 @@ def _step_and_chain(
 
 def _eval_tokens(tokens: list[Token], state: handlers.CommandState, cmd_mode: bool) -> GuardDecision | None:
     powershell = state.shell == "powershell"
-    state.env, all_cwds = collect.collect_env_and_cwds(tokens, state, cmd_mode=cmd_mode)
+    state.env, all_cwds, loop_values = collect.collect_env_and_cwds(tokens, state, cmd_mode=cmd_mode)
     state.cwds = all_cwds
     state.chain_is_certain &= not collect.has_indirect_calls(tokens, powershell=powershell)
     piped, chain_cwds, prev_sep = False, None, ""
     for item in statements.iter_statements(tokens, powershell=powershell):
         before, prev_sep = prev_sep, item.sep
+        env = loop_values.env_for(item.tokens, state.env)
+        here = state if env is state.env else replace(state, env=env)
         if item.kind == "subshell":
             chain_cwds, piped = None, False
-            if item.tokens and (issue := _eval_tokens(item.tokens, handlers.clone_state(state), cmd_mode)):
+            if item.tokens and (issue := _eval_tokens(item.tokens, handlers.clone_state(here), cmd_mode)):
                 return issue
             continue
         if item.kind == "op" and item.sep == "\n" and before in _JOINING_SEPS:
@@ -193,25 +225,25 @@ def _eval_tokens(tokens: list[Token], state: handlers.CommandState, cmd_mode: bo
             chain_cwds, piped = None, item.sep in ("|", "|&")
             for tok in item.tokens:
                 for nested in tok.nested:
-                    if (issue := _eval_nested(nested, state)) is not None:
+                    if (issue := _eval_nested(nested, here)) is not None:
                         return issue
             continue
         if item.kind in ("ps_cond", "ps_foreach"):
             chain_cwds = None
             inner = item.tokens[1:] if item.kind == "ps_foreach" else item.tokens
-            if (issue := ps_handlers.eval_ps_group(inner, state, _eval_tokens)[1]) is not None:
+            if (issue := ps_handlers.eval_ps_group(inner, here, _eval_tokens)[1]) is not None:
                 return issue
             continue
         if item.had_prefix:
             chain_cwds = None
         if item.tokens:
-            stmt_state = replace(state, cwds=all_cwds if chain_cwds is None else chain_cwds)
+            stmt_state = replace(here, cwds=all_cwds if chain_cwds is None else chain_cwds)
             issue, cmd_words = _eval_statement(item.tokens, stmt_state, piped, cmd_mode)
             if issue is not None:
                 return issue
             certain = before not in _MAYBE_SEPS and not item.negated and not any(
                 VARIABLE in t.text
-                and len(expand.expand_vars(t.text, state.env, stmt_state.cwds, powershell=powershell)) > 1
+                and len(expand.expand_vars(t.text, env, stmt_state.cwds, powershell=powershell)) > 1
                 for t in item.tokens
             )
             chain_cwds = (

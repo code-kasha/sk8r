@@ -1,0 +1,116 @@
+"""
+Written by: Claude Opus 5.6
+Reviewed by: pending
+Date: 2026-12-24
+Docs: src/sk8r/docs/code/guard.md
+"""
+
+from __future__ import annotations
+
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from sk8r.guard.commands import check_command
+
+_STOP = {
+    "bash": (
+        'if a; then for d in build dist; do echo "$d"; done; fi; rm -rf "$d"/*',
+        'if a; then for d in build; do echo; done; rm -rf "$d"/*; fi',
+        'a && for d in build; do echo; done; rm -rf "$d"/*',
+        'while a; do for d in build; do echo; done; done; rm -rf "$d"/*',
+        'for d in build; do echo; done | cat; rm -rf "$d"/*',
+        'for d in build; do echo; done & rm -rf "$d"/*',
+        'if a; then for d in build; do echo; done; fi; t="$d/"; rm -rf "$t"*',
+        'if a; then for d in build; do echo; done; fi; cd "$d/.." && rm -rf *',
+        'if a; then for d in build; do echo; done; fi; (rm -rf "$d"/*)',
+        "if a; then for d in build; do echo; done; fi; bash -c \"rm -rf $d/*\"",
+        'if a; then for d in build; do if b; then echo; fi; done; fi; rm -rf "$d"/*',
+        'if a; then for d in build; do echo done; done; fi; rm -rf "$d"/*',
+        'if a; then for d in build .git; do rm -rf "$d"; done; fi',
+        'eval "if a; then for d in build; do echo; done; fi"; rm -rf "$d"/*',
+    ),
+    "powershell": (
+        "if ($a) { foreach ($d in @('build', 'dist')) { echo $d } }; Remove-Item \"$d/*\" -Recurse",
+        "if ($a) { foreach ($d in 'build') { echo $d } }; $t = \"$d/*\"; Remove-Item $t -Recurse",
+        "if ($a) { foreach ($d in 'build', '.git') { Remove-Item $d -Recurse } }",
+    ),
+}
+_ALLOW = {
+    "bash": (
+        'for d in build dist; do rm -rf "$d"/*; done',
+        'if [ -d build ]; then for d in build dist; do rm -rf "$d"/*; done; fi',
+        'if a; then\n  for d in build dist; do\n    echo "$d"\n    rm -rf "$d"/*\n  done\nfi',
+        'if a; then for d in build dist; do (rm -rf "$d"/*); done; fi',
+        'if a; then for d in build dist; do t="$d/out"; echo "$t"; rm -rf "$d"/*; done; fi',
+        'if a; then for d in build; do if b; then rm -rf "$d"/*; fi; done; fi',
+        'for p in src build; do for d in build dist; do rm -rf "$p/$d"/*; done; done',
+        'if a; then for d in x; do echo; done; fi; for d in build; do rm -rf "$d"/*; done',
+        'd=dist; if a; then for d in build; do echo; done; fi; rm -rf "$d"/*',
+        'for d in build dist; do echo "$d"; done; rm -rf "$d"/*',
+        'if a; then for d in build; do echo; done; fi; rm -rf "$d"',
+        'a && for d in build dist; do rm -rf "$d"/*; done',
+    ),
+    "powershell": (
+        "if ($a) { foreach ($d in @('build', 'dist')) { Remove-Item \"$d/*\" -Recurse } }",
+        "foreach ($d in 'build', 'dist') { if (Test-Path $d) { Remove-Item \"$d/*\" -Recurse } }",
+    ),
+}
+
+
+class GuardCommandsLoopTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve() / "proj"
+        for name in (".git", "build", "dist", "src/build", "src/dist"):
+            (self.root / name).mkdir(parents=True)
+        (self.root / "sk8r.toml").write_text("[agents]\n", encoding="utf-8")
+
+    def test_loop_value_is_certain_only_inside_a_loop_that_may_be_skipped(self) -> None:
+        for expected, table in ((False, _STOP), (True, _ALLOW)):
+            for shell, commands in table.items():
+                for command in commands:
+                    with self.subTest(shell=shell, command=command):
+                        decision = check_command(command, shell=shell, cwd=self.root, project_root=self.root)
+                        self.assertEqual(decision.allowed, expected, decision.reason)
+
+    def test_every_value_inside_a_script_text_is_checked(self) -> None:
+        for expected, commands in (
+            (
+                False,
+                (
+                    'for d in build .git; do bash -c "rm -rf $d"; done',
+                    'for d in build .git; do sh -c "cd src; rm -rf ../$d"; done',
+                    'for d in build .git; do sudo bash -c "rm -rf $d"; done',
+                    'for d in build .git; do env -S "rm -rf $d"; done',
+                    'for d in build .git; do find src -exec sh -c "rm -rf $d" \\;; done',
+                    'for a in "echo a" "rm -rf"; do for d in build .git; do bash -c "$a $d"; done; done',
+                    'for d in build .git; do pwsh -c "Remove-Item $d -Recurse"; done',
+                ),
+            ),
+            (
+                True,
+                (
+                    'for d in build dist; do bash -c "rm -rf $d"; done',
+                    'for d in build dist; do echo "rm -rf $d"; done',
+                    'for m in "first try" "second try"; do git commit -m "$m"; done',
+                ),
+            ),
+        ):
+            for command in commands:
+                with self.subTest(command=command):
+                    decision = check_command(command, shell="bash", cwd=self.root, project_root=self.root)
+                    self.assertEqual(decision.allowed, expected, decision.reason)
+
+    def test_many_loops_stay_fast(self) -> None:
+        for command in ("if a; then " * 300 + "for d in build; do " * 300 + "echo", "for d in build; do echo; done; " * 400,
+            "for a in " + "'x y' " * 60 + "; do bash -c \"$a $a $a\" \"$a\" \"$a\"; done"):
+            started = time.perf_counter()
+            check_command(command + '\nrm -rf "$d"/*', shell="bash", cwd=self.root, project_root=self.root)
+            self.assertLess(time.perf_counter() - started, 2.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
