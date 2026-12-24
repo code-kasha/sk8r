@@ -45,7 +45,7 @@ Before Claude uses `Write`, `Edit` or `NotebookEdit`, the hook checks:
 Before Claude runs a delete or move command in Bash or PowerShell, the hook checks the command targets and stops commands that would delete or move the project folder, its Git history (including a linked worktree's shared Git folder), the home folder, the owner's rule files, any tool's guard files, or another sk8r project, also when it's deeper inside the folder. When the guard isn't sure, it says no rather than guessing:
 
 - If a command changes folders without `&&` (for example `cd build; rm -rf *`, `cd build || exit 1; rm -rf *`, `set -e; cd build; rm -rf *`, `pushd build; ...`, or `Set-Location build; Remove-Item *`), the guard stops and asks you to chain it with `&&` (`cd build && rm -rf *`, or in PowerShell 7 `Set-Location build && Remove-Item *`) or name the folder (`rm -rf build/*` or `Remove-Item build/*`).
-- If a delete or move target isn't clear — such as an unknown variable, a piped delete (`Get-ChildItem ... | Remove-Item`, `xargs rm`), or another command whose arguments contain a delete or move command — the guard stops and asks for an explicit path.
+- If a delete or move target isn't clear — such as an unknown variable, or a piped delete (`Get-ChildItem ... | Remove-Item`, `xargs rm`) — the guard stops and asks for an explicit path.
 
 After each Bash or PowerShell command (including failed ones), a background check compares `sk8r.toml`, the agreement file and the guard files of all tools against the last known state. If one changed, appeared or disappeared, Claude is told to let you know so you can verify the change. At session start, Claude is also told if `sk8r.toml` or the agreement still differ from the Git commit.
 
@@ -56,7 +56,7 @@ To change `.claude/settings.json` yourself, edit it in your own editor.
 ## What it doesn't cover
 
 - **Start Claude Code in the repository's root folder.** Claude Code only loads the shared project settings from the folder it starts in, so a session started in a subfolder runs without the check.
-- The check starts for the usual delete and move commands. Other commands that remove files, such as `git clean` or `git rm`, run without it.
+- The check starts for the usual delete and move commands, also behind `sudo`, `timeout` or `xargs` and inside loops. It also starts for `bash -c`, `eval`, `pwsh`, `cmd` and `find` with `-delete` or `-exec`. Other commands run without it, for example `git clean`, `git rm`, `ssh host "rm ..."` or `python -c "..."`.
 - A script, an interpreter call that deletes files directly (such as Python's `shutil.rmtree`), a custom tool, or an MCP tool can still change or delete files without triggering the pre-command stop.
 - Files that don't belong to a sk8r project, such as Claude's own plans and memory, aren't checked.
 - Doctor reads the settings files in the project's root folder. It can't see `disableAllHooks` in your user settings, on the command line, or in the main checkout when you work in a worktree.

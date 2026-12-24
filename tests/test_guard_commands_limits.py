@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
@@ -18,8 +18,8 @@ from sk8r.guard.commands import (
     check_command,
     evaluate,
     expand,
-    find_handler,
     handlers,
+    nested,
     targets,
     tokens,
 )
@@ -160,7 +160,7 @@ class GuardCommandsLimitsTests(unittest.TestCase):
         scan_dir = self.repo / "build" / "tree"
         for i in range(25):
             (scan_dir / f"sub{i}").mkdir(parents=True, exist_ok=True)
-        with mock.patch.object(find_handler, "_MAX_FIND_SCAN", 10):
+        with mock.patch.object(nested, "MAX_NESTED_ENTRIES", 10):
             allowed, _, _ = self._check("find . -name '__pycache__' -delete", shell="bash")
             self.assertFalse(allowed)
 

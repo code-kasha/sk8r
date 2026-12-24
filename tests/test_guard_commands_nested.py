@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: Gemini Helium (High)
+Reviewed by: Gemini Helium (High), Claude Sonnet 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -85,6 +85,20 @@ class GuardCommandsNestedProjectTests(unittest.TestCase):
             self.assertFalse(allowed)
             self.assertIn("too many files", reason)
         self.assertTrue(self._check("rm -rf build")[0])
+
+    def test_find_cleans_projects_with_large_package_folders(self) -> None:
+        packages = self.root / ".venv" / "lib"
+        packages.mkdir(parents=True)
+        for number in range(12):
+            (packages / f"{number}.py").touch()
+        command = "find . -name '*.pyc' -delete"
+        with mock.patch.object(nested, "MAX_NESTED_ENTRIES", 10):
+            self.assertTrue(self._check(command)[0], self._check(command)[1])
+            for number in range(12):
+                (self.root / "src" / f"{number}.py").touch()
+            allowed, reason = self._check(command)
+            self.assertFalse(allowed)
+            self.assertIn("too many files", reason)
 
     def test_linked_folders_do_not_loop(self) -> None:
         for target, allowed in ((self.root / "build", True), (self.home / "work" / "a", os.name != "nt")):

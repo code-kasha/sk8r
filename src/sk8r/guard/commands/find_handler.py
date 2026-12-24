@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
@@ -12,7 +12,9 @@ import os
 from collections.abc import Callable
 from dataclasses import replace
 
+from sk8r.guard.commands import nested
 from sk8r.guard.commands.context import is_ancestor, normalize_shell_path, same_path
+from sk8r.guard.commands.decisions import unclear_decision
 from sk8r.guard.commands.handlers import (
     BASH_DELETE,
     BASH_MOVE,
@@ -25,7 +27,6 @@ from sk8r.guard.commands.handlers import (
 from sk8r.guard.commands.wrappers import unwrap_command
 from sk8r.guard.models import GuardDecision
 
-_MAX_FIND_SCAN = 10_000
 _NARROW_SEARCH = (
     "Name the folder to search instead of the whole project, for example `find build -name '*.snap' -delete`."
 )
@@ -73,7 +74,6 @@ def _safe_filter_hits_protected(starts: list[str], patterns: list[str], state: C
     protected = [*ctx.protected_holders, *ctx.protected_files, *ctx.git_dirs]
     if ctx.project_root is not None:
         protected.append(ctx.project_root)
-    budget = [0]
     for start in starts:
         for cwd in state.cwds:
             base = normalize_shell_path(start, shell=state.shell, cwd=cwd)
@@ -100,10 +100,13 @@ def _safe_filter_hits_protected(starts: list[str], patterns: list[str], state: C
                 try:
                     with os.scandir(current) as it:
                         for entry in it:
-                            budget[0] += 1
-                            if budget[0] > _MAX_FIND_SCAN:
-                                return True
-                            if not entry.is_dir(follow_symlinks=False) or entry.name.casefold() == ".git":
+                            ctx.nested_count[0] += 1
+                            if ctx.nested_count[0] > nested.MAX_NESTED_ENTRIES:
+                                raise nested.NestedSearchLimitError
+                            if (
+                                entry.name.casefold() in nested.PACKAGE_FOLDERS
+                                or not entry.is_dir(follow_symlinks=False)
+                            ):
                                 continue
                             hit = matched or any(
                                 fnmatch.fnmatchcase(entry.name.casefold(), pat) for pat in patterns
@@ -171,8 +174,11 @@ def check_find(
     if not destructive:
         return None
     is_safe, patterns = _extract_safe_filter(expr, first_action=first_action)
-    if is_safe and not _safe_filter_hits_protected(starts, patterns, state):
-        return None
+    try:
+        if is_safe and not _safe_filter_hits_protected(starts, patterns, state):
+            return None
+    except nested.NestedSearchLimitError:
+        return unclear_decision("The folder to search holds too many files to check.", step=_NARROW_SEARCH)
     issue = check_targets(starts, state)
     if issue is not None and any(tok in ("-name", "-iname") for tok in expr):
         return replace(issue, next_step=_NARROW_SEARCH)
