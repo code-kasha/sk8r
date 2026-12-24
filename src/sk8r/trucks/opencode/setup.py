@@ -1,5 +1,5 @@
 """
-Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon
+Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (Medium), GPT-6.3 Astra, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/opencode.md
@@ -9,13 +9,13 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
 from sk8r.core.errors import ConcurrentChangeError, SetupError, Sk8rError
 from sk8r.core.paths import resolve_project_path
+from sk8r.core.programs import find_program
 from sk8r.core.safewrite.snapshot import FileSnapshot, sha256_bytes, snapshot_file
 from sk8r.core.setup.models import PlannedAction, SetupContext
 from sk8r.guard import check_guard
@@ -103,13 +103,13 @@ def _finding(status: str, summary: str, path: str, fix_hint: str = _SETUP_HINT) 
     return {"status": status, "group": status, "summary": summary, "path": path, "fix_hint": fix_hint}
 
 
-def _check_hook_command() -> dict[str, str] | None:
+def _check_hook_command(root: Path) -> dict[str, str] | None:
     hint = f"Install sk8r so `{HOOK_COMMAND} --check` works in the shell that starts OpenCode."
-    executable = shutil.which(HOOK_COMMAND)
+    executable = find_program(HOOK_COMMAND, project=root)
     if executable is None:
         return _finding(
             "broken",
-            f"`{HOOK_COMMAND}` is not on PATH, so OpenCode blocks file edits.",
+            f"`{HOOK_COMMAND}` is not on PATH outside this project, and OpenCode needs it to check edits.",
             PLUGIN_PATH,
             hint,
         )
@@ -204,7 +204,7 @@ def check_opencode_setup(context: dict[str, Any]) -> dict[str, str]:
                 "The sk8r plugin for OpenCode was changed from the expected template.",
                 PLUGIN_PATH,
             )
-        problem = _check_project_configs(root) or _check_hook_command() or _check_policy(root)
+        problem = _check_project_configs(root) or _check_hook_command(root) or _check_policy(root)
         if problem is not None:
             return problem
         _, skill = _read_asset(root, SKILL_PATH)

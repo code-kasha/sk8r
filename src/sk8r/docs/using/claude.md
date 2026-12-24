@@ -2,7 +2,7 @@
 
 The `claude` extension adds two things to a project: a check before Claude Code edits a file, and a short summary of the project's Pulse and open handoffs when a session starts.
 
-You need Claude Code 2.1.345 or later, and an installed sk8r build that includes the `claude` extension. `sk8r-claude-hook` must be on the `PATH` of the shell or app that starts Claude Code.
+You need Claude Code 2.1.345 or later, and an installed sk8r build that includes the `claude` extension. `sk8r-claude-hook` must be on the `PATH` of the shell or app that starts Claude Code, installed outside the project.
 
 The project owner must also prepare and commit an [agreement](setup.md#check-the-project-agreement): `[agents]` and `[teammates]` in `sk8r.toml`, plus the agreement file. Setup doesn't write these for you, and Claude can't edit files until they are committed.
 

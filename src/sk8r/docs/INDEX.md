@@ -58,6 +58,7 @@ print(sk8r.docs.read("code/core/git.md"))
 | Undo history & safe restore | `src/sk8r/core/undo/` | [`code/core/undo.md`](code/core/undo.md) | `UNDO-D#` | Ready |
 | Extension connection & dispatch | `src/sk8r/core/connection/` | [`code/core/connection.md`](code/core/connection.md) | `CONN-D#` | Ready |
 | Plan Pulse & append-only logs | `src/sk8r/core/records/` | [`code/core/records.md`](code/core/records.md) | `REC-D#` | Ready |
+| Program lookup | `src/sk8r/core/programs.py` | [`code/core/programs.md`](code/core/programs.md) | `PROG-D#` | Ready |
 | Path validation & link safety | `src/sk8r/core/paths.py` | [`code/core/paths.md`](code/core/paths.md) | `PATH-D#` | Ready |
 | Domain exception hierarchy | `src/sk8r/core/errors.py` | [`code/core/errors.md`](code/core/errors.md) | `ERR-D#` | Ready |
 | Message catalogue & overrides | `src/sk8r/core/messages.py` | [`code/core/messages.md`](code/core/messages.md) | `MSG-D#` | Ready |

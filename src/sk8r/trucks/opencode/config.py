@@ -1,5 +1,5 @@
 """
-Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon
+Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (Medium), GPT-6.3 Astra, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/opencode.md
@@ -30,6 +30,9 @@ PROTECTED_FILES = (
 )
 
 _PLUGIN_TEMPLATE = """import { execFile } from "node:child_process"
+import { accessSync, constants, existsSync, lstatSync, readlinkSync, realpathSync, statSync } from "node:fs"
+import { homedir } from "node:os"
+import { delimiter, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path"
 
 const HOOK = __HOOK__
 const TIMEOUT = __TIMEOUT__
@@ -60,10 +63,106 @@ function slimInput(input) {
   return out
 }
 
+function contains(folder, path) {
+  const rest = relative(folder, path)
+  return rest === "" || (!isAbsolute(rest) && rest !== ".." && !rest.startsWith(".." + sep))
+}
+
+function finalPath(path) {
+  try {
+    return realpathSync.native(path)
+  } catch {
+    return resolve(path)
+  }
+}
+
+function parents(path) {
+  const found = [path]
+  while (dirname(path) !== path) found.push((path = dirname(path)))
+  return found
+}
+
+function route(path) {
+  const steps = []
+  const links = []
+  const seen = new Set([path])
+  for (const current of seen) {
+    if (seen.size > 40) throw new Error("too many links: " + path)
+    for (const step of parents(current)) {
+      steps.push(step)
+      let target
+      try {
+        target = readlinkSync(step)
+      } catch {
+        continue
+      }
+      links.push(step)
+      seen.add(resolve(dirname(step), target, relative(step, current)))
+    }
+  }
+  return { steps, links }
+}
+
+function isSame(one, other) {
+  const [first, second] = [one, other].map((path) => statSync(path, { bigint: true }))
+  return first.dev === second.dev && first.ino === second.ino
+}
+
+function isPresent(path) {
+  try {
+    lstatSync(path)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function projectFolder(start, home) {
+  const folders = parents(start).filter((folder) => dirname(folder) !== folder && !contains(folder, home))
+  for (const name of [".git", "sk8r.toml"]) {
+    const found = folders.filter((folder) => isPresent(join(folder, name))).at(-1)
+    if (found) return found
+  }
+  return folders.includes(start) ? start : null
+}
+
+function isSupplied(program, starts, roots) {
+  try {
+    const final = realpathSync.native(program)
+    const { steps, links } = route(program)
+    const placed = [program, final, ...links].map((place) => dirname(place))
+    if (placed.some((folder) => starts.some((start) => isSame(folder, start)))) return true
+    return [...new Set([...steps, ...parents(final)])].some((step) => roots.some((root) => isSame(step, root)))
+  } catch {
+    return true
+  }
+}
+
+function findHook(folders) {
+  const home = finalPath(homedir())
+  const starts = [process.cwd(), ...folders]
+    .filter((folder) => typeof folder === "string" && isAbsolute(folder) && existsSync(folder))
+    .map(finalPath)
+  const roots = starts.map((start) => projectFolder(start, home)).filter(Boolean)
+  for (const raw of (process.env.PATH ?? "").split(delimiter)) {
+    const entry = raw.trim().replace(/^"|"$/g, "")
+    if (!isAbsolute(entry) || (process.platform === "win32" && parse(entry).root.length < 3)) continue
+    const program = join(entry, process.platform === "win32" ? HOOK + ".exe" : HOOK)
+    try {
+      if (!statSync(program).isFile()) continue
+      if (process.platform !== "win32") accessSync(program, constants.X_OK)
+    } catch {
+      continue
+    }
+    if (!isSupplied(program, starts, roots)) return program
+  }
+  throw new Error(HOOK + " isn't on PATH outside this project")
+}
+
 function callHook(payload) {
   return new Promise((resolve, reject) => {
     const child = execFile(
-      HOOK,
+      findHook([payload.cwd, payload.worktree]),
       [],
       { encoding: "utf8", timeout: TIMEOUT, maxBuffer: 1024 * 1024, windowsHide: true },
       (error, stdout) => {

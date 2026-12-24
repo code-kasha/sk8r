@@ -65,13 +65,16 @@ class CoreGit:
             raise NotAGitRepositoryError(f"sk8r: `{folder}` isn't a folder.", message_id="core.10d")
 
         env = sanitized_git_env()
-        safe_host = host_config_args(probe_safe_host_config(timeout=min(timeout_seconds, 5.0)))
-        base = ["git", "--literal-pathspecs", "-c", f"core.hooksPath={empty_hooks_dir()}", *BASE_GIT_OVERRIDES, *safe_host]
+        safe_host = host_config_args(probe_safe_host_config(project=folder, timeout=min(timeout_seconds, 5.0)))
+        base = ["--literal-pathspecs", "-c", f"core.hooksPath={empty_hooks_dir()}", *BASE_GIT_OVERRIDES, *safe_host]
         probe_cmd = [*base, "rev-parse", "--is-bare-repository", "--show-toplevel", "--git-dir", "--git-common-dir"]
-        probe = exec_git_raw(probe_cmd, cwd=folder, env=env, timeout=timeout_seconds, allow_nonzero=True)
+        probe = exec_git_raw(
+            probe_cmd, project=folder, cwd=folder, env=env, timeout=timeout_seconds, allow_nonzero=True
+        )
         if probe.returncode != 0:
             bare = exec_git_raw(
                 [*base, "rev-parse", "--is-bare-repository"],
+                project=folder,
                 cwd=folder,
                 env=env,
                 timeout=timeout_seconds,
@@ -105,16 +108,28 @@ class CoreGit:
         info = RepoInfo(root=root, git_dir=git_dir, common_dir=common_dir, is_worktree=(git_dir != common_dir))
         return cls(info, timeout_seconds=timeout_seconds)
 
+    def _exec(
+        self, args: list[str], *, env: dict[str, str], allow_nonzero: bool = False
+    ) -> subprocess.CompletedProcess[bytes]:
+        return exec_git_raw(
+            args,
+            project=self.info.root,
+            cwd=self.info.root,
+            env=env,
+            timeout=self.timeout_seconds,
+            allow_nonzero=allow_nonzero,
+        )
+
     def _repo_config_state(self, env: dict[str, str]) -> tuple[tuple[str, ...], frozenset[str]]:
         sig = config_fingerprint(self.info)
         if sig is not None and sig == self._cached_sig and self._cached_dynamic is not None:
             return self._cached_dynamic, self._cached_local_safe
         cfg_cmd = [
-            "git", "--git-dir", str(self.info.git_dir),
+            "--git-dir", str(self.info.git_dir),
             "config", "--includes", "--name-only", "--get-regexp",
             _REPO_CONFIG_PROBE_REGEX,
         ]
-        cfg = exec_git_raw(cfg_cmd, cwd=self.info.root, env=env, timeout=self.timeout_seconds, allow_nonzero=True)
+        cfg = self._exec(cfg_cmd, env=env, allow_nonzero=True)
         raw = cfg.stdout.decode("utf-8", errors="replace") if cfg.returncode == 0 else ""
         dynamic = parse_dynamic_overrides(raw)
         local_safe = extract_local_safe_keys(raw)
@@ -131,7 +146,9 @@ class CoreGit:
             os.environ.get("XDG_CONFIG_HOME"),
         )
         if env_key != self._cached_host_env:
-            self._cached_host_pairs = probe_safe_host_config(timeout=min(self.timeout_seconds, 5.0))
+            self._cached_host_pairs = probe_safe_host_config(
+                project=self.info.root, timeout=min(self.timeout_seconds, 5.0)
+            )
             self._cached_host_env = env_key
         return self._cached_host_pairs
 
@@ -159,13 +176,7 @@ class CoreGit:
     def _unstage_intent_to_add(self, paths: list[str]) -> None:
         env = sanitized_git_env()
         overrides = self._build_overrides(env)
-        exec_git_raw(
-            ["git", "--literal-pathspecs", *overrides, "rm", "--cached", "--quiet", "--", *paths],
-            cwd=self.info.root,
-            env=env,
-            timeout=self.timeout_seconds,
-            allow_nonzero=False,
-        )
+        self._exec(["--literal-pathspecs", *overrides, "rm", "--cached", "--quiet", "--", *paths], env=env)
 
     def run(
         self,
@@ -176,13 +187,7 @@ class CoreGit:
         check_command_allowed(args)
         env = sanitized_git_env()
         overrides = self._build_overrides(env, extra_config=extra_config)
-        return exec_git_raw(
-            ["git", "--literal-pathspecs", *overrides, *args],
-            cwd=self.info.root,
-            env=env,
-            timeout=self.timeout_seconds,
-            allow_nonzero=allow_nonzero,
-        )
+        return self._exec(["--literal-pathspecs", *overrides, *args], env=env, allow_nonzero=allow_nonzero)
 
     def has_commits(self) -> bool:
         return has_commits(self.run)

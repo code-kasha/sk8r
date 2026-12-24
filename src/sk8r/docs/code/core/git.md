@@ -37,7 +37,7 @@ with TemporaryDirectory() as folder:
 Read the six implementation files in this order:
 
 1. `models.py` — Pure frozen dataclasses (`RepoInfo`, `StatusEntry`, `RepoStatus`, `CommitInfo`). Safe to extend with new read-only metadata fields; contains no subprocess or I/O logic.
-2. `runner.py` — Subprocess mechanics: `empty_hooks_dir()`, allowlist-based `sanitized_git_env()`, hardened `probe_safe_host_config()` / `host_config_args()`, `exec_git_raw()`, and `config_fingerprint()`. Keep `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=os.devnull`, and the `[include` no-cache bypass intact (`GIT-D3`, `GIT-D4`).
+2. `runner.py` — Subprocess mechanics: `empty_hooks_dir()`, allowlist-based `sanitized_git_env()`, hardened `probe_safe_host_config()` / `host_config_args()`, `exec_git_raw()`, and `config_fingerprint()`. `exec_git_raw()` starts Git by the full path from [`find_program()`](programs.md) (`PROG-D1`), so callers pass the project and leave out the program name. Keep `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=os.devnull`, and the `[include` no-cache bypass intact (`GIT-D3`, `GIT-D4`).
 3. `guard.py` *(high-stakes safety policy)* — `BASE_GIT_OVERRIDES`, `validate_ref_name()`, strict per-subcommand flag allowlist `check_command_allowed()`, `parse_dynamic_overrides()`, and `extract_local_safe_keys()`.
    - **Invariants:** Subcommands and their flags are strictly allow-listed (never a deny-list); network, history-rewrite, output-writing, and config-write flags/commands stay blocked; all discovered `filter.*`, `diff.*`, `merge.*`, and `gpg.*` hooks/programs are neutralized (`GIT-D2`, `GIT-D3`).
    - **Safe edit boundaries:** Adding a new read-only subcommand or extra neutralization key is safe when paired with tests; never loosen `commit`, `branch`, `diff`, `log`, or `config` flag allowlists.
@@ -224,4 +224,4 @@ External callers import the public API (`CoreGit`, `RepoInfo`, `StatusEntry`, `R
 - Same-size, same-tick edits to `.git/config` on coarse-mtime filesystems hitting a stale per-instance override cache.
 - Git 2.15–2.31 installations where `GIT_CONFIG_GLOBAL` is not recognized (pre-2.32).
 - Non-UTF-8 repository paths during `CoreGit.discover()` (`errors="strict"`).
-- Direct `CoreGit.run("add", ...)` usage, combined short-flag forms on `branch`, and `exec_git_raw()` missing-`git` / timeout error paths.
+- Direct `CoreGit.run("add", ...)` usage, combined short-flag forms on `branch`, and the `exec_git_raw()` timeout error path.

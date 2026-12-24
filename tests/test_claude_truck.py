@@ -1,7 +1,7 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: GPT-6.3 Astra, Gemini Helium (High)
-Date: 2026-12-23
+Reviewed by: GPT-6.3 Astra, Gemini Helium (High), Gemini Helium (Medium)
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
 
@@ -184,6 +184,10 @@ class ClaudeTruckTests(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIn("blocked", error)
         root = _policy_repo(self.base / "repo")
+        for event in ("PreToolUse", "PostToolUse", "PostToolUseFailure"):
+            for tool in ("Bash", "PowerShell"):
+                shell = {"hook_event_name": event, "tool_name": tool, "tool_input": {"command": "rm a"}}
+                self.assertEqual(_run_hook(shell, root), (0, {}, ""))
         with mock.patch("sk8r.trucks.claude.hook.load_agent_policy", side_effect=RuntimeError("boom")):
             self.assertEqual(_run_hook(_write(root / "a.py"))[0], 2)
 
@@ -256,7 +260,7 @@ class ClaudeTruckTests(unittest.TestCase):
         _git(root, "commit", "--allow-empty", "-m", "setup")
 
         def doctor(executable: str | None = "git") -> list[tuple[str, str]]:
-            with mock.patch("sk8r.trucks.claude.setup.shutil.which", return_value=executable):
+            with mock.patch("sk8r.trucks.claude.setup.find_program", return_value=executable):
                 findings = project.doctor.run(quick=False).findings
             return [(f.group, f.summary) for f in findings if f.code == "claude.hooks"]
 

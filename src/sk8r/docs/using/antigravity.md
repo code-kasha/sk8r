@@ -2,7 +2,7 @@
 
 Use the `agy` extension to add sk8r’s file-edit checks and session-start summary to a project.
 Run these commands from the project directory with an installed sk8r build that includes the
-`agy` extension. The `sk8r-agy-hook` executable must be on Antigravity’s hook `PATH`.
+`agy` extension. The `sk8r-agy-hook` executable must be on Antigravity’s hook `PATH`, installed outside the project.
 
 ## Preview and install
 
