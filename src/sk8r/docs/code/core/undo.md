@@ -6,7 +6,7 @@
 
 It is intentionally **not** a blind rollback mechanism. Every undo step is verified against the current working tree and backup SHA-256 before writing, any edited or damaged path blocks older undo entries for that same path, and backups are always preserved on disk for manual recovery.
 
-**Layout:** Package (`undo/`) split by lifecycle stage — pure dataclasses (`models.py`), checksum/backup verification (`verify.py`), dual-file JSONL history (`history.py`), unrecorded-mutation recovery markers (`recovery.py`) and their reviewed clearing (`resolve.py`), read-only preview (`plan.py`), low-level TOCTOU-checked restore primitives (`restore.py`), single-record dispatch (`apply.py`), and the `UndoStore` facade (`store.py`).
+**Layout:** Package (`undo/`) split by lifecycle stage — pure dataclasses (`models.py`), checksum/backup verification (`verify.py`), dual-file JSONL history (`history.py`), combining both copies after damage (`combine.py`), unrecorded-mutation recovery markers (`recovery.py`) and their reviewed clearing (`resolve.py`), comparison across changed line endings (`line_endings.py`), read-only preview (`plan.py`), low-level TOCTOU-checked restore primitives (`restore.py`), single-record dispatch (`apply.py`), and the `UndoStore` facade (`store.py`).
 
 ## Minimal runnable example
 
@@ -89,6 +89,8 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
 | `safe_backup_path` | `verify.py` | UNDO-D5 |
 | `verify_backup` | `verify.py` | UNDO-D5 |
 | `validate_committed_integrity` | `verify.py` | UNDO-D2, UNDO-D7 |
+| `path_key` | `combine.py` | UNDO-D2 |
+| `combine_in_order` | `combine.py` | UNDO-D2 |
 | `history_digest` | `history.py` | UNDO-D2, UNDO-D4 |
 | `parse_history_line` | `history.py` | UNDO-D2, Q1 |
 | `preflight_history_writable` | `history.py` | UNDO-D2 |
@@ -111,6 +113,10 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
 | `write_recovery_marker` | `recovery.py` | UNDO-D2 |
 | `clear_recovery_marker` | `recovery.py` | UNDO-D2 |
 | `load_recovery_markers` | `recovery.py` | UNDO-D2, UNDO-D3 |
+| `other_line_endings` | `line_endings.py` | UNDO-D8 |
+| `matches_except_line_endings` | `line_endings.py` | UNDO-D8 |
+| `file_matches` | `line_endings.py` | UNDO-D8 |
+| `find_append` | `line_endings.py` | UNDO-D8 |
 | `inspect_undo_record` | `plan.py` | UNDO-D3, UNDO-D5, UNDO-D7, Q5 |
 | `build_undo_plan` | `plan.py` | UNDO-D1, UNDO-D3 |
 | `_current_hash_state` | `plan.py` | UNDO-D3, UNDO-D7, Q4 |
@@ -150,10 +156,11 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
   - `record_receipt()` ignores `local_only=True` receipts, uncommitted receipts (`committed=False`), and duplicate `record_id`s already recorded in `history.jsonl` (looked up via `HistoryIdIndex`). `record_planned()` writes a `committed=False` entry which `load_active_records()` skips so planned-but-unwritten records are never undone.
   - Undoing a record appends a `{"type": "reversed", "reverses": <record_id>, "reversed_at_ns": ...}` tombstone rather than editing previous lines; `load_active_records()` filters out uncommitted and reversed entries and reverses the active list to newest-first order.
   - `parse_history_line()` validates JSON structure, field types (guarding `isinstance(kind, str)` before `VALID_UNDO_KINDS` membership and rejecting `bool` for integer fields), and `validate_committed_integrity()`, returning a `DamagedRecord` (recording `relative_path` when extractable) rather than aborting the load. `[Tested: test_undo_create_append_modify_chain_binding_and_non_string_kind]`
-  - `load_active_records()` falls back to `history.last_good.jsonl` **only** when `history.jsonl` yielded zero valid records, at least one `DamagedRecord`, `history.last_good.jsonl` exists, and no damaged entry identified a `relative_path`; even then, it still returns `history.jsonl`'s `damaged` tuple. `[Intent]` `[Tested: test_planned_entries_skipped_and_damaged_history_protects_affected_path]`
+  - When `history.jsonl` has a `DamagedRecord`, `load_active_records()` also reads `history.last_good.jsonl`. It adds the changes and reversals that `history.jsonl` lacks, in their original order. Steps that only one file has are placed by `sequence_ns`. `[Tested: test_step_missing_from_the_second_copy_keeps_its_place]` The damage is still reported. A path named by a damaged line stays blocked however it's written, and nothing is added for it. `[Tested: test_damaged_line_blocks_its_file_however_the_path_is_written]` `[Tested: test_damaged_history_keeps_older_steps_after_the_next_save]` `[Tested: test_damaged_line_in_the_middle_keeps_the_order_and_undone_steps]` `[Tested: test_planned_entries_skipped_and_damaged_history_protects_affected_path]`
 - **Ruled out:**
   - Editing or truncating `history.jsonl` in place on undo: loses audit trail and increases corruption exposure on crash.
-  - Falling back to `history.last_good.jsonl` whenever any line is damaged: if a damaged line names a `relative_path`, silently switching files could clear the damage signal that blocks older records on that path.
+  - Using `history.last_good.jsonl` only when `history.jsonl` has no valid record left: the next save adds one, and the older steps then disappear from the list. A damaged reversal would also offer a step again that was already undone.
+  - Replacing `history.jsonl` with the copy: that could clear the damage signal which blocks older records on a damaged path.
 - **Evidence:** `test_planned_entries_skipped_and_damaged_history_protects_affected_path` records an uncommitted planned entry for `untouched.txt`, injects both an unparseable JSON line and a committed record missing `after_sha256` for `edited.txt`, and confirms `untouched.txt` is skipped, `edited.txt` is reported as damaged and left untouched, and `ok.txt` still undoes cleanly. `[Tested: test_planned_entries_skipped_and_damaged_history_protects_affected_path]`
 - **Limits & failure modes:**
   - `UndoStore.preflight_record()` validates private-state paths and writability before mutation so unwritable undo state fails with `committed=False` before touching the target. If post-commit recording still fails, `append_history_files()` and `build_post_commit_undo_error()` distinguish primary-history failure (`status="unrecorded"`, writing a best-effort `recovery-<record_id>.json` marker in `unfinished/` when writable) from secondary `history.last_good.jsonl` failure (`status="incomplete_redundancy"`), without misrepresenting backup availability for `created`, `dir_created`, or `appended` receipts. `record_receipt()` deduplicates against persisted `history.jsonl` via `HistoryIdIndex`, and unresolved recovery markers block undo traversal for affected paths and are surfaced by `Doctor`. `[Tested: test_undo_preflight_and_post_commit_primary_secondary_and_marker_failures]` `[Tested: test_duplicate_receipt_dedup_and_undo_blocks_across_unresolved_recovery]`
@@ -244,12 +251,20 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
   - Unlike backup restores, `apply_bounded_append_undo()` truncates the target file in place (`r+b` + `truncate`) rather than staging a temp copy and calling `os.replace()`.
   - Neither `_inspect_bounded_append()` nor `apply_bounded_append_undo()` catches `OSError` around `read_slice(target, ...)`; an unreadable file during slice reading propagates `OSError` instead of returning a soft plan/outcome failure. `[Untested]`
 
+### UNDO-D8: A change of line endings alone doesn't count as an edit
+
+- **Where:** `line_endings.py`, used by `plan.py`, `apply.py` and `restore.py`.
+- **Problem:** Git on Windows often rewrites a file's line endings on checkout (`core.autocrlf`). The checksum then differs although the text is the same, so undo left every such file alone.
+- **Chosen design:** When a checksum doesn't match, undo compares once more with the other line endings: CRLF read as LF, or LF read as CRLF. Only a file whose line endings are all the same kind qualifies. A file with mixed endings, a lone `\r` or a NUL byte needs an exact match. A replaced file gets its backup back byte for byte. An undone append cuts the file at the matching place and keeps its current line endings. The checks just before the write still compare exact bytes. `[Tested: test_changed_line_endings_do_not_stop_undo]` `[Tested: test_undo_after_a_line_ending_change_keeps_the_earlier_text]` `[Tested: test_real_edits_still_stop_undo_when_line_endings_changed]` `[Tested: test_edit_during_undo_is_noticed_when_line_endings_changed]`
+- **Ruled out:** Asking Git, because undo also works without a repository. Ignoring line endings everywhere, because a mixed file may be a real edit.
+- **Limits & failure modes:** If sk8r's own write left mixed line endings and Git then made them uniform, undo leaves the file alone. The second comparison reads the whole file into memory, but only after the first one failed.
+
 ## Subtle invariants & quirks
 
 | ID | Symbol | Quirk | Why |
 | --- | --- | --- | --- |
 | Q1 | `parse_history_line` | Explicitly rejects `bool` for integer fields (`sequence_ns`, `append_offset`, `append_length`) and preserves `relative_path` on `DamagedRecord` when extractable | In Python `isinstance(True, int)` is `True`; preserving `relative_path` lets `build_undo_plan()` block older changes to a file whose history line is damaged |
-| Q2 | `UndoStore.load_active_records` | Falls back to `history.last_good.jsonl` only when `history.jsonl` has zero valid records, at least one damaged entry, and zero damaged entries with a `relative_path` — while still returning `history.jsonl`'s `damaged` tuple | Recovers from total unparseable corruption of `history.jsonl` without silently discarding path-specific damage signals that must block older undo steps |
+| Q2 | `UndoStore.load_active_records` | Combines both history files when `history.jsonl` has a damaged entry, and still returns its `damaged` tuple | Recovers steps from damaged lines without hiding the damage or unblocking a damaged path |
 | Q3 | `UndoStore.record_receipt` | Returns `None` without writing when `receipt.local_only`, `not receipt.committed`, or `receipt.record_id` is in the IDs from `HistoryIdIndex` | Keeps local-only state writes and failed writes out of project undo history and avoids duplicate lines on the same store instance |
 | Q4 | `_current_hash_state` | Computes `sha256_prefix(target, virt_size)` when `virtual_state` holds `(True, None, virt_size)` from a planned bounded append | Lets older `modified` or `created` records in the same chain match `after_sha256` against the post-truncation bytes without modifying disk during preview |
 | Q5 | `inspect_undo_record` | Checks `scheduled_removals` for current children and `virtual_state` for descendants that would be restored | Removes a newly created folder only when the preview expects it to be empty at that step |
@@ -271,7 +286,6 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
 **Remaining untested or best-effort edges:**
 
 - `deleted` record planning and restoration (including recreating missing parent folders and blocking when a file already exists at `target`), as well as non-bounded (full-backup) `appended` records.
-- `history.last_good.jsonl` fallback in `load_active_records()` when `history.jsonl` has zero valid records and only path-less damaged lines.
 - `dry_run=True` mode and empty-plan early return in `apply_undo()`.
 - Symlink / reparse-point refusal and `.git` / out-of-project path rejection inside `plan.py` and `apply.py`.
 - Cross-instance duplicate receipt submission (since `_recorded_ids` is per-instance) and non-normalized `DamagedRecord.relative_path` passed into `apply_undo()` via a custom `UndoPlan`.

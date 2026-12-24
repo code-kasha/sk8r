@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-21
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/settings.md
 """
 
@@ -12,7 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from sk8r.core.errors import SafetyLooseningError, SettingsError
+from sk8r.core.doctor import Doctor
+from sk8r.core.errors import RecordsError, SafetyLooseningError, SettingsError
 from sk8r.core.messages import MessageCatalogue
 from sk8r.core.records import RecordsStore, sanitize_display_text
 from sk8r.core.safewrite import SafeFileWriter, read_tail_digest
@@ -102,6 +103,48 @@ class SettingsAndRecordsTests(unittest.TestCase):
 
         restarted = records.read_pulse(chat_id="c1", new_chat=True)
         self.assertEqual(len(restarted.visible_warnings), 1)
+
+    def test_unreadable_plan_is_not_called_a_missing_pulse(self) -> None:
+        records = RecordsStore(self.root, state_dir=self.state, catalogue=self.catalogue)
+        plan = self.root / "TODO.md"
+        pulse = "# Plan\n\n## Pulse\n\n- In progress:\n  - T1\n- Next: T2\n"
+        for raw, code in (
+            (("\ufeff" + pulse).encode("utf-16-le"), "unreadable"),
+            (b"# Plan\n\xff\n", "unreadable"),
+            (b"# Plan\n\nNothing here\n", "missing"),
+            (("é" * 200_000).encode(), "missing"),
+            (("a" + "é" * 200_000).encode(), "missing"),
+        ):
+            with self.subTest(raw=raw[:12], size=len(raw)):
+                plan.write_bytes(raw)
+                found = {f.code: f for f in Doctor(self.root, state_dir=self.state).run(quick=True).findings}
+                warnings = {w.code for w in records.read_pulse().warnings}
+                if code == "unreadable":
+                    self.assertIn("isn't UTF-8 text", found["records.plan_unreadable"].summary)
+                    self.assertNotIn("records.pulse_missing", found)
+                    self.assertEqual(warnings, {"unreadable_plan"})
+                else:
+                    self.assertIn("records.pulse_missing", found)
+                    self.assertNotIn("records.plan_unreadable", found)
+                    self.assertEqual(warnings, {"missing_pulse"})
+
+    def test_pulse_with_unreadable_text_below_it_is_reported(self) -> None:
+        records = RecordsStore(self.root, state_dir=self.state, catalogue=self.catalogue)
+        text = b"# Plan\n\n## Pulse\n\n- In progress:\n  - T1\n- Next: T2\n\nA \x97 dash\n"
+        (self.root / "TODO.md").write_bytes(text)
+        pulse = records.read_pulse()
+        self.assertEqual((pulse.found, pulse.next_step), (True, "T2"))
+        self.assertIn("unreadable_plan", {w.code for w in pulse.warnings})
+
+    def test_log_entry_with_several_lines_keeps_the_words_apart(self) -> None:
+        records = RecordsStore(self.root, state_dir=self.state, catalogue=self.catalogue)
+        for text in ("one\ntwo", "one\r\ntwo", " one \n\n\t two \n", "one\u2028two", "\x1b[31mone\x1b[0m\n\x1b[1mtwo", "one\n\x1b[31m\ntwo"):
+            with self.subTest(text=text):
+                entry, _ = records.append_log(text, actor="opus")
+                self.assertEqual(entry.message, "one two")
+                self.assertEqual(records.read_log_tail(limit=1)[0].message, "one two")
+        with self.assertRaises(RecordsError):
+            records.append_log("\n \r\n")
 
     def test_log_tail_is_bounded_and_append_scales_linearly(self) -> None:
         self.catalogue.apply_user_overrides({"core.20j": "Custom!"})

@@ -1,7 +1,7 @@
 """
 Written by: GPT-6.2 Sol, Claude Opus 5.6
 Reviewed by: GPT-6.3 Astra, Gemini Helium (High)
-Date: 2026-12-23
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/codex.md
 """
 
@@ -18,6 +18,7 @@ from sk8r.core.records.models import sanitize_display_text
 from sk8r.guard.baseline import format_leads
 from sk8r.guard.policy.loader import is_active_member, load_agent_policy
 from sk8r.guard.policy.paths import evaluate_target_path
+from sk8r.trucks._guard_files import is_guard_file
 from sk8r.trucks._session_context import session_summary
 from sk8r.trucks.codex.config import HOOKS_PATH, SKILL_PATH
 from sk8r.trucks.codex.patch_paths import verified_patch_paths
@@ -76,6 +77,8 @@ def _pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
         target_key = target.casefold()
         if any(target_key == base or target_key.startswith(base + "/") for base in _PROTECTED_DIRECTORIES):
             return _deny(f"{target} is managed Codex configuration. Ask the project owner to change it.")
+        if is_guard_file(root, target):
+            return _deny(f"{target} can switch off a sk8r guard. Ask the project owner to change it.")
         for protected in ("sk8r.toml", policy.agreement):
             if target != protected and target_key == protected.casefold():
                 return _deny(f"{target} aliases owner-managed {protected}.")

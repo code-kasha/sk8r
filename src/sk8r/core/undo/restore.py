@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/undo.md
 """
 
@@ -15,7 +15,14 @@ from pathlib import Path
 
 from sk8r.core.errors import Sk8rError
 from sk8r.core.paths import assert_no_links_within
-from sk8r.core.safewrite.snapshot import FileSnapshot, clear_readonly, sha256_bytes, snapshot_file
+from sk8r.core.safewrite.snapshot import (
+    FileSnapshot,
+    clear_readonly,
+    read_regular_bytes,
+    sha256_bytes,
+    snapshot_file,
+)
+from sk8r.core.undo.line_endings import file_matches, find_append
 from sk8r.core.undo.models import UndoOutcome, UndoRecord, is_valid_sha256
 from sk8r.core.undo.verify import read_slice
 
@@ -80,7 +87,11 @@ def apply_created_undo(
         snap = snapshot_file(target, include_hash=True)
     except Sk8rError:
         return fail_outcome(rec, "it changed while sk8r was working")
-    if not snap.exists or not is_valid_sha256(rec.after_sha256) or snap.sha256 != rec.after_sha256:
+    if (
+        not snap.exists
+        or not is_valid_sha256(rec.after_sha256)
+        or not file_matches(target, snap.sha256, rec.after_sha256)
+    ):
         return fail_outcome(rec, "it has changed since")
     if before_replace_hook is not None:
         before_replace_hook(target)
@@ -99,6 +110,20 @@ def apply_created_undo(
     return UndoOutcome(record=rec, undone=True)
 
 
+def _length_before_append(rec: UndoRecord, target: Path, size: int) -> int | None:
+    assert rec.append_offset is not None and rec.append_length is not None and rec.append_sha256 is not None
+    if size == rec.append_offset + rec.append_length:
+        tail = read_slice(target, rec.append_offset, rec.append_length)
+        if len(tail) == rec.append_length and sha256_bytes(tail) == rec.append_sha256:
+            return rec.append_offset
+    try:
+        data = read_regular_bytes(target)
+    except (OSError, Sk8rError):
+        return None
+    found = find_append(data, rec.append_offset, rec.append_length, rec.append_sha256)
+    return found[1] if found is not None else None
+
+
 def apply_bounded_append_undo(
     project_root: Path,
     rec: UndoRecord,
@@ -106,20 +131,13 @@ def apply_bounded_append_undo(
     backup_path: Path | None,
     before_replace_hook: Callable[[Path], object] | None,
 ) -> UndoOutcome:
-    assert (
-        rec.append_offset is not None
-        and rec.append_length is not None
-        and rec.append_sha256 is not None
-    )
     try:
         assert_no_links_within(project_root, target, check_target=True)
         snap = snapshot_file(target, include_hash=False)
     except Sk8rError:
         return fail_outcome(rec, "it changed while sk8r was working", backup_path)
-    if not snap.exists or snap.size != rec.append_offset + rec.append_length:
-        return fail_outcome(rec, "it has changed since", backup_path)
-    tail_bytes = read_slice(target, rec.append_offset, rec.append_length)
-    if len(tail_bytes) != rec.append_length or sha256_bytes(tail_bytes) != rec.append_sha256:
+    keep = _length_before_append(rec, target, snap.size) if snap.exists else None
+    if keep is None:
         return fail_outcome(rec, "it has changed since", backup_path)
     if before_replace_hook is not None:
         before_replace_hook(target)
@@ -128,17 +146,12 @@ def apply_bounded_append_undo(
         recheck = snapshot_file(target, include_hash=False)
     except Sk8rError:
         return fail_outcome(rec, "it changed while sk8r was working", backup_path)
-    recheck_tail = (
-        read_slice(target, rec.append_offset, rec.append_length)
-        if recheck.matches_metadata(snap)
-        else b""
-    )
-    if len(recheck_tail) != rec.append_length or sha256_bytes(recheck_tail) != rec.append_sha256:
+    if not recheck.matches_metadata(snap) or _length_before_append(rec, target, recheck.size) != keep:
         return fail_outcome(rec, "it changed while sk8r was working", backup_path)
     clear_readonly(target)
     try:
         with target.open("r+b") as handle:
-            handle.truncate(rec.append_offset)
+            handle.truncate(keep)
             handle.flush()
             os.fsync(handle.fileno())
     except OSError as exc:

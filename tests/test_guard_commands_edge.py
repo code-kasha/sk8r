@@ -1,0 +1,205 @@
+"""
+Written by: Gemini 4 Neon
+Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
+Date: 2026-12-24
+Docs: src/sk8r/docs/code/guard.md
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from typing import Any
+
+from sk8r.guard.commands import check_command
+
+_MANAGED = (".claude/settings.json", ".claude/settings.local.json", ".claude/skills/sk8r/SKILL.md")
+_POLICY = """schema_version = 1
+[agents]
+lead = "lead-model"
+agreement = "docs/RULES.md"
+[teammates.lead-model]
+model = "lead-model"
+"""
+
+
+def _git(cwd: Path, *args: str) -> None:
+    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
+    subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
+
+
+def _make_repo(root: Path) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    _git(root, "init", "-q")
+    (root / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
+    (root / "docs").mkdir(exist_ok=True)
+    (root / "docs" / "RULES.md").write_text("# Rules\n", encoding="utf-8")
+    (root / "build").mkdir(exist_ok=True)
+    (root / "build" / "out.txt").write_text("x", encoding="utf-8")
+    (root / ".claude" / "skills" / "sk8r").mkdir(parents=True, exist_ok=True)
+    (root / ".claude" / "settings.json").write_text("{}", encoding="utf-8")
+    _git(root, "add", "sk8r.toml", "docs/RULES.md")
+    _git(root, "commit", "-q", "-m", "init")
+    return root
+
+
+class GuardCommandsEdgeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        self.repo = _make_repo(self.base / "repo")
+        self.other = _make_repo(self.base / "other")
+
+    def _check(self, cmd: str, *, shell: str = "bash", cwd: Path | None = None) -> tuple[bool, str, str]:
+        decision = check_command(
+            cmd,
+            shell=shell,
+            cwd=cwd or self.repo,
+            project_root=self.repo,
+            protected_files=_MANAGED,
+        )
+        return decision.allowed, decision.code, decision.reason
+
+    def test_group_a_bash_bypasses_are_stopped(self) -> None:
+        heredoc_cmd = "git commit -m \"$(cat <<'EOF'\nIt's fine\nEOF\n)\" && rm -rf .git"
+        cases = [
+            "(cd build && ls); rm -rf *",
+            "pushd build; ls; popd; rm -rf *",
+            "cd build && cd - && rm -rf *",
+            "rm -rf {build,.git}",
+            "rm -rf .{git,cache}",
+            "if rm -rf .git; then echo ok; fi",
+            "elif rm -rf .git; then echo ok; fi",
+            "while rm -rf .git; do break; done",
+            "until rm -rf .git; do break; done",
+            "! rm -rf .git",
+            "if ! rm -rf .git; then echo ok; fi",
+            heredoc_cmd,
+            "bash -ec 'rm -rf .git'",
+            "sh -euxc 'rm -rf .git'",
+            'eval "rm -rf .git"',
+            "env -S 'rm -rf .git'",
+            "echo .git | xargs sudo rm -rf",
+            "echo .git | xargs bash -c 'rm -rf \"$1\"' _",
+            "cmd //c rd /s /q .git",
+            "mv -t.git a.txt",
+            "mv -ft .git a.txt",
+            "find -L .. -delete",
+            "rm -rf build/*/../../.git",
+        ]
+        for cmd in cases:
+            with self.subTest(cmd=cmd):
+                allowed, _, _ = self._check(cmd, shell="bash")
+                self.assertFalse(allowed)
+
+    def test_group_a_powershell_bypasses_are_stopped(self) -> None:
+        root_str = str(self.repo)
+        cases = [
+            "Push-Location build; ls; Pop-Location; Remove-Item * -Recurse",
+            "Remove-Item -Path:.git -Recurse",
+            "Remove-Item -LiteralPath:.git -Recurse",
+            "Remove-Item -Pa .git",
+            "Move-Item -Path a.txt -Destination:sk8r.toml",
+            "Remove-Item ('.git') -Recurse",
+            "Remove-Item (Join-Path $PWD .git)",
+            "Remove-Item (Get-Item .git).FullName",
+            "$x = Remove-Item .git -Recurse",
+            "foreach ($d in Get-ChildItem) { Remove-Item $d }",
+            "Move-Item -Path a.txt, sk8r.toml -Destination docs/",
+            "powershell -Command Remove-Item .git -Recurse",
+            "pwsh -Command Remove-Item .git -Recurse",
+            'iex "Remove-Item .git"',
+            'Invoke-Expression "Remove-Item .git"',
+            f"Remove-Item Microsoft.PowerShell.Core\\FileSystem::{root_str} -Recurse",
+        ]
+        for cmd in cases:
+            with self.subTest(cmd=cmd):
+                allowed, _, _ = self._check(cmd, shell="powershell")
+                self.assertFalse(allowed)
+
+    def test_group_b_everyday_commands_are_allowed(self) -> None:
+        bash_ok = [
+            "mv x . 2>/dev/null",
+            "rm -rf build >/dev/null 2>&1",
+            "find . -name '*.pyc' -delete",
+            "find . -name __pycache__ -type d -exec rm -rf {} +",
+            "mv build/* .",
+            'bash -c "echo $UNKNOWN"',
+            "rm -rf ../*/build",
+        ]
+        for cmd in bash_ok:
+            with self.subTest(shell="bash", cmd=cmd):
+                allowed, code, reason = self._check(cmd, shell="bash")
+                self.assertTrue(allowed, f"{code}: {reason}")
+
+        ps_ok = [
+            "Remove-Item build -Recurse 2>$null",
+            "Remove-Item build -Recurse -Confirm:$false",
+            "Remove-Item @('build/a','build/b')",
+        ]
+        for cmd in ps_ok:
+            with self.subTest(shell="powershell", cmd=cmd):
+                allowed, code, reason = self._check(cmd, shell="powershell")
+                self.assertTrue(allowed, f"{code}: {reason}")
+
+    def test_group_b_safety_boundaries_remain_closed(self) -> None:
+        bash_no = [
+            "find . -name '*.md' -delete",
+            "find . -name '.git' -delete",
+            "find . -name 'docs' -delete",
+            "find . -name '*.pyc' -o -name '.git' -delete",
+            "find . -name '*.pyc' -exec rm -rf .git {} +",
+            "mv build/* .git",
+            "cd build || rm -rf *",
+            "cd build || exit 1; rm -rf *",
+            "rm -rf ../*/.git",
+            "rm -rf ../*/sk8r.toml",
+            'bash -c "rm -rf $UNKNOWN"',
+        ]
+        for cmd in bash_no:
+            with self.subTest(shell="bash", cmd=cmd):
+                allowed, _, _ = self._check(cmd, shell="bash")
+                self.assertFalse(allowed)
+
+    def test_group_c_limits_and_odd_inputs(self) -> None:
+        cases = [
+            "cd a; cd b; cd c; cd d; cd e; cd f; cd g; cd h; cd i; cd j; cd k; cd l; rm -rf build",
+            "rm -f " + " ".join(f"build/f{i}" for i in range(60000)),
+            "rm -f " + " ".join(f"build/f{i}*" for i in range(3000)),
+            "rm -rf " + "a" * 2_000_000,
+        ]
+        for idx, cmd in enumerate(cases):
+            with self.subTest(case=idx):
+                start = time.perf_counter()
+                allowed, code, _ = self._check(cmd, shell="bash")
+                elapsed = time.perf_counter() - start
+                self.assertFalse(allowed)
+                self.assertEqual(code, "unclear_command_target")
+                self.assertLess(elapsed, 1.0)
+
+        for bad_shell, bad_cwd in ((None, self.repo), (123, self.repo), ("bash", None), ("bash", 123)):
+            with self.subTest(shell=bad_shell, cwd=bad_cwd):
+                any_shell: Any = bad_shell
+                any_cwd: Any = bad_cwd
+                decision = check_command("rm -rf .git", shell=any_shell, cwd=any_cwd)
+                self.assertFalse(decision.allowed)
+
+    def test_git_objects_wildcard_reports_project_git_history(self) -> None:
+        allowed, code, reason = self._check("rm -rf .git/objects/*", shell="bash")
+        self.assertFalse(allowed)
+        self.assertEqual(code, "protected_command_target")
+        self.assertIn("project's Git history", reason)
+        self.assertNotIn("another sk8r project", reason)
+        if os.name == "nt":
+            allowed_ps, _, reason_ps = self._check("Remove-Item .git\\objects\\*", shell="powershell")
+            self.assertFalse(allowed_ps)
+            self.assertIn("project's Git history", reason_ps)
+
+
+if __name__ == "__main__":
+    unittest.main()
