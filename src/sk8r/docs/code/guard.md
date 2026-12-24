@@ -51,12 +51,15 @@ print(decision.allowed, decision.code, decision.reason)
 | `evaluate_target_path` | `policy/paths.py` | GUARD-D2 |
 | `check_guard` | `policy/evaluate.py` | GUARD-D2, GUARD-D3 |
 | `Token` | `commands/tokens.py` | GUARD-D5 |
+| `UNKNOWN` | `commands/tokens.py` | GUARD-D5 |
+| `VARIABLE` | `commands/tokens.py` | GUARD-D5 |
 | `tokenize` | `commands/tokens.py` | GUARD-D5 |
 | `ProtectedContext` | `commands/context.py` | GUARD-D5 |
 | `build_protected_context` | `commands/context.py` | GUARD-D5 |
 | `normalize_shell_path` | `commands/context.py` | GUARD-D5 |
 | `evaluate_command_target` | `commands/targets.py` | GUARD-D5 |
 | `check_command` | `commands/evaluate.py` | GUARD-D5 |
+| `WATCH_STATE_FILE` | `watch.py` | GUARD-D6 |
 | `snapshot_rule_files` | `watch.py` | GUARD-D6 |
 | `record_rule_state` | `watch.py` | GUARD-D6 |
 | `check_rule_changes` | `watch.py` | GUARD-D6 |

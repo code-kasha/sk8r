@@ -18,15 +18,15 @@ from sk8r.guard.commands.targets import evaluate_command_target
 from sk8r.guard.commands.tokens import UNKNOWN
 from sk8r.guard.models import GuardDecision
 
-ASSIGN_RE = re.compile(r"^([A-Za-z_]\w*)=(.*)$")
-BASH_DELETE = frozenset({"rm", "rmdir", "unlink", "shred"})
-BASH_MOVE = frozenset({"mv"})
-PS_DELETE = frozenset({"remove-item", "ri", "rm", "rmdir", "del", "erase", "rd"})
-PS_MOVE = frozenset({"move-item", "mi", "mv", "move"})
-PS_RENAME = frozenset({"rename-item", "rni", "ren"})
-CMD_DELETE = frozenset({"del", "erase", "rd", "rmdir"})
-CMD_MOVE = frozenset({"move", "ren", "rename"})
-SHELLS = frozenset({"bash", "sh", "dash", "zsh", "pwsh", "powershell", "cmd", "cmd.exe"})
+_ASSIGN_RE = re.compile(r"^([A-Za-z_]\w*)=(.*)$")
+_BASH_DELETE = frozenset({"rm", "rmdir", "unlink", "shred"})
+_BASH_MOVE = frozenset({"mv"})
+_PS_DELETE = frozenset({"remove-item", "ri", "rm", "rmdir", "del", "erase", "rd"})
+_PS_MOVE = frozenset({"move-item", "mi", "mv", "move"})
+_PS_RENAME = frozenset({"rename-item", "rni", "ren"})
+_CMD_DELETE = frozenset({"del", "erase", "rd", "rmdir"})
+_CMD_MOVE = frozenset({"move", "ren", "rename"})
+_SHELLS = frozenset({"bash", "sh", "dash", "zsh", "pwsh", "powershell", "cmd", "cmd.exe"})
 _PS_VALUE_FLAGS = frozenset(
     {"-path", "-literalpath", "-destination", "-newname", "-filter", "-include", "-exclude", "-erroraction", "-ea"}
 )
@@ -40,7 +40,7 @@ _WRAPPER_ARG_FLAGS = {
 
 
 @dataclass
-class CommandState:
+class _CommandState:
     shell: str
     ctx: ProtectedContext
     cwds: list[Path | None]
@@ -48,7 +48,7 @@ class CommandState:
     depth: int = 0
 
 
-def cmd_name(raw: str, *, powershell: bool) -> str:
+def _cmd_name(raw: str, *, powershell: bool) -> str:
     cleaned = raw.strip()
     if powershell and "\\" in cleaned:
         cleaned = cleaned.rsplit("\\", 1)[-1]
@@ -60,7 +60,7 @@ def cmd_name(raw: str, *, powershell: bool) -> str:
     return name
 
 
-def unclear_decision(reason: str) -> GuardDecision:
+def _unclear_decision(reason: str) -> GuardDecision:
     return GuardDecision(
         allowed=False,
         code="unclear_command_target",
@@ -69,9 +69,9 @@ def unclear_decision(reason: str) -> GuardDecision:
     )
 
 
-def check_targets(
+def _check_targets(
     raw_targets: Iterable[str],
-    state: CommandState,
+    state: _CommandState,
     *,
     is_destination: bool = False,
 ) -> GuardDecision | None:
@@ -85,12 +85,12 @@ def check_targets(
     return None
 
 
-def check_move(sources: list[str], destination: str | None, state: CommandState) -> GuardDecision | None:
-    issue = check_targets(sources, state, is_destination=False)
+def _check_move(sources: list[str], destination: str | None, state: _CommandState) -> GuardDecision | None:
+    issue = _check_targets(sources, state, is_destination=False)
     if issue is not None or destination is None:
         return issue
     if UNKNOWN in destination:
-        return check_targets([destination], state, is_destination=True)
+        return _check_targets([destination], state, is_destination=True)
     for cwd in state.cwds:
         dst_path = normalize_shell_path(destination, shell=state.shell, cwd=cwd)
         if dst_path is not None and (destination.endswith(("/", "\\")) or dst_path.is_dir()):
@@ -113,7 +113,7 @@ def check_move(sources: list[str], destination: str | None, state: CommandState)
     return None
 
 
-def check_bash_mv(args: list[str], state: CommandState) -> GuardDecision | None:
+def _check_bash_mv(args: list[str], state: _CommandState) -> GuardDecision | None:
     target_dir: str | None = None
     no_target_dir = False
     operands: list[str] = []
@@ -136,16 +136,16 @@ def check_bash_mv(args: list[str], state: CommandState) -> GuardDecision | None:
             operands.append(arg)
         idx += 1
     if target_dir is not None:
-        return check_move(operands, target_dir, state)
+        return _check_move(operands, target_dir, state)
     if len(operands) < 2:
-        return check_targets(operands, state)
+        return _check_targets(operands, state)
     if no_target_dir:
-        issue = check_targets(operands[:-1], state)
-        return issue or check_targets([operands[-1]], state, is_destination=True)
-    return check_move(operands[:-1], operands[-1], state)
+        issue = _check_targets(operands[:-1], state)
+        return issue or _check_targets([operands[-1]], state, is_destination=True)
+    return _check_move(operands[:-1], operands[-1], state)
 
 
-def check_find(args: list[str], state: CommandState) -> GuardDecision | None:
+def _check_find(args: list[str], state: _CommandState) -> GuardDecision | None:
     starts: list[str] = []
     idx = 0
     while idx < len(args) and not args[idx].startswith(("-", "(", "!")):
@@ -159,14 +159,14 @@ def check_find(args: list[str], state: CommandState) -> GuardDecision | None:
         if token == "-delete":
             destructive = True
         elif token in ("-exec", "-execdir", "-ok", "-okdir") and idx + 1 < len(args):
-            inner = cmd_name(args[idx + 1], powershell=False)
-            if inner in BASH_DELETE or inner in BASH_MOVE:
+            inner = _cmd_name(args[idx + 1], powershell=False)
+            if inner in _BASH_DELETE or inner in _BASH_MOVE:
                 destructive = True
         idx += 1
-    return check_targets(starts, state) if destructive else None
+    return _check_targets(starts, state) if destructive else None
 
 
-def check_ps_cmd(name: str, args: list[str], state: CommandState, *, piped: bool) -> GuardDecision | None:
+def _check_ps_cmd(name: str, args: list[str], state: _CommandState, *, piped: bool) -> GuardDecision | None:
     sources: list[str] = []
     destination: str | None = None
     positional: list[str] = []
@@ -187,27 +187,27 @@ def check_ps_cmd(name: str, args: list[str], state: CommandState, *, piped: bool
         else:
             positional.append(arg)
         idx += 1
-    if name in PS_DELETE:
+    if name in _PS_DELETE:
         targets = sources + positional
         if not targets and piped:
-            return unclear_decision("The targets for Remove-Item come through a pipeline and are not clear.")
-        return check_targets(targets, state)
-    if name in PS_MOVE:
+            return _unclear_decision("The targets for Remove-Item come through a pipeline and are not clear.")
+        return _check_targets(targets, state)
+    if name in _PS_MOVE:
         if not sources and positional:
             if destination is None and len(positional) >= 2:
                 sources, destination = positional[:-1], positional[-1]
             else:
                 sources = positional
         if not sources and piped:
-            return unclear_decision("The targets for Move-Item come through a pipeline and are not clear.")
-        return check_move(sources, destination, state)
+            return _unclear_decision("The targets for Move-Item come through a pipeline and are not clear.")
+        return _check_move(sources, destination, state)
     if not sources and positional:
         sources = [positional[0]]
         if destination is None and len(positional) >= 2:
             destination = positional[1]
     if not sources and piped:
-        return unclear_decision("The targets for Rename-Item come through a pipeline and are not clear.")
-    issue = check_targets(sources, state)
+        return _unclear_decision("The targets for Rename-Item come through a pipeline and are not clear.")
+    issue = _check_targets(sources, state)
     if issue is not None or destination is None or not sources:
         return issue
     for src in sources:
@@ -223,17 +223,17 @@ def check_ps_cmd(name: str, args: list[str], state: CommandState, *, piped: bool
     return None
 
 
-def unwrap_command(words: list[str], state: CommandState) -> tuple[list[str], GuardDecision | None]:
+def _unwrap_command(words: list[str], state: _CommandState) -> tuple[list[str], GuardDecision | None]:
     idx = 0
     while idx < len(words):
         word = words[idx]
-        if state.shell == "bash" and ASSIGN_RE.match(word):
+        if state.shell == "bash" and _ASSIGN_RE.match(word):
             idx += 1
             continue
         if state.shell == "powershell" and word in ("&", "."):
             idx += 1
             continue
-        low = cmd_name(word, powershell=state.shell == "powershell")
+        low = _cmd_name(word, powershell=state.shell == "powershell")
         if low in ("command", "nohup", "time", "exec", "builtin"):
             idx += 1
             while idx < len(words) and words[idx].startswith("-"):
@@ -246,7 +246,7 @@ def unwrap_command(words: list[str], state: CommandState) -> tuple[list[str], Gu
                 cur = words[idx]
                 if cur in arg_flags:
                     idx += 2
-                elif cur.startswith("-") or (low == "env" and ASSIGN_RE.match(cur)):
+                elif cur.startswith("-") or (low == "env" and _ASSIGN_RE.match(cur)):
                     idx += 1
                 else:
                     break
@@ -263,9 +263,9 @@ def unwrap_command(words: list[str], state: CommandState) -> tuple[list[str], Gu
             while idx < len(words) and words[idx].startswith("-"):
                 idx += 2 if words[idx] in ("-I", "-n", "-P", "-d", "-L", "-s") else 1
             if idx < len(words):
-                inner = cmd_name(words[idx], powershell=False)
-                if inner in BASH_DELETE or inner in BASH_MOVE:
-                    return [], unclear_decision(f"Targets passed through `xargs {inner}` are not clear.")
+                inner = _cmd_name(words[idx], powershell=False)
+                if inner in _BASH_DELETE or inner in _BASH_MOVE:
+                    return [], _unclear_decision(f"Targets passed through `xargs {inner}` are not clear.")
             return [], None
         break
     return words[idx:], None

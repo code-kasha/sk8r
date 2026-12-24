@@ -26,7 +26,7 @@ class Token:
     quoted: bool = False
 
 
-class TokenReader:
+class _TokenReader:
     def __init__(self, text: str, *, powershell: bool) -> None:
         self.text = text.replace(UNKNOWN, "").replace(VARIABLE, "").replace("\r\n", "\n")
         self.powershell = powershell
@@ -238,4 +238,4 @@ class TokenReader:
 
 
 def tokenize(text: str, *, powershell: bool) -> list[Token]:
-    return TokenReader(text, powershell=powershell).read()
+    return _TokenReader(text, powershell=powershell).read()

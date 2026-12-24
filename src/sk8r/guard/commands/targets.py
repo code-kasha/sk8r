@@ -14,11 +14,11 @@ from pathlib import Path
 
 from sk8r.guard.commands.context import (
     ProtectedContext,
-    is_ancestor,
-    is_non_fs_provider,
+    _is_ancestor,
+    _is_non_fs_provider,
+    _same_path,
+    _strip_extended_prefix,
     normalize_shell_path,
-    same_path,
-    strip_extended_prefix,
 )
 from sk8r.guard.commands.tokens import UNKNOWN
 from sk8r.guard.models import GuardDecision
@@ -48,9 +48,9 @@ def _unclear(reason: str, target: str) -> GuardDecision:
 
 
 def _is_git_history_path(path: Path, git_dir: Path) -> bool:
-    if is_ancestor(path, git_dir):
+    if _is_ancestor(path, git_dir):
         return True
-    if not is_ancestor(git_dir, path):
+    if not _is_ancestor(git_dir, path):
         return False
     try:
         rel = path.relative_to(git_dir)
@@ -76,9 +76,9 @@ def _other_sk8r_project_issue(
     is_destination: bool,
 ) -> GuardDecision | None:
     resolved = path.resolve(strict=False)
-    if not ctx.project_in_temp and is_ancestor(ctx.temp_root, resolved):
+    if not ctx.project_in_temp and _is_ancestor(ctx.temp_root, resolved):
         return None
-    if ctx.project_root is not None and same_path(resolved, ctx.project_root):
+    if ctx.project_root is not None and _same_path(resolved, ctx.project_root):
         return None
     if not is_destination and resolved.is_dir() and os.path.lexists(resolved / "sk8r.toml"):
         return _stop(f"`{raw}` is another sk8r project and cannot be deleted or moved.", raw)
@@ -101,21 +101,21 @@ def _check_exact_path(
 ) -> GuardDecision | None:
     candidates = [path]
     resolved = path.resolve(strict=False)
-    if not same_path(resolved, path):
+    if not _same_path(resolved, path):
         candidates.append(resolved)
     for candidate in candidates:
         if ctx.project_root is not None:
-            if not is_destination and is_ancestor(candidate, ctx.project_root):
+            if not is_destination and _is_ancestor(candidate, ctx.project_root):
                 return _stop(f"`{raw}` would delete or move the project folder.", raw)
             for git_dir in ctx.git_dirs:
                 if _is_git_history_path(candidate, git_dir):
                     return _stop(f"`{raw}` targets the project's Git history.", raw)
             for protected in ctx.protected_files:
-                if same_path(candidate, protected):
+                if _same_path(candidate, protected):
                     return _stop(f"`{raw}` targets the owner-managed file `{protected.name}`.", raw)
             if not is_destination:
                 for holder in ctx.protected_holders:
-                    if same_path(candidate, holder):
+                    if _same_path(candidate, holder):
                         return _stop(f"`{raw}` holds owner-managed sk8r files.", raw)
         other_issue = _other_sk8r_project_issue(candidate, ctx, raw, is_destination=is_destination)
         if other_issue is not None:
@@ -169,12 +169,12 @@ def _check_wildcard(
         return _unclear(f"The target folder for `{raw}` is not clear.", raw)
     tail = tuple(parts[first_glob:])
     if ctx.project_root is not None:
-        if (same_path(base, ctx.project_root) or is_ancestor(base, ctx.project_root)) and _wildcard_matches_path(
+        if (_same_path(base, ctx.project_root) or _is_ancestor(base, ctx.project_root)) and _wildcard_matches_path(
             base, tail, ctx.project_root
         ):
             return _stop(f"`{raw}` matches the project folder.", raw)
         for git_dir in ctx.git_dirs:
-            if same_path(base, git_dir):
+            if _same_path(base, git_dir):
                 for entry in ("objects", "refs", "HEAD", "packed-refs"):
                     if _wildcard_matches_path(base, tail, git_dir / entry):
                         return _stop(f"`{raw}` matches the project's Git history.", raw)
@@ -205,7 +205,7 @@ def evaluate_command_target(
 ) -> GuardDecision | None:
     if not raw_path or not raw_path.strip():
         return None
-    if shell == "powershell" and is_non_fs_provider(raw_path):
+    if shell == "powershell" and _is_non_fs_provider(raw_path):
         return None
     if UNKNOWN in raw_path:
         segments = re.split(r"[\\/]+", raw_path)
@@ -219,7 +219,7 @@ def evaluate_command_target(
         if prefix_path is None:
             return _unclear("The command deletes or moves a target whose path is not clear.", raw_path)
         return _check_exact_path(prefix_path, ctx, prefix_raw, is_destination=False)
-    cleaned = strip_extended_prefix(raw_path.strip())
+    cleaned = _strip_extended_prefix(raw_path.strip())
     if any(char in cleaned for char in _GLOB_CHARS):
         return _check_wildcard(cleaned, cwd=cwd, shell=shell, ctx=ctx)
     normalized = normalize_shell_path(cleaned, shell=shell, cwd=cwd)

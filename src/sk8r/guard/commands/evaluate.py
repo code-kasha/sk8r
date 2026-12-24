@@ -15,24 +15,24 @@ from pathlib import Path
 
 from sk8r.guard.commands.context import build_protected_context, normalize_shell_path
 from sk8r.guard.commands.handlers import (
-    ASSIGN_RE,
-    BASH_DELETE,
-    BASH_MOVE,
-    CMD_DELETE,
-    CMD_MOVE,
-    PS_DELETE,
-    PS_MOVE,
-    PS_RENAME,
-    SHELLS,
-    CommandState,
-    check_bash_mv,
-    check_find,
-    check_move,
-    check_ps_cmd,
-    check_targets,
-    cmd_name,
-    unclear_decision,
-    unwrap_command,
+    _ASSIGN_RE,
+    _BASH_DELETE,
+    _BASH_MOVE,
+    _CMD_DELETE,
+    _CMD_MOVE,
+    _PS_DELETE,
+    _PS_MOVE,
+    _PS_RENAME,
+    _SHELLS,
+    _check_bash_mv,
+    _check_find,
+    _check_move,
+    _check_ps_cmd,
+    _check_targets,
+    _cmd_name,
+    _CommandState,
+    _unclear_decision,
+    _unwrap_command,
 )
 from sk8r.guard.commands.tokens import UNKNOWN, VARIABLE, Token, tokenize
 from sk8r.guard.models import GuardDecision
@@ -84,9 +84,9 @@ def _expand(
     return tuple(prefix + tail for prefix in results)
 
 
-def _check_subshell_command(name: str, args: list[str], state: CommandState) -> GuardDecision | None:
+def _check_subshell_command(name: str, args: list[str], state: _CommandState) -> GuardDecision | None:
     if state.depth >= 4:
-        return unclear_decision("Nested shell command is too deep to verify.")
+        return _unclear_decision("Nested shell command is too deep to verify.")
     inner_shell = "powershell" if name in ("pwsh", "powershell") else ("cmd" if name == "cmd" else "bash")
     script: str | None = None
     idx = 0
@@ -104,8 +104,8 @@ def _check_subshell_command(name: str, args: list[str], state: CommandState) -> 
     if script is None:
         return None
     if UNKNOWN in script:
-        return unclear_decision(f"The command passed to `{name}` contains an unknown value.")
-    sub = CommandState(
+        return _unclear_decision(f"The command passed to `{name}` contains an unknown value.")
+    sub = _CommandState(
         shell="powershell" if inner_shell == "cmd" else inner_shell,
         ctx=state.ctx,
         cwds=list(state.cwds),
@@ -115,7 +115,7 @@ def _check_subshell_command(name: str, args: list[str], state: CommandState) -> 
     return _eval_script(script, sub, cmd_mode=inner_shell == "cmd")
 
 
-def _update_cwd(target_raw: str | None, sep: str, state: CommandState) -> None:
+def _update_cwd(target_raw: str | None, sep: str, state: _CommandState) -> None:
     if target_raw is None:
         if state.shell == "bash":
             state.cwds = [Path.home()]
@@ -148,7 +148,7 @@ def _update_cwd(target_raw: str | None, sep: str, state: CommandState) -> None:
 def _eval_statement(
     tokens: list[Token],
     sep: str,
-    state: CommandState,
+    state: _CommandState,
     *,
     piped: bool,
     cmd_mode: bool,
@@ -156,14 +156,14 @@ def _eval_statement(
     powershell = state.shell == "powershell"
     for tok in tokens:
         for nested in tok.nested:
-            sub = CommandState(state.shell, state.ctx, list(state.cwds), dict(state.env), state.depth + 1)
+            sub = _CommandState(state.shell, state.ctx, list(state.cwds), dict(state.env), state.depth + 1)
             issue = _eval_script(nested, sub, cmd_mode=False)
             if issue is not None:
                 return issue
     words = [tok.text for tok in tokens if not tok.operator]
     if not words:
         return None
-    if not powershell and len(words) == 1 and (match := ASSIGN_RE.match(words[0])):
+    if not powershell and len(words) == 1 and (match := _ASSIGN_RE.match(words[0])):
         state.env[match.group(1)] = _expand(match.group(2), state.env, state.cwds, powershell=False)
         return None
     if powershell and len(words) >= 3 and words[0].startswith(VARIABLE) and words[1] == "=":
@@ -177,30 +177,30 @@ def _eval_statement(
     expanded_words: list[str] = []
     for word in words:
         expanded_words.extend(_expand(word, state.env, state.cwds, powershell=powershell))
-    cmd_words, wrap_issue = unwrap_command(expanded_words, state)
+    cmd_words, wrap_issue = _unwrap_command(expanded_words, state)
     if wrap_issue is not None or not cmd_words:
         return wrap_issue
 
-    name = cmd_name(cmd_words[0], powershell=powershell or cmd_mode)
+    name = _cmd_name(cmd_words[0], powershell=powershell or cmd_mode)
     args = cmd_words[1:]
     if name in ("cd", "chdir", "set-location", "sl", "pushd"):
         target = next((a for a in args if not a.startswith("-")), None)
         _update_cwd(target, sep, state)
         return None
-    if name in SHELLS:
+    if name in _SHELLS:
         return _check_subshell_command(name, args, state)
     if cmd_mode:
         operands = [a for a in args if not a.startswith("/")]
-        if name in CMD_DELETE:
-            return check_targets(operands, state)
-        if name in CMD_MOVE:
-            return check_move(operands[:-1], operands[-1] if len(operands) >= 2 else None, state)
+        if name in _CMD_DELETE:
+            return _check_targets(operands, state)
+        if name in _CMD_MOVE:
+            return _check_move(operands[:-1], operands[-1] if len(operands) >= 2 else None, state)
         return None
     if powershell:
-        if name in PS_DELETE or name in PS_MOVE or name in PS_RENAME:
-            return check_ps_cmd(name, args, state, piped=piped)
+        if name in _PS_DELETE or name in _PS_MOVE or name in _PS_RENAME:
+            return _check_ps_cmd(name, args, state, piped=piped)
         return None
-    if name in BASH_DELETE:
+    if name in _BASH_DELETE:
         operands, stop = [], False
         for arg in args:
             if not stop and arg == "--":
@@ -209,15 +209,15 @@ def _eval_statement(
                 continue
             else:
                 operands.append(arg)
-        return check_targets(operands, state)
-    if name in BASH_MOVE:
-        return check_bash_mv(args, state)
+        return _check_targets(operands, state)
+    if name in _BASH_MOVE:
+        return _check_bash_mv(args, state)
     if name == "find":
-        return check_find(args, state)
+        return _check_find(args, state)
     return None
 
 
-def _eval_script(script: str, state: CommandState, *, cmd_mode: bool) -> GuardDecision | None:
+def _eval_script(script: str, state: _CommandState, *, cmd_mode: bool) -> GuardDecision | None:
     powershell = state.shell == "powershell"
     tokens = tokenize(script, powershell=powershell)
     idx, piped = 0, False
@@ -282,7 +282,7 @@ def check_command(
     try:
         ctx = build_protected_context(cwd, project_root=project_root, protected_files=protected_files)
         resolved_cwd = cwd.resolve(strict=False)
-        state = CommandState(
+        state = _CommandState(
             shell=norm_shell,
             ctx=ctx,
             cwds=[resolved_cwd],
@@ -290,7 +290,7 @@ def check_command(
         )
         issue = _eval_script(command, state, cmd_mode=False)
     except (OSError, ValueError, RuntimeError, RecursionError):
-        return unclear_decision("Could not safely read this command.")
+        return _unclear_decision("Could not safely read this command.")
     if issue is not None:
         return issue
     return GuardDecision(allowed=True, code="ok", reason="Command check passed.")

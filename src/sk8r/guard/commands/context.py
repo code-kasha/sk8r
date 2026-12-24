@@ -29,13 +29,13 @@ class ProtectedContext:
     project_in_temp: bool
 
 
-def norm_key(path: Path) -> str:
+def _norm_key(path: Path) -> str:
     text = os.path.normpath(str(path))
     return text.casefold() if os.name == "nt" else text
 
 
-def same_path(left: Path, right: Path) -> bool:
-    if norm_key(left) == norm_key(right):
+def _same_path(left: Path, right: Path) -> bool:
+    if _norm_key(left) == _norm_key(right):
         return True
     try:
         return os.path.samefile(left, right)
@@ -43,13 +43,13 @@ def same_path(left: Path, right: Path) -> bool:
         return False
 
 
-def is_ancestor(ancestor: Path, descendant: Path) -> bool:
-    if same_path(ancestor, descendant):
+def _is_ancestor(ancestor: Path, descendant: Path) -> bool:
+    if _same_path(ancestor, descendant):
         return True
-    return any(same_path(ancestor, parent) for parent in descendant.parents)
+    return any(_same_path(ancestor, parent) for parent in descendant.parents)
 
 
-def strip_extended_prefix(raw: str) -> str:
+def _strip_extended_prefix(raw: str) -> str:
     if os.name != "nt":
         return raw
     normalized = raw.replace("/", "\\")
@@ -60,7 +60,7 @@ def strip_extended_prefix(raw: str) -> str:
     return raw
 
 
-def is_non_fs_provider(raw: str) -> bool:
+def _is_non_fs_provider(raw: str) -> bool:
     text = raw.strip()
     if text.lower().startswith("filesystem::"):
         return False
@@ -109,7 +109,7 @@ def _collect_git_dirs(root: Path) -> tuple[Path, ...]:
                     found.append(common.resolve(strict=False))
     deduped: list[Path] = []
     for item in found:
-        if not any(same_path(item, existing) for existing in deduped):
+        if not any(_same_path(item, existing) for existing in deduped):
             deduped.append(item)
     return tuple(deduped)
 
@@ -129,9 +129,9 @@ def build_protected_context(
     protected_files: Iterable[str] = (),
 ) -> ProtectedContext:
     root = (
-        Path(strip_extended_prefix(str(project_root))).resolve(strict=False)
+        Path(_strip_extended_prefix(str(project_root))).resolve(strict=False)
         if project_root is not None
-        else _find_project_root(Path(strip_extended_prefix(str(cwd))))
+        else _find_project_root(Path(_strip_extended_prefix(str(cwd))))
     )
     temp_root = Path(tempfile.gettempdir()).resolve(strict=False)
     if root is None:
@@ -149,8 +149,8 @@ def build_protected_context(
         file_path = root.joinpath(*clean.split("/"))
         files.append(file_path)
         current = file_path.parent
-        while is_ancestor(root, current) and not same_path(current, root):
-            if not any(same_path(current, item) for item in holders):
+        while _is_ancestor(root, current) and not _same_path(current, root):
+            if not any(_same_path(current, item) for item in holders):
                 holders.append(current)
             current = current.parent
     return ProtectedContext(
@@ -159,7 +159,7 @@ def build_protected_context(
         protected_files=tuple(files),
         protected_holders=tuple(holders),
         temp_root=temp_root,
-        project_in_temp=is_ancestor(temp_root, root),
+        project_in_temp=_is_ancestor(temp_root, root),
     )
 
 
@@ -170,9 +170,9 @@ def normalize_shell_path(raw: str, *, shell: str, cwd: Path | None) -> Path | No
     if shell == "powershell":
         if text.lower().startswith("filesystem::"):
             text = text[12:]
-        elif is_non_fs_provider(text):
+        elif _is_non_fs_provider(text):
             return None
-    text = strip_extended_prefix(text)
+    text = _strip_extended_prefix(text)
     if text == "~" or text.startswith(("~/", "~\\")):
         rest = text[2:] if len(text) > 2 else ""
         base = Path.home()
