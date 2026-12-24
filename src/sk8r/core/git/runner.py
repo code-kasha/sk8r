@@ -17,6 +17,9 @@ from pathlib import Path
 from sk8r.core.errors import GitError
 from sk8r.core.git.guard import BASE_GIT_OVERRIDES
 from sk8r.core.git.models import RepoInfo
+from sk8r.core.programs import find_program
+
+_GIT_MISSING = "sk8r: Git isn't installed, or isn't on PATH outside this project. Install Git 2.15 or later."
 
 _nohooks_dir: Path | None = None
 
@@ -85,7 +88,7 @@ def sanitized_git_env() -> dict[str, str]:
     return env
 
 
-def probe_safe_host_config(*, timeout: float = 5.0) -> tuple[tuple[str, str], ...]:
+def probe_safe_host_config(*, project: Path, timeout: float = 5.0) -> tuple[tuple[str, str], ...]:
     env = _base_allowlisted_env()
     for passthrough in ("GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL"):
         val = os.environ.get(passthrough)
@@ -93,14 +96,14 @@ def probe_safe_host_config(*, timeout: float = 5.0) -> tuple[tuple[str, str], ..
             env[passthrough] = val
     hooks_dir = empty_hooks_dir()
     env["GIT_CEILING_DIRECTORIES"] = str(Path(hooks_dir).parent)
-    cmd = [
-        "git",
+    args = [
         "-c", f"core.hooksPath={hooks_dir}",
         *BASE_GIT_OVERRIDES,
         "config", "--includes", "--null", "--get-regexp", _SAFE_HOST_CONFIG_REGEX,
     ]
     proc = exec_git_raw(
-        cmd,
+        args,
+        project=project,
         cwd=Path(hooks_dir),
         env=env,
         timeout=timeout,
@@ -135,16 +138,20 @@ def host_config_args(
 
 
 def exec_git_raw(
-    cmd: list[str],
+    args: list[str],
     *,
+    project: Path,
     cwd: Path,
     env: dict[str, str],
     timeout: float,
     allow_nonzero: bool = False,
 ) -> subprocess.CompletedProcess[bytes]:
+    program = find_program("git", project=project, suffixes=(".exe",))
+    if program is None:
+        raise GitError(_GIT_MISSING, message_id="core.10a")
     try:
         proc = subprocess.run(
-            cmd,
+            [program, *args],
             cwd=cwd,
             env=env,
             capture_output=True,
@@ -152,10 +159,7 @@ def exec_git_raw(
             check=False,
         )
     except FileNotFoundError as exc:
-        raise GitError(
-            "sk8r: Git isn't installed, or isn't on PATH. Install Git 2.15 or later.",
-            message_id="core.10a",
-        ) from exc
+        raise GitError(_GIT_MISSING, message_id="core.10a") from exc
     except subprocess.TimeoutExpired as exc:
         raise GitError(f"sk8r: `git` timed out after {timeout}s.", message_id="core.10c") from exc
     except OSError as exc:

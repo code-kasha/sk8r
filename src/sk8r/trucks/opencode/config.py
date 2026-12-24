@@ -30,6 +30,9 @@ PROTECTED_FILES = (
 )
 
 _PLUGIN_TEMPLATE = """import { execFile } from "node:child_process"
+import { accessSync, constants, existsSync, realpathSync, statSync } from "node:fs"
+import { homedir } from "node:os"
+import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 
 const HOOK = __HOOK__
 const TIMEOUT = __TIMEOUT__
@@ -60,10 +63,55 @@ function slimInput(input) {
   return out
 }
 
+function contains(folder, path) {
+  const rest = relative(folder, path)
+  return rest === "" || (!isAbsolute(rest) && rest !== ".." && !rest.startsWith(".." + sep))
+}
+
+function spellings(path) {
+  try {
+    return [resolve(path), realpathSync.native(path)]
+  } catch {
+    return [resolve(path)]
+  }
+}
+
+function projectFolder(start, homes) {
+  let found = null
+  for (let folder = start; dirname(folder) !== folder; folder = dirname(folder)) {
+    if (homes.some((home) => contains(folder, home))) break
+    if (!found || [".git", "sk8r.toml"].some((name) => existsSync(join(folder, name)))) found = folder
+  }
+  return found
+}
+
+function findHook(folders) {
+  const homes = spellings(homedir())
+  const roots = [process.cwd(), ...folders]
+    .filter((folder) => typeof folder === "string" && isAbsolute(folder))
+    .flatMap(spellings)
+    .map((folder) => projectFolder(folder, homes))
+    .filter(Boolean)
+  for (const raw of (process.env.PATH ?? "").split(delimiter)) {
+    const entry = raw.trim().replace(/^"|"$/g, "")
+    if (!isAbsolute(entry)) continue
+    const program = join(entry, process.platform === "win32" ? HOOK + ".exe" : HOOK)
+    try {
+      if (!statSync(program).isFile()) continue
+      if (process.platform !== "win32") accessSync(program, constants.X_OK)
+    } catch {
+      continue
+    }
+    const places = spellings(program)
+    if (!roots.some((root) => places.some((place) => contains(root, place)))) return program
+  }
+  throw new Error(HOOK + " isn't on PATH outside this project")
+}
+
 function callHook(payload) {
   return new Promise((resolve, reject) => {
     const child = execFile(
-      HOOK,
+      findHook([payload.cwd, payload.worktree]),
       [],
       { encoding: "utf8", timeout: TIMEOUT, maxBuffer: 1024 * 1024, windowsHide: true },
       (error, stdout) => {

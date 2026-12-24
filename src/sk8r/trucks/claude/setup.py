@@ -7,13 +7,13 @@ Docs: src/sk8r/docs/code/trucks/claude.md
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
 from sk8r.core.errors import ConcurrentChangeError, Sk8rError
 from sk8r.core.paths import resolve_project_path
+from sk8r.core.programs import find_program
 from sk8r.core.safewrite.snapshot import FileSnapshot, sha256_bytes, snapshot_file
 from sk8r.core.setup.models import PlannedAction, SetupContext
 from sk8r.guard import check_guard
@@ -114,12 +114,12 @@ def _check_disabled(root: Path, settings: bytes) -> dict[str, str] | None:
     )
 
 
-def _check_hook_command() -> dict[str, str] | None:
+def _check_hook_command(root: Path) -> dict[str, str] | None:
     hint = f"Install sk8r so `{HOOK_COMMAND} --check` works in the shell that starts Claude Code."
-    executable = shutil.which(HOOK_COMMAND)
+    executable = find_program(HOOK_COMMAND, project=root)
     if executable is None:
         return _finding(
-            "broken", f"`{HOOK_COMMAND}` is not on PATH, so Claude Code blocks file edits.", SETTINGS_PATH, hint
+            "broken", f"`{HOOK_COMMAND}` is not on PATH outside this project, and Claude Code needs it to check edits.", SETTINGS_PATH, hint
         )
     try:
         probe = subprocess.run([executable, "--check"], capture_output=True, timeout=5, check=False)
@@ -158,7 +158,7 @@ def check_claude_setup(context: dict[str, Any]) -> dict[str, str]:
             problem = _finding(
                 "broken", "The sk8r write guard for Claude Code was changed or removed.", SETTINGS_PATH
             )
-        problem = problem or _check_hook_command() or _check_policy(root)
+        problem = problem or _check_hook_command(root) or _check_policy(root)
         if problem is not None:
             return problem
         if merge_settings(settings) != settings:

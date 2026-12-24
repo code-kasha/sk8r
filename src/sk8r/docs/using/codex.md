@@ -32,7 +32,7 @@ sk8r --ext codex doctor
 sk8r-codex-hook --check
 ```
 
-Launch Codex with the installed sk8r scripts on its PATH. Trust the project
+Install sk8r outside the project, and launch Codex with its scripts on the PATH. Trust the project
 configuration, then review and trust the two hook definitions in Codex. Use `/hooks` in
 the CLI or **Settings > Hooks** in the desktop app.
 [Codex hook trust](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks)

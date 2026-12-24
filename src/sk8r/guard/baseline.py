@@ -17,8 +17,7 @@ from sk8r.guard.models import GuardDecision
 
 
 def _run_git_bytes(folder: Path, *arguments: str) -> tuple[int, bytes]:
-    cmd = [
-        "git",
+    args = [
         "-c",
         f"core.hooksPath={empty_hooks_dir()}",
         *BASE_GIT_OVERRIDES,
@@ -26,7 +25,8 @@ def _run_git_bytes(folder: Path, *arguments: str) -> tuple[int, bytes]:
     ]
     try:
         proc = exec_git_raw(
-            cmd,
+            args,
+            project=folder,
             cwd=folder,
             env=sanitized_git_env(),
             timeout=10.0,

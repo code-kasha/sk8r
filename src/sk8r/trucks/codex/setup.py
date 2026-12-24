@@ -7,12 +7,12 @@ Docs: src/sk8r/docs/code/trucks/codex.md
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 from typing import Any
 
 from sk8r.core.errors import ConcurrentChangeError, SetupError, Sk8rError
 from sk8r.core.paths import resolve_project_path
+from sk8r.core.programs import find_program
 from sk8r.core.safewrite.snapshot import FileSnapshot, sha256_bytes, snapshot_file
 from sk8r.core.setup.models import PlannedAction, SetupContext
 from sk8r.guard import check_guard
@@ -116,10 +116,10 @@ def check_codex_setup(context: dict[str, Any]) -> dict[str, str]:
     except (Sk8rError, OSError, ValueError, RecursionError) as exc:
         return _finding("broken", f"Could not verify Codex setup: {exc}", path)
 
-    if shutil.which(HOOK_COMMAND) is None:
+    if find_program(HOOK_COMMAND, project=root) is None:
         return _finding(
             "broken",
-            f"{HOOK_COMMAND} is missing from PATH.",
+            f"{HOOK_COMMAND} is not on PATH outside this project.",
             HOOKS_PATH,
             f"Put the installed sk8r scripts on Codex's PATH and run `{HOOK_COMMAND} --check`.",
         )

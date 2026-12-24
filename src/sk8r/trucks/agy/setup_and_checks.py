@@ -7,13 +7,13 @@ Docs: src/sk8r/docs/code/trucks/agy.md
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
 from sk8r.core.errors import SymlinkRefusedError, UnsafePathError
 from sk8r.core.paths import assert_no_links_within, inspect_link_state
+from sk8r.core.programs import find_program
 from sk8r.core.safewrite.snapshot import snapshot_file
 from sk8r.core.setup.models import PlannedAction, SetupContext
 from sk8r.guard import check_guard
@@ -148,12 +148,12 @@ def check_agy_plugin(context: dict[str, Any]) -> dict[str, Any]:
                 "fix_hint": _FIX_SETUP_HINT,
             }
 
-    hook_exe = shutil.which(HOOK_COMMAND)
+    hook_exe = find_program(HOOK_COMMAND, project=project_root)
     if hook_exe is None:
         return {
             "status": "broken",
             "group": "broken",
-            "summary": f"No `{HOOK_COMMAND}` executable found on PATH for Antigravity hooks.json.",
+            "summary": f"`{HOOK_COMMAND}` is not on PATH outside this project, and Antigravity hooks.json needs it.",
             "path": PLUGIN_HOOKS_REL,
             "fix_hint": f"Install `sk8r` (e.g. `uv tool install sk8r` or `pip install sk8r`) so `{HOOK_COMMAND}` is on PATH.",
         }

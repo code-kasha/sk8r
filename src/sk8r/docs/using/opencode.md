@@ -27,7 +27,7 @@ sk8r --ext opencode doctor
 sk8r-opencode-hook --check
 ```
 
-**Everyone who uses OpenCode in this repository now needs `sk8r-opencode-hook` on `PATH`.** If the hook cannot run, the plugin blocks file edits.
+**Everyone who uses OpenCode in this repository now needs `sk8r-opencode-hook` on `PATH`, installed outside the project.** If the hook cannot run, the plugin blocks file edits.
 
 Local setup (`--mode local`) writes no OpenCode project files.
 

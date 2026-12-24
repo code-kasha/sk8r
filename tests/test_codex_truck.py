@@ -135,7 +135,7 @@ class CodexTruckTests(unittest.TestCase):
 
             _git(root, "add", "sk8r.toml")
             _git(root, "commit", "--no-gpg-sign", "--allow-empty", "-m", "Confirm setup policy")
-            with mock.patch("sk8r.trucks.codex.setup.shutil.which", return_value=HOOK_COMMAND):
+            with mock.patch("sk8r.trucks.codex.setup.find_program", return_value=HOOK_COMMAND):
                 self.assertEqual(check_codex_setup({"project_root": root}), {"status": "ok"})
                 skill = root / SKILL_PATH
                 skill.write_bytes(skill.read_bytes().replace(b"\n", b"\r\n"))

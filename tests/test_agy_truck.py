@@ -120,7 +120,7 @@ class AgyTruckTests(unittest.TestCase):
                 return real_run(cmd, *a, **kw)
 
             probe_rc = 0
-            p_which = mock.patch("sk8r.trucks.agy.setup_and_checks.shutil.which", return_value="sk8r-agy-hook")
+            p_which = mock.patch("sk8r.trucks.agy.setup_and_checks.find_program", return_value="sk8r-agy-hook")
             p_run = mock.patch("sk8r.trucks.agy.setup_and_checks.subprocess.run", side_effect=_fake_probe)
             with p_which, p_run:
                 uncommitted_agy = [f for f in project.doctor.run(quick=False).broken if f.code == "agy.plugin"]

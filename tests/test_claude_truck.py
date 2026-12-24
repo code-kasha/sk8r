@@ -256,7 +256,7 @@ class ClaudeTruckTests(unittest.TestCase):
         _git(root, "commit", "--allow-empty", "-m", "setup")
 
         def doctor(executable: str | None = "git") -> list[tuple[str, str]]:
-            with mock.patch("sk8r.trucks.claude.setup.shutil.which", return_value=executable):
+            with mock.patch("sk8r.trucks.claude.setup.find_program", return_value=executable):
                 findings = project.doctor.run(quick=False).findings
             return [(f.group, f.summary) for f in findings if f.code == "claude.hooks"]
 
