@@ -8,6 +8,7 @@ Docs: src/sk8r/docs/code/guard.md
 from __future__ import annotations
 
 import os
+import re
 from itertools import pairwise
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from sk8r.guard.commands.tokens import UNKNOWN
 
 ALL_NAMES = "*"
 _PS_AUTOMATIC = frozenset({"pwd", "home", "true", "false", "null"})
+_KEEPS_ALL_RE = re.compile(r"-[A-Za-z]*E[A-Za-z]*|--preserve-env")
 _CLEARING_FLAGS = frozenset({"-", "-i", "--ignore-environment"})
 
 Values = dict[str, tuple[str, ...]]
@@ -44,8 +46,9 @@ def _from_bash(state: handlers.CommandState) -> Values:
 
 def _apply_prefix(known: Values, prefix: tuple[str, ...]) -> Values:
     names = {handlers.cmd_name(word, powershell=False) for word in prefix}
-    if names & {"sudo", "doas"} and not {"-E", "--preserve-env"} & set(prefix):
-        known = {name: tuple(dict.fromkeys((*values, ""))) for name, values in known.items()}
+    if names & {"sudo", "doas"} and not any(_KEEPS_ALL_RE.fullmatch(word) for word in prefix):
+        kept = {name for word in prefix if word.startswith("--preserve-env=") for name in word[15:].split(",")}
+        known = {k: v if k in kept else tuple(dict.fromkeys((*v, ""))) for k, v in known.items()}
     if "env" in names and _CLEARING_FLAGS & set(prefix):
         known = dict.fromkeys(known, ("",))
     removed = [word.split("=", 1)[1] for word in prefix if word.startswith("--unset=")]

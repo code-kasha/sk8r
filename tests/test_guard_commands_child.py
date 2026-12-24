@@ -25,6 +25,12 @@ _CHILD = {
         "export d=build; env -i bash -c 'rm -rf \"$d\"/*'",
         "export d=build; sudo bash -c 'rm -rf \"$d\"/*'",
         "d=.git bash -c 'rm -rf \"$d\"'",
+        "cd src && export d=build; bash -c 'rm -rf \"$d\"/*'",
+        "cd src && d=build; rm -rf \"$d\"/*",
+        "rm -rf \"$d\"/*; d=build",
+        "while a; do rm -rf \"$d\"/*; d=build; done",
+        "t=\"$d/\"; d=build; rm -rf \"$t\"*",
+        "a && d=build || rm -rf \"$d\"/*",
         "d=build; if a; then export d; fi; bash -c 'rm -rf \"$d\"/*'",
         "export d=build; export -n d; bash -c 'rm -rf \"$d\"/*'",
         "export d=build; if a; then d=.git; fi; bash -c 'rm -rf \"$d\"'",
@@ -37,6 +43,14 @@ _CHILD = {
         "d=build; export d; bash -c 'rm -rf \"$d\"/*'",
         "declare -x d=build; bash -c 'rm -rf \"$d\"/*'",
         "set -a; d=build; bash -c 'rm -rf \"$d\"/*'",
+        "d=build && export d && bash -c 'rm -rf \"$d\"/*'",
+        "cd src && export d=build && bash -c 'rm -rf \"$d\"/*'",
+        "cd src && d=build && rm -rf \"$d\"/*",
+        "if a; then d=src; fi; d=build; rm -rf \"$d\"/*",
+        "clean() { rm -rf \"$d\"; }; d=build; clean",
+        "trap 'rm -rf \"$d\"' EXIT; d=$(mktemp -d)",
+        "sudo true && export d=build && sudo -nE bash -c 'rm -rf \"$d\"/*'",
+        "export d=build; sudo --preserve-env=d bash -c 'rm -rf \"$d\"/*'",
         "d=build bash -c 'rm -rf \"$d\"/*'",
         "env d=build bash -c 'rm -rf \"$d\"/*'",
         "export d=build; sudo -E bash -c 'rm -rf \"$d\"/*'",
@@ -78,6 +92,10 @@ _MEMBERS = {
         "$p = Join-Path $PWD.Path 'build'; Remove-Item $p -Recurse",
         "$d = 'build'; Remove-Item \"$d.log\"",
         "$o.Name = 'x'; Remove-Item build -Recurse",
+        "$n = 'a'; Remove-Item $env:TEMP\\$n.zip -Force",
+        "foreach ($n in 'a', 'b') { Remove-Item $env:TEMP\\$n.log }",
+        "$n = 'a'; Remove-Item .\\$n.log",
+        "$n = 'a'; Move-Item build\\x.log $PWD\\$n.log",
     ),
 }
 _FORMS = {
@@ -128,6 +146,18 @@ class GuardCommandsChildTests(unittest.TestCase):
 
     def test_an_inner_shell_only_knows_exported_values(self) -> None:
         self._compare(_CHILD)
+
+    def test_a_value_that_may_be_empty_is_named(self) -> None:
+        for shell, command, advice in (
+            ("bash", 'if a; then d=build; fi; rm -rf "$d"/*', "${d:?}"),
+            ("bash", "d=build; bash -c 'rm -rf $d/*'", "${d:?}"),
+            ("powershell", "if ($a) { $d = 'build' }; Remove-Item \"$d/*\" -Recurse", "name the folder"),
+        ):
+            with self.subTest(command=command):
+                decision = check_command(command, shell=shell, cwd=self.root, project_root=self.root)
+                self.assertFalse(decision.allowed)
+                self.assertIn("may be empty", decision.reason)
+                self.assertIn(advice, decision.next_step or "")
 
     def test_powershell_members_are_not_part_of_the_path(self) -> None:
         self._compare(_MEMBERS)

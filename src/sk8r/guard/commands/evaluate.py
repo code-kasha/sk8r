@@ -12,9 +12,11 @@ from dataclasses import replace
 from pathlib import Path
 
 from sk8r.guard.commands import (
+    blocks,
     child_env,
     collect,
     context,
+    empty_values,
     expand,
     find_handler,
     handlers,
@@ -195,13 +197,13 @@ def _eval_tokens(tokens: list[Token], state: handlers.CommandState, cmd_mode: bo
     powershell = state.shell == "powershell"
     state.env, all_cwds, loop_values = collect.collect_env_and_cwds(tokens, state, cmd_mode=cmd_mode)
     state.cwds = all_cwds
-    state.chain_is_certain &= not collect.has_indirect_calls(tokens, powershell=powershell)
+    state.chain_is_certain &= not blocks.has_indirect_calls(tokens, powershell=powershell)
     piped, chain_cwds, prev_sep = False, None, ""
     reader: list[Token] = []
     for item in statements.iter_statements(tokens, powershell=powershell):
         before, prev_sep = prev_sep, item.sep
         env = loop_values.env_for(item.tokens, state.env)
-        here = state if env is state.env else replace(state, env=env)
+        here = replace(state, env=env, exported=loop_values.exported_for(item.tokens, state.exported))
         reads_from, reader = reader, item.tokens if item.kind == "cmd" else []
         if item.kind == "subshell":
             chain_cwds, piped = None, False
@@ -235,6 +237,10 @@ def _eval_tokens(tokens: list[Token], state: handlers.CommandState, cmd_mode: bo
             stmt_state = replace(here, cwds=all_cwds if chain_cwds is None else chain_cwds)
             issue, cmd_words = _eval_statement(item.tokens, stmt_state, piped, cmd_mode)
             if issue is not None:
+                empty = empty_values.names_that_may_be_empty(item.tokens, env, powershell=powershell)
+                known = replace(stmt_state, env=empty_values.without_empty(env, empty))
+                if empty and _eval_statement(item.tokens, known, piped, cmd_mode)[0] is None:
+                    return empty_values.empty_value_decision(issue, empty[0], powershell=powershell)
                 return issue
             certain = before not in _MAYBE_SEPS and not item.negated and not any(
                 VARIABLE in t.text

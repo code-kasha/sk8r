@@ -1,7 +1,7 @@
 """
 Written by: Claude Opus 5.6
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -20,6 +20,9 @@ _CASE_BREAKS = frozenset({";;", ";&", ";;&"})
 _OWN_PROCESS_SEPS = frozenset({"|", "|&", "&"})
 _REDIRECTS = ("<", ">", ">&", "<&", ">|")
 
+_BASH_REPEAT = frozenset({"for", "while", "until", "function", "trap"})
+_INDIRECT_CALLS = frozenset({"function", "filter", "eval", "trap", "iex", "invoke-expression"})
+_PS_REPEAT = frozenset({"for", "foreach", "foreach-object", "%", "while", "do", "function", "filter", "trap"})
 
 @dataclass(frozen=True)
 class LoopBody:
@@ -39,11 +42,20 @@ class LoopValues:
     positions: dict[int, int] = field(default_factory=dict)
     bodies: dict[str, list[LoopBody]] = field(default_factory=dict)
     may_be_empty: set[str] = field(default_factory=set)
+    exports: dict[str, list[LoopBody]] = field(default_factory=dict)
 
     def empty_at(self, position: int | None) -> set[str]:
         return {
             name for name in self.may_be_empty
             if position is None or not any(b.start <= position < b.end for b in self.bodies.get(name, ()))
+        }
+
+    def exported_for(self, tokens: list[Token], exported: dict[str, bool]) -> dict[str, bool]:
+        position = self.positions.get(id(tokens[0])) if tokens else None
+        if position is None or not self.exports:
+            return exported
+        return exported | {
+            name: True for name, bodies in self.exports.items() if any(b.start <= position < b.end for b in bodies)
         }
 
     def env_for(self, tokens: list[Token], env: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
@@ -55,6 +67,20 @@ class LoopValues:
         for name in self.empty_at(position) if VARIABLE in text else ():
             text = text.replace(f"{VARIABLE}{name}{VARIABLE}", "")
         return text
+
+
+def chain_from(tokens: list[Token], start: int) -> LoopBody | None:
+    index, joined = start, False
+    while index < len(tokens):
+        tok = tokens[index]
+        if tok.operator and tok.text == "(":
+            index = find_matching_paren(tokens, index)
+        elif tok.operator and tok.text == "&&":
+            joined, index = True, _skip_newlines(tokens, index + 1) - 1
+        elif tok.operator and not tok.text.endswith(_REDIRECTS):
+            break
+        index += 1
+    return LoopBody(start, index, True) if joined else None
 
 
 def _skip_newlines(tokens: list[Token], index: int) -> int:
@@ -147,3 +173,25 @@ def scan_blocks(tokens: list[Token], *, powershell: bool) -> BlockScan:
         if depth and (before or word not in _OPENERS or depth >= lost):
             inside.add(id(tok))
     return BlockScan(inside, loops)
+
+
+def has_repeatable(tokens: list[Token], *, powershell: bool) -> bool:
+    kws = _PS_REPEAT if powershell else _BASH_REPEAT
+    for tok in tokens:
+        if not tok.operator and (tok.text.lower() if powershell else tok.text) in kws:
+            return True
+        if tok.operator and powershell and tok.text in ("{", "&"):
+            return True
+    return has_indirect_calls(tokens, powershell=powershell)
+
+
+def has_indirect_calls(tokens: list[Token], *, powershell: bool) -> bool:
+    for i, tok in enumerate(tokens):
+        if not tok.operator and (tok.text.lower() if powershell else tok.text) in _INDIRECT_CALLS:
+            return True
+        if (
+            tok.operator and not powershell and tok.text == "("
+            and i + 1 < len(tokens) and tokens[i + 1].operator and tokens[i + 1].text == ")"
+        ):
+            return True
+    return False

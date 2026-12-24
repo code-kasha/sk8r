@@ -39,31 +39,6 @@ _PS_VAR_BUILTINS = frozenset({
     "clear-variable", "clv", "remove-variable", "rv",
 })
 _BRACE_TAINT_RE = re.compile(rf"{VARIABLE}([A-Za-z_]\w*){DEFAULT_SEP}{UNKNOWN}{VARIABLE}")
-_BASH_REPEAT = frozenset({"for", "while", "until", "function", "trap"})
-_INDIRECT_CALLS = frozenset({"function", "filter", "eval", "trap", "iex", "invoke-expression"})
-_PS_REPEAT = frozenset({"for", "foreach", "foreach-object", "%", "while", "do", "function", "filter", "trap"})
-
-
-def _has_repeatable(tokens: list[Token], *, powershell: bool) -> bool:
-    kws = _PS_REPEAT if powershell else _BASH_REPEAT
-    for tok in tokens:
-        if not tok.operator and (tok.text.lower() if powershell else tok.text) in kws:
-            return True
-        if tok.operator and powershell and tok.text in ("{", "&"):
-            return True
-    return has_indirect_calls(tokens, powershell=powershell)
-
-
-def has_indirect_calls(tokens: list[Token], *, powershell: bool) -> bool:
-    for i, tok in enumerate(tokens):
-        if not tok.operator and (tok.text.lower() if powershell else tok.text) in _INDIRECT_CALLS:
-            return True
-        if (
-            tok.operator and not powershell and tok.text == "("
-            and i + 1 < len(tokens) and tokens[i + 1].operator and tokens[i + 1].text == ")"
-        ):
-            return True
-    return False
 
 
 def collect_env_and_cwds(
@@ -73,31 +48,49 @@ def collect_env_and_cwds(
     collected: dict[str, list[str]] = {}
     tainted: set[str] = set()
     cd_stmts: list[tuple[str, list[Token]]] = []
+    changes: list[tuple[str, list[Token], int | None]] = []
     unsure: set[str] = set()
     join_env = {k: v for k, v in state.env.items() if k != "null"}
     pwd_placeholder: list[Path | None] = [Path(f"{VARIABLE}pwd{VARIABLE}")]
 
     loop_values = blocks.LoopValues({id(tok): i for i, tok in enumerate(tokens)})
     position: int | None = None
+    assigned: list[tuple[str, str, int | None]] = []
 
     def _add(name: str, val: str) -> None:
-        values = dict.fromkeys((val, loop_values.without_values(val, position)))
-        tainted.add(name) if UNKNOWN in val else collected.setdefault(name, []).extend(values)
+        tainted.add(name) if UNKNOWN in val else collected.setdefault(name, []).append(val)
+        assigned.append((name, val, position))
 
     def _add_unset(name: str) -> None:
         if name not in collected and name not in state.env:
             collected[name] = [""]
 
+    follows_order = not blocks.has_indirect_calls(tokens, powershell=powershell)
+
+    def _certain_in(name: str, body: blocks.LoopBody) -> None:
+        if name not in collected and name not in state.env:
+            loop_values.may_be_empty.add(name)
+        loop_values.bodies.setdefault(name, []).append(body)
+
+    def _set(name: str, *, maybe: bool, in_chain: bool, is_top: bool) -> None:
+        chain = blocks.chain_from(tokens, position) if maybe and in_chain and position is not None else None
+        if chain is not None:
+            _certain_in(name, chain)
+        elif maybe and is_top and name not in collected and name not in state.env:
+            loop_values.may_be_empty.add(name)
+        elif maybe and not is_top:
+            _add_unset(name)
+        elif not maybe and position is not None and follows_order:
+            _certain_in(name, blocks.LoopBody(position, len(tokens), True))
+
     def _add_loop(name: str, header: Token, scan: blocks.BlockScan, *, maybe: bool, is_top: bool) -> None:
         body = scan.loops.get(id(header))
-        if is_top and body is not None:
-            loop_values.bodies.setdefault(name, []).append(body)
-        if not maybe and body is not None and body.keeps_value:
-            return
-        if not is_top:
-            _add_unset(name)
-        elif name not in collected and name not in state.env:
-            loop_values.may_be_empty.add(name)
+        certain = not maybe and body is not None and body.keeps_value
+        if not is_top or body is None:
+            if not certain:
+                _add_unset(name)
+        elif not certain or follows_order:
+            _certain_in(name, replace(body, end=len(tokens)) if certain else body)
 
     def _add_ps(var_name: str, rhs: list[Token], *, allow_join: bool = False) -> None:
         if not var_name:
@@ -118,7 +111,7 @@ def collect_env_and_cwds(
         nonlocal position
         if depth >= 4:
             return True
-        rep = _has_repeatable(cur_tokens, powershell=powershell)
+        rep = blocks.has_repeatable(cur_tokens, powershell=powershell)
         for tok in cur_tokens:
             if not powershell and not tok.operator and DEFAULT_SEP in tok.text:
                 tainted.update(m.group(1) for m in _BRACE_TAINT_RE.finditer(tok.text))
@@ -134,6 +127,7 @@ def collect_env_and_cwds(
                 before in _MAYBE_SEPS or any(id(tok) in scan.inside for tok in stmt[:1])
                 or (not powershell and item.sep in _OWN_PROCESS_SEPS)
             )
+            in_chain = is_top and before not in ("||", "|", "|&") and item.sep not in _OWN_PROCESS_SEPS
             if is_top and stmt:
                 position = loop_values.positions[id(stmt[0])]
             if powershell and called and stmt and stmt[0].operator:
@@ -165,8 +159,8 @@ def collect_env_and_cwds(
                 unsure.update("values" for t in stmt[2:] if not t.operator and not t.quoted and _PS_REASSIGN_RE.search(t.text))
             if powershell and (parsed := ps_handlers.split_ps_assign(stmt)) is not None:
                 var_name, op, rhs = parsed
-                if maybe:
-                    _add_unset(var_name)
+                if is_top or maybe:
+                    _set(var_name, maybe=maybe, in_chain=in_chain, is_top=is_top)
                 if item.sep in _OWN_PROCESS_SEPS:
                     tainted.add(var_name)
                 unwrapped = (statements.unwrap_ps_group(rhs) or rhs) if op == "=" else []
@@ -186,8 +180,8 @@ def collect_env_and_cwds(
                             Path(tempfile.gettempdir()) / "__sk8r_mktemp__", powershell=False
                         ) if mk else m.group(2)
                         names.append(m.group(1))
-                        if maybe:
-                            _add_unset(m.group(1))
+                        if is_top or maybe:
+                            _set(m.group(1), maybe=maybe, in_chain=in_chain, is_top=is_top)
                         _add(m.group(1), val)
                     elif cm := handlers.COMPOUND_ASSIGN_RE.match(stmt[pos].text):
                         tainted.add(cm.group(1))
@@ -210,12 +204,13 @@ def collect_env_and_cwds(
                 if not t.operator and not (prev.operator and prev.text.endswith(("<", ">")))
             ]
             if not powershell and name in EXPORTING_COMMANDS:
-                state.exported.update(child_env.exported_names(name, args, certain=not maybe))
+                exported = child_env.exported_names(name, args, certain=not maybe)
+                state.exported.update(exported)
+                if maybe and in_chain and position is not None and (chain := blocks.chain_from(tokens, position)):
+                    for key in child_env.exported_names(name, args, certain=True).items():
+                        loop_values.exports.setdefault(key[0], []).extend([chain] if key[1] else [])
             if name in CD_COMMANDS or name in POPD_COMMANDS:
-                cd_stmts.append((name, stmt[1:]))
-                emptied = [replace(t, text=loop_values.without_values(t.text, position)) for t in stmt[1:]]
-                if emptied != stmt[1:]:
-                    cd_stmts.append((name, emptied))
+                changes.append((name, stmt[1:], position))
             elif not powershell and name in _TAINT_BUILTINS:
                 tainted.update(a for a in args if not a.startswith("-") and a.isidentifier())
                 unsure.update("values" for a in args if VARIABLE in a)
@@ -238,8 +233,8 @@ def collect_env_and_cwds(
                     if a.startswith("-"):
                         continue
                     if not tricky and (m := handlers.ASSIGN_RE.match(a)):
-                        if maybe:
-                            _add_unset(m.group(1))
+                        if is_top or maybe:
+                            _set(m.group(1), maybe=maybe, in_chain=in_chain, is_top=is_top)
                         _add(m.group(1), m.group(2))
                     elif cm := handlers.COMPOUND_ASSIGN_RE.match(a):
                         tainted.add(cm.group(1))
@@ -257,6 +252,12 @@ def collect_env_and_cwds(
         return rep
 
     repeatable = _walk(tokens, state.depth)
+    for name, val, place in assigned:
+        if (emptied := loop_values.without_values(val, place)) != val and name in collected:
+            collected[name].append(emptied)
+    for name, words, place in changes:
+        without = [replace(t, text=loop_values.without_values(t.text, place)) for t in words]
+        cd_stmts.extend([(name, words)] if without == words else [(name, words), (name, without)])
     if not powershell and ("IFS" in tainted or any(collected.get("IFS", ()))):
         tainted.update(collected)
     if "values" in unsure:

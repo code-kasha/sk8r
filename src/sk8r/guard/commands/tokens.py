@@ -248,7 +248,8 @@ class _TokenReader:
             self._add(self._double_quoted(), quoted=True)
         elif char == "$":
             val = self._dollar()
-            if self.powershell and val.startswith(VARIABLE):
+            starts_word = self.word_parts is None or self.word_parts[-1].endswith(":")
+            if self.powershell and starts_word and val.startswith(VARIABLE):
                 unknown = f"{val[:-1]}{DEFAULT_SEP}{UNKNOWN}{VARIABLE}"
                 val, self.at = read_member(val, self.text, self.at, unknown=unknown)
             self._add(val, unquoted_var=(not self.powershell and VARIABLE in val))
