@@ -11,285 +11,260 @@ import re
 import tempfile
 from pathlib import Path
 
-from sk8r.guard.commands.expand import (
-    MAX_EXPANSIONS,
-    expand_braces,
-    expand_vars,
-    find_matching_paren,
-    is_ps_literal_list,
-)
-from sk8r.guard.commands.handlers import (
-    ASSIGN_RE,
-    COMPOUND_ASSIGN_RE,
-    MAX_CWDS,
-    CommandState,
-    apply_cd_target,
-    cmd_name,
-    extract_cd_target,
-)
-from sk8r.guard.commands.ps_handlers import eval_join_path, split_ps_assign
+from sk8r.guard.commands import expand, handlers, ps_handlers, statements, wrappers
 from sk8r.guard.commands.tokens import DEFAULT_SEP, UNKNOWN, VARIABLE, Token, tokenize
 
-BASH_STMT_SEPS = frozenset({";", "\n", "&&", "||", "|", "|&", "&", "{", "}", "(", ")", ";;", ";&", ";;&"})
-PS_STMT_SEPS = frozenset({";", "\n", "&&", "||", "|", "&", "{", "}"})
-BASH_PREFIX_KEYWORDS = frozenset({"if", "elif", "while", "until", "then", "else", "do", "done", "fi", "!", "coproc", "esac", "function"})
-PS_PREFIX_KEYWORDS = frozenset({"else", "try", "catch", "finally", "function", "filter"})
-PS_COND_KEYWORDS = frozenset({"if", "elseif", "while", "switch"})
 CD_COMMANDS = frozenset({"cd", "chdir", "set-location", "sl", "pushd", "push-location"})
 POPD_COMMANDS = frozenset({"popd", "pop-location"})
-BASH_ASSIGN_BUILTINS = frozenset({"export", "readonly", "local", "typeset", "declare", "read", "mapfile", "readarray", "unset", "getopts"})
-_PS_VAR_BUILTINS = frozenset({"set-variable", "sv", "set", "new-variable", "nv", "clear-variable", "clv", "remove-variable", "rv"})
-_STACK_ROTATE_RE = re.compile(r"^[+-]\d+$")
+_TAINT_BUILTINS = frozenset({"read", "mapfile", "readarray", "unset", "getopts"})
+_DECL_BUILTINS = frozenset({"export", "readonly", "local", "typeset", "declare"})
+BASH_ASSIGN_BUILTINS = _TAINT_BUILTINS | _DECL_BUILTINS
+_PS_VAR_BUILTINS = frozenset({
+    "set-variable", "sv", "set", "new-variable", "nv",
+    "clear-variable", "clv", "remove-variable", "rv",
+})
 _BRACE_TAINT_RE = re.compile(rf"{VARIABLE}([A-Za-z_]\w*){DEFAULT_SEP}{UNKNOWN}{VARIABLE}")
-_SAFE_EVAL_CMDS = frozenset({"ssh-agent", "direnv", "brew", "pyenv", "rbenv", "nodenv", "starship", "zoxide", "fnm", "mise"})
-_BASH_REPEAT_KEYWORDS = frozenset({"for", "while", "until", "function", "trap"})
-_PS_REPEAT_KEYWORDS = frozenset({"for", "foreach", "foreach-object", "%", "while", "do", "function", "filter", "trap"})
+_BASH_REPEAT = frozenset({"for", "while", "until", "function", "trap"})
+_PS_REPEAT = frozenset({"for", "foreach", "foreach-object", "%", "while", "do", "function", "filter", "trap"})
 
 
-def _is_safe_nested_cmd(tokens: list[Token], pos: int, allowed: frozenset[str], *, no_tmpdir: bool = False) -> bool:
-    if len(tokens) != pos + 1 or tokens[pos].text != UNKNOWN or len(tokens[pos].nested) != 1:
-        return False
-    parts = [t.text for t in tokenize(tokens[pos].nested[0], powershell=False) if not t.operator]
-    if not parts or cmd_name(parts[0], powershell=False) not in allowed:
-        return False
-    return not (no_tmpdir and any(p == "-p" or p.startswith("--tmpdir") for p in parts[1:]))
+def _has_repeatable(tokens: list[Token], *, powershell: bool) -> bool:
+    kws = _PS_REPEAT if powershell else _BASH_REPEAT
+    for i, tok in enumerate(tokens):
+        if not tok.operator and (tok.text.lower() if powershell else tok.text) in kws:
+            return True
+        if tok.operator and powershell and tok.text in ("{", "&"):
+            return True
+        if (
+            tok.operator and not powershell and tok.text == "("
+            and i + 1 < len(tokens) and tokens[i + 1].operator and tokens[i + 1].text == ")"
+        ):
+            return True
+    return False
 
 
-def is_safe_mktemp(tokens: list[Token]) -> bool:
-    return _is_safe_nested_cmd(tokens, 0, frozenset({"mktemp"}), no_tmpdir=True)
-
-
-def is_safe_eval_nested(tokens: list[Token]) -> bool:
-    return _is_safe_nested_cmd(tokens, 1, _SAFE_EVAL_CMDS)
-
-
-def _iter_stmts(tokens: list[Token], *, powershell: bool) -> list[list[Token]]:
-    seps, stmts, idx = (PS_STMT_SEPS if powershell else BASH_STMT_SEPS), [], 0
-    while idx < len(tokens):
-        if tokens[idx].operator:
-            idx = (find_matching_paren(tokens, idx) + 1) if (not powershell and tokens[idx].text == "(") else (idx + 1)
-            continue
-        stmt, paren_depth = [], 0
-        while idx < len(tokens):
-            tok = tokens[idx]
-            if powershell and tok.operator and tok.text in ("(", "@("):
-                paren_depth += 1
-            elif powershell and tok.operator and tok.text == ")" and paren_depth > 0:
-                paren_depth -= 1
-            elif paren_depth == 0 and tok.operator and tok.text in seps:
-                break
-            stmt.append(tok)
-            idx += 1
-        if stmt:
-            stmts.append(stmt)
-        idx += 1
-    return stmts
-
-
-def _add_val(collected: dict[str, list[str]], tainted: set[str], name: str, val: str) -> None:
-    (tainted.add(name) if UNKNOWN in val else collected.setdefault(name, []).append(val))
-
-
-def _collect_bash_builtin(name: str, args: list[str], collected: dict[str, list[str]], tainted: set[str]) -> None:
-    if name in ("read", "mapfile", "readarray", "unset"):
-        tainted.update(a for a in args if not a.startswith("-") and a.isidentifier())
-    elif name == "getopts":
-        pos = [a for a in args if not a.startswith("-")]
-        if len(pos) >= 2 and pos[1].isidentifier():
-            tainted.add(pos[1])
-    elif name == "printf":
-        for i, a in enumerate(args):
-            if a == "-v" and i + 1 < len(args) and args[i + 1].isidentifier():
-                tainted.add(args[i + 1])
-            elif a.startswith("-v") and len(a) > 2 and a[2:].isidentifier():
-                tainted.add(a[2:])
-    else:
-        tricky = any(a.startswith("-") and a not in ("--", "-x", "-g") for a in args)
-        for a in args:
-            if a.startswith("-"):
-                continue
-            if not tricky and (m := ASSIGN_RE.match(a)):
-                _add_val(collected, tainted, m.group(1), m.group(2))
-            elif cm := COMPOUND_ASSIGN_RE.match(a):
-                tainted.add(cm.group(1))
-            elif tricky and a.isidentifier():
-                tainted.add(a)
-
-
-def _nested_script(name: str, stmt: list[Token], *, powershell: bool) -> str | None:
-    if not powershell and name == "eval" and not is_safe_eval_nested(stmt):
-        return " ".join(t.text for t in stmt[1:] if not t.operator and t.text != "--")
-    if not powershell and name == "trap":
-        args = [t.text for t in stmt[1:] if not t.operator]
-        pos = [] if any(a in ("-p", "-l") for a in args) else [a for a in args if not a.startswith("-")]
-        return pos[0] if (pos and pos[0] not in ("", "-")) else None
-    if powershell and name in ("iex", "invoke-expression"):
-        return " ".join(t.text for t in stmt[1:] if not t.operator and t.text != "," and not t.text.startswith("-"))
-    return None
-
-
-def _collect_ps_vals(var_name: str, rhs: list[Token], collected: dict[str, list[str]], tainted: set[str], *, allow_join: bool = False) -> None:
-    if not var_name:
-        return
-    if not rhs:
-        tainted.add(var_name)
-    elif is_ps_literal_list(rhs):
-        for tok in rhs:
-            if not tok.operator:
-                _add_val(collected, tainted, var_name, tok.text)
-    elif allow_join and (joined := eval_join_path(rhs, {}, [None])) is not None:
-        for val in joined:
-            _add_val(collected, tainted, var_name, val)
-    else:
-        tainted.add(var_name)
-
-
-def _collect_from_tokens(
-    tokens: list[Token], *, powershell: bool, collected: dict[str, list[str]], tainted: set[str], cd_stmts: list[tuple[str, list[Token]]], depth: int
-) -> bool:
-    if depth >= 4:
-        return True
-    kws = _PS_REPEAT_KEYWORDS if powershell else _BASH_REPEAT_KEYWORDS
-    repeatable = any(
-        ((t.text.lower() if powershell else t.text) in kws if not t.operator else (powershell and t.text in ("{", "&")) or (not powershell and t.text == "(" and i + 1 < len(tokens) and tokens[i + 1].operator and tokens[i + 1].text == ")"))
-        for i, t in enumerate(tokens)
-    )
-    for tok in tokens:
-        if not tok.operator and DEFAULT_SEP in tok.text:
-            tainted.update(m.group(1) for m in _BRACE_TAINT_RE.finditer(tok.text))
-    prefixes = PS_PREFIX_KEYWORDS if powershell else BASH_PREFIX_KEYWORDS
-    for raw_stmt in _iter_stmts(tokens, powershell=powershell):
-        idx = 0
-        while idx < len(raw_stmt) and not raw_stmt[idx].operator and (raw_stmt[idx].text.lower() if powershell else raw_stmt[idx].text) in prefixes:
-            idx += 2 if (raw_stmt[idx].text.lower() if powershell else raw_stmt[idx].text) in ("function", "filter") else 1
-        stmt = raw_stmt[idx:]
-        if not stmt or stmt[0].operator:
-            continue
-        head = stmt[0].text.lower() if powershell else stmt[0].text
-        if not powershell and head == "for" and len(stmt) >= 2 and not stmt[1].operator:
-            if len(stmt) >= 3 and not stmt[2].operator and stmt[2].text == "in":
-                for tok in stmt[3:]:
-                    if not tok.operator:
-                        for item in (expand_braces(tok.text) if tok.has_brace else (tok.text,)):
-                            _add_val(collected, tainted, stmt[1].text, item)
-            else:
-                tainted.add(stmt[1].text)
-            continue
-        if powershell and head == "foreach" and len(stmt) >= 2 and stmt[1].operator and stmt[1].text == "(":
-            inner = stmt[2 : find_matching_paren(stmt, 1)]
-            in_idx = next((i for i, t in enumerate(inner) if not t.operator and t.text.lower() == "in"), -1)
-            _collect_ps_vals(inner[0].text.strip(VARIABLE).lower() if inner else "", inner[in_idx + 1 :] if in_idx >= 0 else [], collected, tainted)
-            continue
-        if powershell and (parsed := split_ps_assign(stmt)) is not None:
-            var_name, op, rhs = parsed
-            inner = rhs[1:-1] if (len(rhs) >= 2 and rhs[0].operator and rhs[0].text in ("(", "@(") and rhs[-1].operator and rhs[-1].text == ")") else rhs
-            _collect_ps_vals(var_name, inner if op == "=" else [], collected, tainted, allow_join=True)
-            continue
-        if not powershell:
-            pos = 0
-            while pos < len(stmt) and not stmt[pos].operator:
-                if m := ASSIGN_RE.match(stmt[pos].text):
-                    val = str(Path(tempfile.gettempdir()) / "__sk8r_mktemp__") if is_safe_mktemp([Token(m.group(2), nested=stmt[pos].nested)]) else m.group(2)
-                    _add_val(collected, tainted, m.group(1), val)
-                    pos += 1
-                elif cm := COMPOUND_ASSIGN_RE.match(stmt[pos].text):
-                    tainted.add(cm.group(1))
-                    pos += 1
-                else:
-                    break
-            stmt = stmt[pos:]
-            if not stmt or stmt[0].operator:
-                continue
-        name = cmd_name(stmt[0].text, powershell=powershell)
-        if name in CD_COMMANDS or name in POPD_COMMANDS:
-            cd_stmts.append((name, stmt[1:]))
-        elif not powershell and name in (BASH_ASSIGN_BUILTINS | {"printf"}):
-            _collect_bash_builtin(name, [t.text for t in stmt[1:] if not t.operator], collected, tainted)
-        elif powershell and name in _PS_VAR_BUILTINS:
-            args = [t.text for t in stmt[1:] if not t.operator]
-            target_var = next((args[i + 1] if a.lower() == "-name" and i + 1 < len(args) else a for i, a in enumerate(args) if a.lower() == "-name" or not a.startswith("-")), "")
-            if target_var:
-                tainted.add(target_var.lower())
-        elif (body := _nested_script(name, stmt, powershell=powershell)) and UNKNOWN not in body:
-            repeatable |= _collect_from_tokens(tokenize(body, powershell=powershell), powershell=powershell, collected=collected, tainted=tainted, cd_stmts=cd_stmts, depth=depth + 1)
-    return repeatable
-
-
-def _resolve_env(base_env: dict[str, tuple[str, ...]], collected: dict[str, list[str]], tainted: set[str], *, powershell: bool) -> dict[str, tuple[str, ...]]:
+def _resolve_env(
+    base_env: dict[str, tuple[str, ...]],
+    collected: dict[str, list[str]],
+    tainted: set[str],
+    cwds: list[Path | None],
+    *,
+    powershell: bool,
+) -> dict[str, tuple[str, ...]]:
     env = dict(base_env)
-    for key, vals in collected.items():
-        merged = list(dict.fromkeys((*base_env.get(key, ()), *vals)))
-        env[key] = (UNKNOWN,) if (key in tainted or len(merged) > MAX_EXPANSIONS) else tuple(merged)
-    for key in tainted:
-        env[key] = (UNKNOWN,)
+    for key in set(collected) | tainted:
+        merged = list(dict.fromkeys((*base_env.get(key, ()), *collected.get(key, ()))))
+        env[key] = (UNKNOWN,) if (key in tainted or len(merged) > expand.MAX_EXPANSIONS) else tuple(merged)
     pwd_key = "pwd" if powershell else "PWD"
-    pwd_sentinel = f"{VARIABLE}{pwd_key}{VARIABLE}"
+    pwd_vals = tuple(dict.fromkeys(str(c) if c is not None else UNKNOWN for c in cwds))
+    env[pwd_key] = (UNKNOWN,) if UNKNOWN in pwd_vals else pwd_vals
     for _ in range(4):
-        changed, lookup = False, {**env, pwd_key: (pwd_sentinel,)}
+        changed = False
         for key, vals in list(env.items()):
             if key == pwd_key or vals == (UNKNOWN,):
                 continue
-            new_vals = [e.replace("\x03", pwd_sentinel) for v in vals for e in (expand_vars(v.replace(pwd_sentinel, "\x03"), lookup, [None], powershell=powershell) if VARIABLE in v else (v,))]
-            deduped = (UNKNOWN,) if (any(UNKNOWN in x for x in new_vals) or len(new_vals) > MAX_EXPANSIONS) else tuple(dict.fromkeys(new_vals))
+            new_vals = [
+                e for v in vals
+                for e in (expand.expand_vars(v, env, cwds, powershell=powershell) if VARIABLE in v else (v,))
+            ]
+            too_big = any(UNKNOWN in x for x in new_vals) or len(new_vals) > expand.MAX_EXPANSIONS
+            deduped = (UNKNOWN,) if too_big else tuple(dict.fromkeys(new_vals))
             if deduped != vals:
                 env[key], changed = deduped, True
         if not changed:
             break
+    for key, vals in list(env.items()):
+        if any(VARIABLE in v for v in vals):
+            env[key] = (UNKNOWN,)
     return env
 
 
-def _collect_cd_ops(
-    cd_stmts: list[tuple[str, list[Token]]], env: dict[str, tuple[str, ...]], state: CommandState, *, cmd_mode: bool, repeatable: bool
-) -> list[tuple[str | None, bool]] | None:
-    powershell = state.shell == "powershell"
+def _expand_cwds(
+    cd_stmts: list[tuple[str, list[Token]]],
+    env: dict[str, tuple[str, ...]],
+    base_cwds: list[Path | None],
+    cur_cwds: list[Path | None],
+    *,
+    shell: str,
+    cmd_mode: bool,
+    repeatable: bool,
+) -> list[Path | None]:
+    powershell = shell == "powershell"
     cd_ops: list[tuple[str | None, bool]] = []
-    pushd_count, popd_count = 0, 0
+    pushd_count = popd_count = 0
     for name, raw_args in cd_stmts:
         if name in POPD_COMMANDS:
             popd_count += 1
             if popd_count > pushd_count or repeatable:
-                return None
+                return [None]
             continue
         push = name in ("pushd", "push-location")
-        arg_lists = [expand_vars(t.text, env, state.cwds, powershell=powershell, cmd_mode=cmd_mode) for t in raw_args if not t.operator]
+        arg_lists = [
+            expand.expand_vars(t.text, env, cur_cwds, powershell=powershell, cmd_mode=cmd_mode)
+            for t in raw_args if not t.operator
+        ]
         if any(UNKNOWN in v for vals in arg_lists for v in vals):
-            return None
-        target = extract_cd_target([vals[0] for vals in arg_lists if vals], shell=state.shell, cmd_mode=cmd_mode)
-        if push:
-            if target is None or _STACK_ROTATE_RE.match(target):
-                return None
-            pushd_count += 1
+            return [None]
+        target = handlers.extract_cd_target(
+            [vals[0] for vals in arg_lists if vals], shell=shell, cmd_mode=cmd_mode
+        )
+        if push and (target is None or handlers.STACK_ROTATE_RE.match(target)):
+            return [None]
+        pushd_count += int(push)
         if target == "-":
             if not cd_ops or repeatable:
-                return None
+                return [None]
             continue
-        targets = next((list(vals) for vals in arg_lists if target is not None and target in vals and len(vals) > 1), [target])
+        targets = next(
+            (list(v) for v in arg_lists if target is not None and target in v and len(v) > 1), [target]
+        )
         cd_ops.extend((t, push) for t in targets)
-    return cd_ops
-
-
-def collect_env_and_cwds(tokens: list[Token], state: CommandState, *, cmd_mode: bool) -> tuple[dict[str, tuple[str, ...]], list[Path | None]]:
-    powershell = state.shell == "powershell"
-    collected, tainted, cd_stmts = {}, set(), []
-    repeatable = _collect_from_tokens(tokens, powershell=powershell, collected=collected, tainted=tainted, cd_stmts=cd_stmts, depth=state.depth)
-    env = _resolve_env(state.env, collected, tainted, powershell=powershell)
-    if not cd_stmts or state.cwds == [None]:
-        return env, list(state.cwds)
-    cd_ops = _collect_cd_ops(cd_stmts, env, state, cmd_mode=cmd_mode, repeatable=repeatable)
-    if cd_ops is None:
-        return env, [None]
-    cwds = list(state.cwds)
-    for _ in range(MAX_CWDS + 1 if repeatable else 1):
+    cwds = list(base_cwds)
+    for _ in range(handlers.MAX_CWDS + 1 if repeatable else 1):
         before = len(cwds)
         for target, push in cd_ops:
-            nxt = apply_cd_target(target, cwds, shell=state.shell, push=push)
+            nxt = handlers.apply_cd_target(target, cwds, shell=shell, push=push)
             if nxt is None:
                 continue
-            if None in nxt:
-                return env, [None]
-            cwds.extend(p for p in nxt if p not in cwds)
-            if len(cwds) > MAX_CWDS:
-                return env, [None]
+            new = [p for p in nxt if p not in cwds]
+            if None in nxt or len(cwds) + len(new) > handlers.MAX_CWDS:
+                return [None]
+            cwds.extend(new)
         if len(cwds) == before:
             break
+    return cwds
+
+
+def collect_env_and_cwds(
+    tokens: list[Token], state: handlers.CommandState, *, cmd_mode: bool
+) -> tuple[dict[str, tuple[str, ...]], list[Path | None]]:
+    powershell = state.shell == "powershell"
+    collected: dict[str, list[str]] = {}
+    tainted: set[str] = set()
+    cd_stmts: list[tuple[str, list[Token]]] = []
+    join_env = {k: v for k, v in state.env.items() if k != "null"}
+    pwd_placeholder: list[Path | None] = [Path(f"{VARIABLE}pwd{VARIABLE}")]
+
+    def _add(name: str, val: str) -> None:
+        tainted.add(name) if UNKNOWN in val else collected.setdefault(name, []).append(val)
+
+    def _add_ps(var_name: str, rhs: list[Token], *, allow_join: bool = False) -> None:
+        if not var_name:
+            return
+        if rhs and expand.is_ps_literal_list(rhs):
+            for tok in rhs:
+                if not tok.operator:
+                    _add(var_name, tok.text)
+        elif allow_join and rhs and (
+            joined := ps_handlers.eval_join_path(rhs, join_env, pwd_placeholder)
+        ) is not None:
+            for val in joined:
+                _add(var_name, val)
+        else:
+            tainted.add(var_name)
+
+    def _walk(cur_tokens: list[Token], depth: int) -> bool:
+        if depth >= 4:
+            return True
+        rep = _has_repeatable(cur_tokens, powershell=powershell)
+        for tok in cur_tokens:
+            if not tok.operator and DEFAULT_SEP in tok.text:
+                tainted.update(m.group(1) for m in _BRACE_TAINT_RE.finditer(tok.text))
+        for item in statements.iter_statements(cur_tokens, powershell=powershell):
+            stmt = item.tokens
+            if item.kind == "bash_header":
+                if len(stmt) >= 2 and stmt[0].text == "for" and not stmt[1].operator:
+                    if len(stmt) >= 3 and not stmt[2].operator and stmt[2].text == "in":
+                        for tok in stmt[3:]:
+                            if not tok.operator:
+                                for val in (expand.expand_braces(tok.text) if tok.has_brace else (tok.text,)):
+                                    _add(stmt[1].text, val)
+                    else:
+                        tainted.add(stmt[1].text)
+                continue
+            if item.kind == "ps_foreach":
+                _add_ps(stmt[0].text.strip(VARIABLE).lower() if stmt else "", stmt[1:])
+                continue
+            if item.kind == "ps_cond" and stmt:
+                rep |= _walk(stmt, depth + 1)
+                continue
+            if item.kind != "cmd" or not stmt or stmt[0].operator:
+                continue
+            if powershell and (parsed := ps_handlers.split_ps_assign(stmt)) is not None:
+                var_name, op, rhs = parsed
+                unwrapped = (statements.unwrap_ps_group(rhs) or rhs) if op == "=" else []
+                _add_ps(var_name, unwrapped, allow_join=True)
+                continue
+            if not powershell:
+                pos = 0
+                while pos < len(stmt) and not stmt[pos].operator:
+                    if m := handlers.ASSIGN_RE.match(stmt[pos].text):
+                        parts = statements.single_nested_parts(m.group(2), stmt[pos].nested)
+                        mk = (
+                            bool(parts)
+                            and handlers.cmd_name(parts[0], powershell=False) == "mktemp"
+                            and not any(p == "-p" or p.startswith("--tmpdir") for p in parts[1:])
+                        )
+                        val = str(Path(tempfile.gettempdir()) / "__sk8r_mktemp__") if mk else m.group(2)
+                        _add(m.group(1), val)
+                    elif cm := handlers.COMPOUND_ASSIGN_RE.match(stmt[pos].text):
+                        tainted.add(cm.group(1))
+                    else:
+                        break
+                    pos += 1
+                stmt = stmt[pos:]
+                if not stmt or stmt[0].operator:
+                    continue
+            name = handlers.cmd_name(stmt[0].text, powershell=powershell)
+            args = [t.text for t in stmt[1:] if not t.operator]
+            if name in CD_COMMANDS or name in POPD_COMMANDS:
+                cd_stmts.append((name, stmt[1:]))
+            elif not powershell and name in _TAINT_BUILTINS:
+                tainted.update(a for a in args if not a.startswith("-") and a.isidentifier())
+            elif not powershell and name == "printf":
+                for i, a in enumerate(args):
+                    tgt = args[i + 1] if (a == "-v" and i + 1 < len(args)) else (
+                        a[2:] if a.startswith("-v") else ""
+                    )
+                    if tgt.isidentifier():
+                        tainted.add(tgt)
+            elif not powershell and name in _DECL_BUILTINS:
+                tricky = any(a.startswith("-") and a not in ("--", "-x", "-g") for a in args)
+                for a in args:
+                    if a.startswith("-"):
+                        continue
+                    if not tricky and (m := handlers.ASSIGN_RE.match(a)):
+                        _add(m.group(1), m.group(2))
+                    elif cm := handlers.COMPOUND_ASSIGN_RE.match(a):
+                        tainted.add(cm.group(1))
+                    elif tricky and a.isidentifier():
+                        tainted.add(a)
+            elif powershell and name in _PS_VAR_BUILTINS:
+                target = next(
+                    (args[i + 1] if a.lower() == "-name" and i + 1 < len(args) else a
+                     for i, a in enumerate(args) if a.lower() == "-name" or not a.startswith("-")),
+                    "",
+                )
+                if target:
+                    tainted.add(target.lower())
+            elif (
+                (body := wrappers.extract_inline_script(name, args, powershell=powershell))
+                and UNKNOWN not in body
+            ):
+                rep |= _walk(tokenize(body, powershell=powershell), depth + 1)
+        return rep
+
+    repeatable = _walk(tokens, state.depth)
+    cwds = list(state.cwds)
+    env = _resolve_env(state.env, collected, tainted, cwds, powershell=powershell)
+    if not cd_stmts or cwds == [None]:
+        return env, cwds
+    for _ in range(2):
+        next_cwds = _expand_cwds(
+            cd_stmts, env, state.cwds, cwds, shell=state.shell, cmd_mode=cmd_mode, repeatable=repeatable
+        )
+        if next_cwds == cwds:
+            break
+        cwds = next_cwds
+        env = _resolve_env(state.env, collected, tainted, cwds, powershell=powershell)
     return env, cwds

@@ -10,20 +10,22 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
-from sk8r.guard.commands.handlers import (
-    ASSIGN_RE,
-    BASH_DELETE,
-    BASH_MOVE,
-    SHELLS,
-    CommandState,
-    cmd_name,
-    unclear_decision,
-)
+from sk8r.guard.commands import handlers, ps_handlers
+from sk8r.guard.commands.targets import unclear_decision
 from sk8r.guard.commands.tokens import UNKNOWN, tokenize
 from sk8r.guard.models import GuardDecision
 
-_WRAPPER_ARG_FLAGS = {
-    "sudo": frozenset({"-u", "--user", "-g", "--group", "-C", "--close-from", "-h", "--host", "-p", "--prompt", "-r", "--role", "-t", "--type", "-D", "--chdir", "-T", "--command-timeout", "-U", "--other-user"}),
+_WRAPPER_ARG_FLAGS: dict[str, frozenset[str]] = {
+    "command": frozenset(),
+    "nohup": frozenset(),
+    "time": frozenset(),
+    "exec": frozenset(),
+    "builtin": frozenset(),
+    "sudo": frozenset({
+        "-u", "--user", "-g", "--group", "-C", "--close-from", "-h", "--host",
+        "-p", "--prompt", "-r", "--role", "-t", "--type", "-D", "--chdir",
+        "-T", "--command-timeout", "-U", "--other-user",
+    }),
     "env": frozenset({"-u", "--unset", "-C", "--chdir"}),
     "nice": frozenset({"-n", "--adjustment"}),
     "ionice": frozenset({"-c", "--class", "-n", "--classdata", "-p", "-P", "-u"}),
@@ -31,94 +33,132 @@ _WRAPPER_ARG_FLAGS = {
 }
 _CHDIR_FLAGS = {"sudo": ("-D", "--chdir"), "env": ("-C", "--chdir")}
 _TIMEOUT_ARG_FLAGS = frozenset({"-s", "--signal", "-k", "--kill-after"})
-_XARGS_ARG_FLAGS = frozenset({"-I", "-n", "--max-args", "-P", "--max-procs", "-d", "--delimiter", "-L", "--max-lines", "-s", "--max-chars", "-a", "--arg-file", "-E", "-e", "-R", "--replace"})
-_PS_VALUE_FLAGS = frozenset({"-executionpolicy", "-ep", "-windowstyle", "-w", "-inputformat", "-outputformat", "-configurationname", "-settingsfile", "-file", "-f"})
+_XARGS_ARG_FLAGS = frozenset({
+    "-I", "-n", "--max-args", "-P", "--max-procs", "-d", "--delimiter",
+    "-L", "--max-lines", "-s", "--max-chars", "-a", "--arg-file", "-E", "-e", "-R", "--replace",
+})
+_PS_VALUE_FLAGS = frozenset({
+    "-executionpolicy", "-ep", "-windowstyle", "-w", "-inputformat",
+    "-outputformat", "-configurationname", "-settingsfile", "-file", "-f",
+})
 _BASH_TEXT_CMDS = frozenset({
-    "echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "ack", "git",
-    "cat", "head", "tail", "less", "more", "wc", "sort", "uniq", "tr", "cut", "tee",
+    "echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "ack", "git", "cat",
+    "head", "tail", "less", "more", "wc", "sort", "uniq", "tr", "cut", "tee",
     "test", "[", "[[", "true", "false", ":", "mkdir", "touch", "ls", "stat", "file",
-    "pwd", "dirname", "basename", "realpath", "readlink", "which", "type", "date", "sleep", "wait",
-    "set", "shopt", "return", "exit", "break", "continue", "shift",
+    "pwd", "dirname", "basename", "realpath", "readlink", "which", "type", "date",
+    "sleep", "wait", "set", "shopt", "return", "exit", "break", "continue", "shift",
 })
 _PS_TEXT_CMDS = frozenset({
-    "write-output", "write-host", "write-verbose", "write-debug", "write-warning", "write-error", "write-information", "echo",
-    "set-content", "add-content", "out-file", "out-null", "out-string", "select-string", "sls",
-    "get-content", "gc", "get-childitem", "gci", "dir", "ls", "get-item", "gi",
-    "test-path", "join-path", "split-path", "resolve-path", "select-object", "select", "where-object", "where",
-    "format-table", "format-list", "new-item", "ni", "mkdir", "md", "git",
+    "write-output", "write-host", "write-verbose", "write-debug", "write-warning",
+    "write-error", "write-information", "echo", "set-content", "add-content",
+    "out-file", "out-null", "out-string", "select-string", "sls", "get-content",
+    "gc", "get-childitem", "gci", "dir", "ls", "get-item", "gi", "test-path",
+    "join-path", "split-path", "resolve-path", "select-object", "select",
+    "where-object", "where", "format-table", "format-list", "new-item", "ni",
+    "mkdir", "md", "git",
 })
-_BASH_ARG_DELETE_NAMES = frozenset({"rm", "rmdir", "unlink", "shred", "mv", "remove-item", "move-item", "rename-item"})
-_PS_ARG_DELETE_NAMES = _BASH_ARG_DELETE_NAMES | frozenset({"ri", "mi", "rni", "del", "erase", "rd", "ren", "move", "rename"})
-_BASH_QUOTED_DELETE_RE = re.compile(r"(?i)(?:^|[\s;&|(`\"'\\/])(rm|rmdir|unlink|shred|mv|remove-item|move-item|rename-item)(?:\s|$|[;&|)\"'])")
-_PS_QUOTED_DELETE_RE = re.compile(r"(?i)(?:^|[\s;&|(`\"'\\/])(remove-item|move-item|rename-item|rm|rmdir|mv|ri|mi|rni|del|erase|rd|ren|move|rename)(?:\s|$|[;&|)\"'])")
+_BASH_ARG_DELETE_NAMES = handlers.BASH_DELETE | handlers.BASH_MOVE | frozenset({
+    "remove-item", "move-item", "rename-item",
+})
+_PS_ARG_DELETE_NAMES = (
+    _BASH_ARG_DELETE_NAMES | ps_handlers.PS_DELETE | ps_handlers.PS_MOVE
+    | ps_handlers.PS_RENAME | handlers.CMD_DELETE | handlers.CMD_MOVE
+)
+
+
+def _quoted_delete_re(names: frozenset[str]) -> re.Pattern[str]:
+    joined = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    return re.compile(rf"(?i)(?:^|[\s;&|(`\"'\\/])({joined})(?:\s|$|[;&|)\"'])")
+
+
+_BASH_QUOTED_DELETE_RE = _quoted_delete_re(_BASH_ARG_DELETE_NAMES)
+_PS_QUOTED_DELETE_RE = _quoted_delete_re(_PS_ARG_DELETE_NAMES)
 _FIND_DESTRUCTIVE_RE = re.compile(r"(?i)(?:^|[\s;&|(`\"'\\/])find\s+.*(?:-delete|-exec)")
 
 
+def extract_inline_script(name: str, args: list[str], *, powershell: bool) -> str | None:
+    if not powershell and name == "eval":
+        joined = " ".join(args[1:] if args and args[0] == "--" else args)
+        return joined if joined.strip() else None
+    if not powershell and name == "trap":
+        pos = [] if any(a in ("-p", "-l") for a in args) else [a for a in args if not a.startswith("-")]
+        return pos[0] if (pos and pos[0] not in ("", "-")) else None
+    if powershell and name in ("iex", "invoke-expression"):
+        ps_args = [a for a in args if a != "," and not a.startswith("-")]
+        return " ".join(ps_args) if ps_args else None
+    return None
+
+
 def extract_subshell_script(name: str, args: list[str]) -> tuple[str, str | None, bool]:
-    inner_shell = "powershell" if name in ("pwsh", "powershell") else ("cmd" if name == "cmd" else "bash")
+    inner = "powershell" if name in ("pwsh", "powershell") else ("cmd" if name == "cmd" else "bash")
     idx, chdir_seen = 0, False
     while idx < len(args):
         low = args[idx].lower()
-        if inner_shell == "bash":
+        if inner == "bash":
             if low == "-o":
                 idx += 2
                 continue
             if low.startswith("-") and not low.startswith("--") and "c" in low[1:]:
-                return inner_shell, (args[idx + 1] if idx + 1 < len(args) else ""), chdir_seen
-        elif inner_shell == "cmd":
+                return inner, (args[idx + 1] if idx + 1 < len(args) else ""), chdir_seen
+        elif inner == "cmd":
             if low in ("/c", "/k", "//c", "//k"):
-                return inner_shell, " ".join(args[idx + 1 :]), chdir_seen
+                return inner, " ".join(args[idx + 1 :]), chdir_seen
         else:
             if low in ("-e", "-ec") or (len(low) >= 4 and "-encodedcommand".startswith(low)):
-                return inner_shell, UNKNOWN, chdir_seen
+                return inner, UNKNOWN, chdir_seen
             if low in ("-wd", "-workingdirectory") or (len(low) >= 3 and "-workingdirectory".startswith(low)):
                 chdir_seen, idx = True, idx + 2
                 continue
             if len(low) >= 2 and "-command".startswith(low):
-                return inner_shell, " ".join(args[idx + 1 :]), chdir_seen
+                return inner, " ".join(args[idx + 1 :]), chdir_seen
             if low in _PS_VALUE_FLAGS:
                 idx += 2
                 continue
             if not low.startswith("-"):
-                return inner_shell, " ".join(args[idx:]), chdir_seen
+                return inner, " ".join(args[idx:]), chdir_seen
         idx += 1
-    return inner_shell, None, chdir_seen
+    return inner, None, chdir_seen
 
 
-def _is_chdir_flag(wrapper: str, arg: str) -> bool:
-    return any(arg == p or arg.startswith(p + "=") or (len(p) == 2 and arg.startswith(p) and len(arg) > 2) for p in _CHDIR_FLAGS.get(wrapper, ()))
+def _skip_flags(words: list[str], idx: int, arg_flags: frozenset[str]) -> int:
+    while idx < len(words) and words[idx].startswith("-"):
+        if words[idx] == "--":
+            return idx + 1
+        idx += 2 if words[idx] in arg_flags else 1
+    return idx
 
 
 def _split_env_string(
-    raw_split: str, rest: list[str], state: CommandState, eval_script_fn: Callable[[str, CommandState, bool], GuardDecision | None] | None
+    raw_split: str, rest: list[str], state: handlers.CommandState,
+    eval_script_fn: Callable[[str, handlers.CommandState, bool], GuardDecision | None] | None,
 ) -> tuple[list[str], GuardDecision | None, bool]:
     if UNKNOWN in raw_split:
         return [], unclear_decision("The command passed to `env -S` contains an unknown value."), False
     parsed = tokenize(raw_split, powershell=False)
     if any(t.operator for t in parsed):
-        if eval_script_fn is not None and (issue := eval_script_fn(raw_split, state, False)) is not None:
+        if eval_script_fn is not None and (issue := eval_script_fn(raw_split, state, False)):
             return [], issue, False
-        return [], unclear_decision("The command passed to `env -S` contains shell operators and is not clear."), False
+        msg = "The command passed to `env -S` contains shell operators and is not clear."
+        return [], unclear_decision(msg), False
     return unwrap_command([t.text for t in parsed] + rest, state, eval_script_fn=eval_script_fn)
 
 
 def unwrap_command(
-    words: list[str], state: CommandState, *, eval_script_fn: Callable[[str, CommandState, bool], GuardDecision | None] | None = None
+    words: list[str], state: handlers.CommandState,
+    *, eval_script_fn: Callable[[str, handlers.CommandState, bool], GuardDecision | None] | None = None,
 ) -> tuple[list[str], GuardDecision | None, bool]:
     idx, chdir_seen = 0, False
     while idx < len(words):
         word = words[idx]
-        if (state.shell == "bash" and ASSIGN_RE.match(word)) or (state.shell == "powershell" and word in ("&", ".")):
+        is_assign = state.shell == "bash" and bool(
+            handlers.ASSIGN_RE.match(word) or handlers.COMPOUND_ASSIGN_RE.match(word)
+        )
+        if is_assign or (state.shell == "powershell" and word in ("&", ".")):
             idx += 1
             continue
-        low = cmd_name(word, powershell=state.shell == "powershell")
+        low = handlers.cmd_name(word, powershell=state.shell == "powershell")
         if state.shell == "powershell" and low == "return":
             idx += 1
-            continue
-        if low in ("command", "nohup", "time", "exec", "builtin"):
-            idx += 1
-            while idx < len(words) and words[idx].startswith("-"):
-                idx += 1
             continue
         if low in _WRAPPER_ARG_FLAGS:
             arg_flags, idx = _WRAPPER_ARG_FLAGS[low], idx + 1
@@ -128,37 +168,37 @@ def unwrap_command(
                     idx += 1
                     break
                 if low == "env" and cur.startswith(("-S", "--split-string=")):
-                    raw_split, rest = ((words[idx + 1] if idx + 1 < len(words) else ""), words[idx + 2 :]) if cur == "-S" else ((cur.split("=", 1)[1] if cur.startswith("--split-string=") else cur[2:]), words[idx + 1 :])
-                    inner_w, inner_i, inner_ch = _split_env_string(raw_split, rest, state, eval_script_fn)
-                    return inner_w, inner_i, chdir_seen or inner_ch
-                chdir_seen |= _is_chdir_flag(low, cur)
+                    if cur == "-S":
+                        raw_split = words[idx + 1] if idx + 1 < len(words) else ""
+                        rest = words[idx + 2 :]
+                    else:
+                        raw_split = cur.split("=", 1)[1] if cur.startswith("--split-string=") else cur[2:]
+                        rest = words[idx + 1 :]
+                    w, i, ch = _split_env_string(raw_split, rest, state, eval_script_fn)
+                    return w, i, chdir_seen or ch
+                chdir_seen |= any(
+                    cur == p or cur.startswith(p + "=") or (len(p) == 2 and cur.startswith(p) and len(cur) > 2)
+                    for p in _CHDIR_FLAGS.get(low, ())
+                )
                 if cur in arg_flags:
                     idx += 2
-                elif cur.startswith("-") or (low == "env" and ASSIGN_RE.match(cur)):
+                elif cur.startswith("-") or (low == "env" and handlers.ASSIGN_RE.match(cur)):
                     idx += 1
                 else:
                     break
             continue
         if low == "timeout":
-            idx += 1
-            while idx < len(words) and words[idx].startswith("-"):
-                if words[idx] == "--":
-                    idx += 1
-                    break
-                idx += 2 if words[idx] in _TIMEOUT_ARG_FLAGS else 1
+            idx = _skip_flags(words, idx + 1, _TIMEOUT_ARG_FLAGS)
             idx += 1 if idx < len(words) else 0
             continue
         if low == "xargs":
-            idx += 1
-            while idx < len(words) and words[idx].startswith("-"):
-                if words[idx] == "--":
-                    idx += 1
-                    break
-                idx += 2 if words[idx] in _XARGS_ARG_FLAGS else 1
+            idx = _skip_flags(words, idx + 1, _XARGS_ARG_FLAGS)
             inner_words, inner_issue, _ = unwrap_command(words[idx:], state, eval_script_fn=eval_script_fn)
             if inner_issue is not None:
                 return [], inner_issue, chdir_seen
-            if inner_words and (inner := cmd_name(inner_words[0], powershell=False)) in (BASH_DELETE | BASH_MOVE | SHELLS | {"eval", "find"}):
+            if inner_words and (inner := handlers.cmd_name(inner_words[0], powershell=False)) in (
+                handlers.BASH_DELETE | handlers.BASH_MOVE | handlers.SHELLS | {"eval", "find"}
+            ):
                 return [], unclear_decision(f"Targets passed through `xargs {inner}` are not clear."), chdir_seen
             return [], None, chdir_seen
         break
@@ -171,8 +211,11 @@ def check_unknown_command(name: str, args: list[str], *, powershell: bool) -> Gu
     del_names = _PS_ARG_DELETE_NAMES if powershell else _BASH_ARG_DELETE_NAMES
     pattern = _PS_QUOTED_DELETE_RE if powershell else _BASH_QUOTED_DELETE_RE
     for arg in args:
-        if cmd_name(arg, powershell=powershell).lower() in del_names or (
-            any(ch in arg for ch in " \t\n;&|()") and (pattern.search(arg) or _FIND_DESTRUCTIVE_RE.search(arg))
+        if handlers.cmd_name(arg, powershell=powershell).lower() in del_names or (
+            any(ch in arg for ch in " \t\n;&|()")
+            and (pattern.search(arg) or _FIND_DESTRUCTIVE_RE.search(arg))
         ):
-            return unclear_decision(f"The command `{name}` has a delete or move command in its arguments and is not clear.")
+            return unclear_decision(
+                f"The command `{name}` has a delete or move command in its arguments and is not clear."
+            )
     return None

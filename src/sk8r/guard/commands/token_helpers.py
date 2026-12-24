@@ -7,51 +7,54 @@ Docs: src/sk8r/docs/code/guard.md
 
 from __future__ import annotations
 
+_ANSI_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", "'": "'"}
+
+
+def read_ansi_c_quoted(text: str, at: int) -> tuple[str, int]:
+    parts: list[str] = []
+    while at < len(text):
+        ch = text[at]
+        if ch == "'":
+            return "".join(parts), at + 1
+        if ch == "\\" and at + 1 < len(text):
+            parts.append(_ANSI_ESCAPES.get(text[at + 1], text[at + 1]))
+            at += 2
+        else:
+            parts.append(ch)
+            at += 1
+    return "".join(parts), at
+
 
 def scan_nested_in_body(body: str, *, powershell: bool) -> list[str]:
-    nested: list[str] = []
-    idx = 0
+    esc = "`" if powershell else "\\"
+    nested, idx = [], 0
     while idx < len(body):
         ch = body[idx]
-        if ch == ("`" if powershell else "\\"):
+        if ch == esc:
             idx += 2
-            continue
-        if ch == "$" and body[idx + 1 : idx + 2] == "(":
-            idx += 2
-            depth, start = 1, idx
-            while idx < len(body) and depth > 0:
-                if body[idx] == "(":
-                    depth += 1
-                elif body[idx] == ")":
-                    depth -= 1
-                idx += 1
-            nested.append(body[start : idx - 1 if depth == 0 else idx])
-            continue
-        if not powershell and ch == "`":
+        elif ch == "$" and body[idx + 1 : idx + 2] == "(":
+            inner, idx = read_group(body, idx + 2, ")", opening="(", escape=esc, powershell=powershell)
+            nested.append(inner)
+        elif not powershell and ch == "`":
+            inner, idx = read_group(body, idx + 1, "`", escape="\\", powershell=False)
+            nested.append(inner)
+        else:
             idx += 1
-            start = idx
-            while idx < len(body) and body[idx] != "`":
-                idx += 2 if body[idx] == "\\" else 1
-            nested.append(body[start:idx])
-            idx += 1
-            continue
-        idx += 1
     return nested
 
 
 def _skip_quoted_in_group(text: str, at: int, quote: str, *, escape: str, powershell: bool) -> int:
     at += 1
     while at < len(text):
-        char = text[at]
-        if char == escape and quote == '"':
+        if text[at] == escape and quote == '"':
             at += 2
-            continue
-        if char == quote:
-            at += 2 if (powershell and text[at + 1 : at + 2] == quote) else 1
-            if not (powershell and text[at - 1 : at] == quote and text[at - 2 : at - 1] == quote):
-                return at
-            continue
-        at += 1
+        elif text[at] == quote:
+            if powershell and text[at + 1 : at + 2] == quote:
+                at += 2
+                continue
+            return at + 1
+        else:
+            at += 1
     return at
 
 
@@ -62,39 +65,34 @@ def _read_heredoc_mark_in_group(text: str, at: int) -> tuple[tuple[str, bool] | 
         at += 1
     chars: list[str] = []
     while at < len(text) and text[at] not in " \t\n);&|":
-        ch = text[at]
-        if ch in "'\"":
+        if text[at] in "'\"":
             at += 1
-        elif ch == "\\" and at + 1 < len(text):
+        elif text[at] == "\\" and at + 1 < len(text):
             chars.append(text[at + 1])
             at += 2
         else:
-            chars.append(ch)
+            chars.append(text[at])
             at += 1
-    mark = "".join(chars)
-    return ((mark, strip_tabs) if mark else None), at
+    return (("".join(chars), strip_tabs) if chars else None), at
 
 
-def _skip_group_documents(text: str, at: int, docs: list[tuple[str, bool]]) -> int:
-    for mark, strip_tabs in docs:
-        while at < len(text):
-            end = text.find("\n", at)
-            end = end if end >= 0 else len(text)
-            line, at = text[at:end], end + 1
-            if (line.lstrip("\t") if strip_tabs else line) == mark:
-                break
-    docs.clear()
-    return at
+def read_heredoc_body(
+    text: str, at: int, mark: str, *, strip_tabs: bool, keep_lines: bool
+) -> tuple[list[str], int]:
+    lines: list[str] = []
+    while at < len(text):
+        end = text.find("\n", at)
+        end = end if end >= 0 else len(text)
+        line, at = text[at:end], end + 1
+        if (line.lstrip("\t") if strip_tabs else line) == mark:
+            break
+        if keep_lines:
+            lines.append(line)
+    return lines, at
 
 
 def read_group(
-    text: str,
-    at: int,
-    close: str,
-    *,
-    opening: str = "",
-    escape: str,
-    powershell: bool,
+    text: str, at: int, close: str, *, opening: str = "", escape: str, powershell: bool
 ) -> tuple[str, int]:
     depth, start, docs, word_start = 1, at, [], True
     while at < len(text):
@@ -106,7 +104,12 @@ def read_group(
             end = text.find("\n", at)
             at = end if end >= 0 else len(text)
             continue
-        if not powershell and close == ")" and text.startswith("<<", at) and not text.startswith("<<<", at):
+        if (
+            not powershell
+            and close == ")"
+            and text.startswith("<<", at)
+            and not text.startswith("<<<", at)
+        ):
             mark, at = _read_heredoc_mark_in_group(text, at)
             if mark is not None:
                 docs.append(mark)
@@ -119,8 +122,9 @@ def read_group(
         at += 1
         if char == "\n":
             word_start = True
-            if docs:
-                at = _skip_group_documents(text, at, docs)
+            for mark_text, strip_tabs in docs:
+                _, at = read_heredoc_body(text, at, mark_text, strip_tabs=strip_tabs, keep_lines=False)
+            docs.clear()
             continue
         word_start = char in " \t;|&("
         if opening and char == opening:

@@ -10,7 +10,12 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from sk8r.guard.commands.token_helpers import read_group, scan_nested_in_body
+from sk8r.guard.commands.token_helpers import (
+    read_ansi_c_quoted,
+    read_group,
+    read_heredoc_body,
+    scan_nested_in_body,
+)
 
 UNKNOWN = "\x00"
 VARIABLE = "\x01"
@@ -38,22 +43,21 @@ class Token:
 
 class _TokenReader:
     def __init__(self, text: str, *, powershell: bool) -> None:
-        cleaned = text.replace(UNKNOWN, "").replace(VARIABLE, "").replace(DEFAULT_SEP, "").replace("\r\n", "\n")
-        self.text = cleaned
+        cleaned = text.replace(UNKNOWN, "").replace(VARIABLE, "").replace(DEFAULT_SEP, "")
+        self.text = cleaned.replace("\r\n", "\n")
         self.powershell = powershell
         self.escape = "`" if powershell else "\\"
-        self.at = 0
+        self.at = self.word_len = 0
         self.word_parts: list[str] | None = None
-        self.word_len = 0
-        self.word_quoted = False
-        self.word_has_brace = False
-        self.word_unquoted_var = False
+        self.word_quoted = self.word_has_brace = self.word_unquoted_var = False
         self.nested: list[str] = []
         self.tokens: list[Token] = []
         self.documents: list[tuple[str, bool, bool]] = []
         self.document_mark: bool | None = None
 
-    def _add(self, text: str, *, quoted: bool = False, brace: bool = False, unquoted_var: bool = False) -> None:
+    def _add(
+        self, text: str, *, quoted: bool = False, brace: bool = False, unquoted_var: bool = False
+    ) -> None:
         if self.word_parts is None:
             self.word_parts = []
         self.word_parts.append(text)
@@ -74,15 +78,12 @@ class _TokenReader:
         else:
             self.tokens.append(
                 Token(
-                    word,
-                    nested=tuple(self.nested),
-                    quoted=self.word_quoted,
-                    has_brace=self.word_has_brace,
-                    unquoted_var=self.word_unquoted_var,
+                    word, nested=tuple(self.nested), quoted=self.word_quoted,
+                    has_brace=self.word_has_brace, unquoted_var=self.word_unquoted_var,
                 )
             )
         self.word_parts, self.word_len, self.nested = None, 0, []
-        self.word_quoted, self.word_has_brace, self.word_unquoted_var = False, False, False
+        self.word_quoted = self.word_has_brace = self.word_unquoted_var = False
 
     def _group(self, close: str, opening: str = "") -> str:
         body, self.at = read_group(
@@ -99,22 +100,6 @@ class _TokenReader:
             return f"{found}'{self._single_quoted()}"
         return found
 
-    def _ansi_c_quoted(self) -> str:
-        parts: list[str] = []
-        while self.at < len(self.text):
-            ch = self.text[self.at]
-            if ch == "'":
-                self.at += 1
-                break
-            if ch == "\\" and self.at + 1 < len(self.text):
-                nxt = self.text[self.at + 1]
-                self.at += 2
-                parts.append({"n": "\n", "t": "\t", "r": "\r", "\\": "\\", "'": "'"}.get(nxt, nxt))
-            else:
-                parts.append(ch)
-                self.at += 1
-        return "".join(parts)
-
     def _dollar(self) -> str:
         self.at += 1
         following = self.text[self.at : self.at + 1]
@@ -123,23 +108,21 @@ class _TokenReader:
             if not self.powershell and self.text[self.at : self.at + 1] == "(":
                 self.at += 1
                 self.nested.extend(scan_nested_in_body(self._group(")", "("), powershell=False))
-                if self.text[self.at : self.at + 1] == ")":
-                    self.at += 1
+                self.at += 1 if self.text[self.at : self.at + 1] == ")" else 0
                 return UNKNOWN
             self.nested.append(self._group(")", "("))
             return UNKNOWN
         if not self.powershell and following == "'":
-            self.at += 1
-            return self._ansi_c_quoted()
-        if not self.powershell and (def_match := _BRACE_DEFAULT.match(self.text, self.at)):
-            self.at = def_match.end()
-            return f"{VARIABLE}{def_match[1]}{DEFAULT_SEP}{def_match[2]}{VARIABLE}"
-        if not self.powershell and (assign_match := _BRACE_ASSIGN.match(self.text, self.at)):
-            self.at = assign_match.end()
-            return f"{VARIABLE}{assign_match[1]}{DEFAULT_SEP}{UNKNOWN}{VARIABLE}"
+            val, self.at = read_ansi_c_quoted(self.text, self.at + 1)
+            return val
+        if not self.powershell and (m := _BRACE_DEFAULT.match(self.text, self.at)):
+            self.at = m.end()
+            return f"{VARIABLE}{m[1]}{DEFAULT_SEP}{m[2]}{VARIABLE}"
+        if not self.powershell and (m := _BRACE_ASSIGN.match(self.text, self.at)):
+            self.at = m.end()
+            return f"{VARIABLE}{m[1]}{DEFAULT_SEP}{UNKNOWN}{VARIABLE}"
         if match := _NAME.match(self.text, self.at):
-            self.at = match.end()
-            name = match[1] or match[2]
+            self.at, name = match.end(), match[1] or match[2]
             if not self.powershell and ":" in name:
                 if match[1]:
                     return UNKNOWN
@@ -181,16 +164,10 @@ class _TokenReader:
 
     def _skip_documents(self) -> None:
         for mark, strip_tabs, quoted_mark in self.documents:
-            body_lines: list[str] = []
-            while self.at < len(self.text):
-                end = self.text.find("\n", self.at)
-                end = end if end >= 0 else len(self.text)
-                line, self.at = self.text[self.at : end], end + 1
-                if (line.lstrip("\t") if strip_tabs else line) == mark:
-                    break
-                if not quoted_mark:
-                    body_lines.append(line)
-            if not quoted_mark and body_lines and (found := scan_nested_in_body("\n".join(body_lines), powershell=False)):
+            lines, self.at = read_heredoc_body(
+                self.text, self.at, mark, strip_tabs=strip_tabs, keep_lines=not quoted_mark
+            )
+            if lines and (found := scan_nested_in_body("\n".join(lines), powershell=False)):
                 self.tokens.append(Token("", nested=tuple(found)))
         self.documents.clear()
 
@@ -203,8 +180,8 @@ class _TokenReader:
             self.tokens.append(Token(operator, operator=True))
 
     def _powershell_part(self) -> bool:
-        text, following = self.text, self.text[self.at + 1 : self.at + 2]
-        char = text[self.at]
+        text, char = self.text, self.text[self.at]
+        following = text[self.at + 1 : self.at + 2]
         if self.word_parts is None and char == "@" and following in ("'", '"') and following:
             end = text.find(f"\n{following}@", self.at)
             body = text[self.at + 2 : end if end >= 0 else len(text)].lstrip("\n")
@@ -232,8 +209,7 @@ class _TokenReader:
         if not self.powershell and self.word_parts is None and self.text.startswith("((", self.at):
             self.at += 2
             body = self._group(")", "(")
-            if self.text[self.at : self.at + 1] == ")":
-                self.at += 1
+            self.at += 1 if self.text[self.at : self.at + 1] == ")" else 0
             if found := scan_nested_in_body(body, powershell=False):
                 self.tokens.append(Token("", nested=tuple(found)))
             return

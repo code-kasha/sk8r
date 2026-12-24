@@ -20,11 +20,13 @@ _CMD_VAR_RE = re.compile(r"%([A-Za-z_][A-Za-z0-9_]*)%")
 MAX_EXPANSIONS = 64
 
 
-def initial_env(cwd: Path, project_root: Path | None, *, powershell: bool) -> dict[str, tuple[str, ...]]:
+def initial_env(
+    cwd: Path, project_root: Path | None, *, powershell: bool
+) -> dict[str, tuple[str, ...]]:
     temp, home = tempfile.gettempdir(), str(Path.home())
     raw = {"HOME": home, "PWD": str(cwd), "TEMP": temp, "TMP": temp, "TMPDIR": temp}
-    if project_dir := os.environ.get("CLAUDE_PROJECT_DIR") or (str(project_root) if project_root else ""):
-        raw["CLAUDE_PROJECT_DIR"] = project_dir
+    if proj := os.environ.get("CLAUDE_PROJECT_DIR") or (str(project_root) if project_root else ""):
+        raw["CLAUDE_PROJECT_DIR"] = proj
     if not powershell:
         return {k: (v,) for k, v in raw.items()}
     ps_env = {k.lower(): (v,) for k, v in raw.items()}
@@ -33,32 +35,37 @@ def initial_env(cwd: Path, project_root: Path | None, *, powershell: bool) -> di
     return ps_env
 
 
-def _substitute(text: str, pattern: re.Pattern[str], resolve_fn: Callable[[str], tuple[str, ...]]) -> tuple[str, ...]:
+def _substitute(
+    text: str, pattern: re.Pattern[str], resolve_fn: Callable[[str], tuple[str, ...]]
+) -> tuple[str, ...]:
     matches = list(pattern.finditer(text))
     if not matches:
         return (text,)
     results, pos = [""], 0
     for match in matches:
-        literal = text[pos : match.start()]
-        values = resolve_fn(match.group(1))
-        results = [prefix + literal + val for prefix in results for val in values]
+        lit = text[pos : match.start()]
+        results = [p + lit + v for p in results for v in resolve_fn(match.group(1))]
         if len(results) > MAX_EXPANSIONS:
             return (UNKNOWN,)
         pos = match.end()
-    tail = text[pos:]
-    return tuple(prefix + tail for prefix in results)
+    return tuple(p + text[pos:] for p in results)
 
 
 def expand_vars(
-    text: str, env: dict[str, tuple[str, ...]], cwds: list[Path | None], *, powershell: bool, cmd_mode: bool = False
+    text: str, env: dict[str, tuple[str, ...]], cwds: list[Path | None],
+    *, powershell: bool, cmd_mode: bool = False,
 ) -> tuple[str, ...]:
     if cmd_mode and "%" in text:
         temp, home = tempfile.gettempdir(), str(Path.home())
+
         def _cmd_val(name: str) -> tuple[str, ...]:
             key = name.upper()
             if key == "CD":
                 return tuple(str(c) if c is not None else UNKNOWN for c in cwds)
-            return (temp,) if key in ("TEMP", "TMP") else ((home,) if key == "USERPROFILE" else (UNKNOWN,))
+            if key in ("TEMP", "TMP"):
+                return (temp,)
+            return (home,) if key == "USERPROFILE" else (UNKNOWN,)
+
         return _substitute(text, _CMD_VAR_RE, _cmd_val)
 
     def _var_val(raw_name: str) -> tuple[str, ...]:
@@ -88,8 +95,7 @@ def _split_brace_items(body: str) -> list[str]:
         elif ch == "," and depth == 0:
             items.append(body[start:idx])
             start = idx + 1
-    items.append(body[start:])
-    return items
+    return [*items, body[start:]]
 
 
 def _find_brace_span(text: str) -> tuple[int, int] | None:
@@ -122,7 +128,10 @@ def _expand_range(body: str, *, max_items: int) -> list[str] | None:
     left, right = parts[0], parts[1]
     if re.fullmatch(r"-?\d+", left) and re.fullmatch(r"-?\d+", right):
         a, b, fmt = int(left), int(right), str
-    elif len(left) == len(right) == 1 and left.isascii() and right.isascii() and left.isalpha() and right.isalpha():
+    elif (
+        len(left) == len(right) == 1
+        and left.isascii() and right.isascii() and left.isalpha() and right.isalpha()
+    ):
         a, b, fmt = ord(left), ord(right), chr
     else:
         return None
@@ -167,33 +176,17 @@ def find_matching_paren(tokens: list[Token], start: int) -> int:
 
 
 def is_ps_literal_list(inner: list[Token]) -> bool:
-    non_comma = [tok for tok in inner if not (tok.operator and tok.text == ",")]
-    if not non_comma:
+    if not inner:
         return True
-    if any(tok.operator for tok in inner if tok.text != ","):
-        return False
-    if len(non_comma) == 1:
-        return non_comma[0].quoted or VARIABLE in non_comma[0].text
-    expect_item = True
-    for tok in inner:
-        if tok.operator and tok.text == ",":
-            if expect_item:
-                return False
-            expect_item = True
-        else:
-            if not expect_item or not (tok.quoted or VARIABLE in tok.text):
-                return False
-            expect_item = False
-    return not expect_item
+    return len(inner) % 2 == 1 and all(
+        (t.operator and t.text == ",") if i % 2 else (not t.operator and (t.quoted or VARIABLE in t.text))
+        for i, t in enumerate(inner)
+    )
 
 
 def expand_stmt_tokens(
-    tokens: list[Token],
-    env: dict[str, tuple[str, ...]],
-    cwds: list[Path | None],
-    *,
-    powershell: bool,
-    cmd_mode: bool,
+    tokens: list[Token], env: dict[str, tuple[str, ...]], cwds: list[Path | None],
+    *, powershell: bool, cmd_mode: bool,
     eval_group_fn: Callable[[list[Token]], tuple[list[str], object]],
 ) -> tuple[list[str], object, bool]:
     words, stdin_script, idx = [], False, 0
@@ -205,17 +198,24 @@ def expand_stmt_tokens(
             if issue is not None:
                 return [], issue, stdin_script
             words.extend(vals)
-            idx = end + 1 + (1 if end + 1 < len(tokens) and not tokens[end + 1].operator and tokens[end + 1].text.startswith(".") else 0)
+            nxt = tokens[end + 1] if end + 1 < len(tokens) else None
+            has_dot = nxt is not None and not nxt.operator and nxt.text.startswith(".")
+            idx = end + (2 if has_dot else 1)
             continue
         if powershell and tok.operator and tok.text == ",":
             words.append(",")
         elif tok.operator:
             stdin_script |= tok.text in ("<<", "<<<")
-            if tok.text.endswith((">", "<", ">|", ">&", "<&")) and idx + 1 < len(tokens) and not tokens[idx + 1].operator:
+            is_redir = tok.text.endswith((">", "<", ">|", ">&", "<&"))
+            if is_redir and idx + 1 < len(tokens) and not tokens[idx + 1].operator:
                 idx += 1
         else:
             var_vals = expand_vars(tok.text, env, cwds, powershell=powershell, cmd_mode=cmd_mode)
-            expanded = [p for item in var_vals for p in ((item.split() or [""]) if (not powershell and tok.unquoted_var and item != UNKNOWN) else (item,))]
-            words.extend(b for item in expanded for b in (expand_braces(item) if (not powershell and tok.has_brace) else (item,)))
+            safe_vals = tuple(UNKNOWN if VARIABLE in item else item for item in var_vals)
+            split_unquoted = not powershell and tok.unquoted_var
+            for item in safe_vals:
+                parts = (item.split() or [""]) if (split_unquoted and item != UNKNOWN) else (item,)
+                for part in parts:
+                    words.extend(expand_braces(part) if (not powershell and tok.has_brace) else (part,))
         idx += 1
     return words, None, stdin_script
