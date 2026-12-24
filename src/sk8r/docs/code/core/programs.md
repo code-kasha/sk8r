@@ -36,7 +36,7 @@ print(find_program("git", project=Path(".")))
 ### PROG-D2: The outermost repository is the project
 
 - **Where:** `programs.py` (`project_folder`).
-- **Chosen design:** The outermost parent folder with `.git` is the project, so a submodule counts as part of the repository around it. Without one, it is the outermost folder with `sk8r.toml`, then the folder itself. A folder that contains the user's home folder is never a project, because people who keep their home folder in Git still need their own tools. Neither is the root of a drive. `[Tested: test_the_outermost_repository_is_the_project]` `[Tested: test_a_home_folder_in_git_keeps_its_own_programs]`
+- **Chosen design:** The outermost parent folder with `.git` is the project, so a submodule counts as part of the repository around it. Without one, it is the outermost folder with `sk8r.toml`, then the folder itself. A folder that contains the user's home folder is never a project, because people who keep their home folder in Git still need their own tools. Neither is the root of a drive. Programs directly in the starting folder are still skipped, also when that folder is the home folder. `[Tested: test_the_outermost_repository_is_the_project]` `[Tested: test_a_home_folder_in_git_keeps_its_own_programs]` `[Tested: test_a_project_in_the_home_folder_itself]`
 - **Ruled out:** Asking Git, because this decides which Git to start.
 - **Limits & failure modes:** When sk8r starts in a plain folder, everything below that folder counts as the project. Starting it in a folder that holds Git itself gives "Git isn't installed, or isn't on PATH outside this project".
 

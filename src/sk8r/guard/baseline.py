@@ -83,7 +83,7 @@ def read_committed_files(project_root: Path, relative_paths: Iterable[str]) -> d
     if objects is None:
         return None
     top, here, *found = objects
-    if top is not None and (here is None or here[0] != top[0]):
+    if top is None or here is None or b" tree " not in top[0] or here[0] != top[0]:
         return None
     blobs = [item[1] if item is not None and b" blob " in item[0] else None for item in found]
     return {
@@ -104,13 +104,13 @@ def _codes(kind: str) -> tuple[str, str]:
     return ("missing_policy", "tampered_policy") if kind == "policy" else ("missing_agreement", "tampered_agreement")
 
 
-def read_project_file(
+def locate_project_file(
     project_root: Path,
     file_path: Path,
     *,
     kind: str,
     leads: tuple[str, ...] = (),
-) -> tuple[ProjectFile | None, GuardDecision | None]:
+) -> tuple[str | None, GuardDecision | None]:
     root = Path(project_root).resolve(strict=False)
     missing_code, tampered_code = _codes(kind)
     lead_label = format_leads(leads)
@@ -133,8 +133,7 @@ def read_project_file(
         )
     try:
         assert_no_links_within(root, file_path)
-        resolved = file_path.resolve(strict=True)
-        relative = resolved.relative_to(root).as_posix()
+        return file_path.resolve(strict=True).relative_to(root).as_posix(), None
     except (OSError, UnsafePathError, ValueError):
         return None, GuardDecision(
             allowed=False,
@@ -143,8 +142,20 @@ def read_project_file(
             leads=leads,
             next_step=f"Ask {lead_label} to verify the {file_path.name} path.",
         )
+
+
+def read_project_file(
+    project_root: Path,
+    file_path: Path,
+    *,
+    kind: str,
+    leads: tuple[str, ...] = (),
+) -> tuple[ProjectFile | None, GuardDecision | None]:
+    relative, issue = locate_project_file(project_root, file_path, kind=kind, leads=leads)
+    if relative is None:
+        return None, issue
     try:
-        data = resolved.read_bytes()
+        data = (Path(project_root).resolve(strict=False) / relative).read_bytes()
     except OSError:
         data = None
     return ProjectFile(relative_path=relative, data=data), None

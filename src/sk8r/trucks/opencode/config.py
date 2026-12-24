@@ -30,7 +30,7 @@ PROTECTED_FILES = (
 )
 
 _PLUGIN_TEMPLATE = """import { execFile } from "node:child_process"
-import { accessSync, constants, existsSync, realpathSync, statSync } from "node:fs"
+import { accessSync, constants, existsSync, readlinkSync, realpathSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 
@@ -68,30 +68,66 @@ function contains(folder, path) {
   return rest === "" || (!isAbsolute(rest) && rest !== ".." && !rest.startsWith(".." + sep))
 }
 
-function spellings(path) {
+function finalPath(path) {
   try {
-    return [resolve(path), realpathSync.native(path)]
+    return realpathSync.native(path)
   } catch {
-    return [resolve(path)]
+    return resolve(path)
   }
 }
 
-function projectFolder(start, homes) {
-  let found = null
-  for (let folder = start; dirname(folder) !== folder; folder = dirname(folder)) {
-    if (homes.some((home) => contains(folder, home))) break
-    if (!found || [".git", "sk8r.toml"].some((name) => existsSync(join(folder, name)))) found = folder
-  }
+function parents(path) {
+  const found = [path]
+  while (dirname(path) !== path) found.push((path = dirname(path)))
   return found
 }
 
+function route(path) {
+  const steps = []
+  const seen = new Set([path])
+  for (const current of seen) {
+    if (seen.size > 40) throw new Error("too many links: " + path)
+    for (const step of parents(current)) {
+      steps.push(step)
+      let target
+      try {
+        target = readlinkSync(step)
+      } catch {
+        continue
+      }
+      seen.add(resolve(dirname(step), target, relative(step, current)))
+    }
+  }
+  return steps
+}
+
+function isSame(one, other) {
+  const [first, second] = [one, other].map((path) => statSync(path, { bigint: true }))
+  return first.dev === second.dev && first.ino === second.ino
+}
+
+function projectFolder(start, home) {
+  const folders = parents(start).filter((folder) => dirname(folder) !== folder && !contains(folder, home))
+  const marked = folders.filter((folder) => [".git", "sk8r.toml"].some((name) => existsSync(join(folder, name))))
+  return marked.at(-1) ?? (folders.includes(start) ? start : null)
+}
+
+function isSupplied(program, starts, roots) {
+  try {
+    if (starts.some((start) => isSame(dirname(program), start))) return true
+    const steps = new Set([...route(program), ...parents(realpathSync.native(program))])
+    return [...steps].some((step) => roots.some((root) => isSame(step, root)))
+  } catch {
+    return true
+  }
+}
+
 function findHook(folders) {
-  const homes = spellings(homedir())
-  const roots = [process.cwd(), ...folders]
-    .filter((folder) => typeof folder === "string" && isAbsolute(folder))
-    .flatMap(spellings)
-    .map((folder) => projectFolder(folder, homes))
-    .filter(Boolean)
+  const home = finalPath(homedir())
+  const starts = [process.cwd(), ...folders]
+    .filter((folder) => typeof folder === "string" && isAbsolute(folder) && existsSync(folder))
+    .map(finalPath)
+  const roots = starts.map((start) => projectFolder(start, home)).filter(Boolean)
   for (const raw of (process.env.PATH ?? "").split(delimiter)) {
     const entry = raw.trim().replace(/^"|"$/g, "")
     if (!isAbsolute(entry)) continue
@@ -102,8 +138,7 @@ function findHook(folders) {
     } catch {
       continue
     }
-    const places = spellings(program)
-    if (!roots.some((root) => places.some((place) => contains(root, place)))) return program
+    if (!isSupplied(program, starts, roots)) return program
   }
   throw new Error(HOOK + " isn't on PATH outside this project")
 }

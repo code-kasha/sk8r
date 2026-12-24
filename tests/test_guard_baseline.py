@@ -127,12 +127,23 @@ class GuardBaselineTests(unittest.TestCase):
         _git(root, "config", "core.worktree", self.base.as_posix())
         self.assertEqual(self._check(root).code, "no_git_baseline")
 
+    def test_the_agreement_is_read_once_and_only_after_the_policy_passed(self) -> None:
+        root = self._repo("repo")
+        with mock.patch.object(Path, "read_bytes", autospec=True, side_effect=Path.read_bytes) as read:
+            self.assertTrue(self._check(root).allowed)
+            self.assertEqual([call.args[0].name for call in read.call_args_list], ["sk8r.toml", "our rules.md"])
+            read.reset_mock()
+            (root / "sk8r.toml").write_bytes(_POLICY + b"# more\n")
+            self.assertEqual(self._check(root).code, "tampered_policy")
+            self.assertEqual([call.args[0].name for call in read.call_args_list], ["sk8r.toml"])
+
     def test_unexpected_git_output_is_not_a_baseline(self) -> None:
         tree, blob = b"a" * 40 + b" tree 0\n\n", b"b" * 40 + b" blob 2\nhi\n"
         good = tree + tree + blob + blob
         outputs = {
             "short": good[:-1], "extra": good + b"\n", "header": good.replace(b"blob 2", b"blob x", 1),
             "size": good.replace(b"blob 2", b"blob 1", 1), "empty": b"", "folder": good.replace(b"a" * 40, b"c" * 40, 1),
+            "no trees": b"HEAD: missing\nHEAD:./ missing\n" + blob + blob, "blobs for trees": blob * 4,
         }
         with mock.patch("sk8r.guard.baseline.exec_git_raw") as call:
             for name, output in {"good": good, **outputs}.items():

@@ -18,6 +18,7 @@ from typing import Any
 from unittest import mock
 
 from sk8r.core.git import CoreGit
+from sk8r.core.programs import find_program
 from sk8r.core.project import Project
 from sk8r.guard import check_guard
 from sk8r.trucks.agy import build_agy_extension
@@ -117,6 +118,7 @@ class ProgramLookupTests(unittest.TestCase):
             _stand_in(folder, name)
         _link_folder(self.base / "into-project", inside)
         _link_folder(self.root / "out-of-project", outside)
+        _link_folder(self.base / "through-project", self.root / "out-of-project")
         return {
             "current folder": [],
             "empty and relative entries": ["", os.curdir, os.path.join("node_modules", ".bin")],
@@ -124,6 +126,7 @@ class ProgramLookupTests(unittest.TestCase):
             "folder in the project": [str(inside)],
             "link into the project": [str(self.base / "into-project")],
             "link out of the project": [str(self.root / "out-of-project")],
+            "link through the project": [str(self.base / "through-project")],
         }
 
     def test_git_calls_use_the_installed_git(self) -> None:
@@ -187,12 +190,31 @@ class ProgramLookupTests(unittest.TestCase):
                 with self.subTest(place=place, start=start.name):
                     for last, missing in ((self.tools, True), (str(self.base / "outside"), False)):
                         os.environ["PATH"] = os.pathsep.join([*entries, last])
-                        done = subprocess.run(
-                            [str(_NODE), "--input-type=module", "-e", _CALL_PLUGIN, str(plugin), str(deep)],
-                            cwd=start, capture_output=True, text=True, check=False,
-                        )
-                        self.assertIn("this write is blocked", done.stdout, done.stderr)
-                        self.assertEqual("isn't on PATH outside this project" in done.stdout, missing, done.stdout)
+                        self.assertEqual(self._plugin_misses_hook(plugin, deep, start), missing)
+
+    @unittest.skipUnless(_NODE, "Node.js is not available on PATH")
+    def test_a_project_in_the_home_folder_itself(self) -> None:
+        plugin = self.base / "plugin.mjs"
+        plugin.write_bytes(PLUGIN_CONTENT)
+        tools = self.root / ".local" / "bin"
+        for folder in (self.root, tools):
+            _stand_in(folder, OPENCODE_HOOK)
+        os.environ.update({"HOME": str(self.root), "USERPROFILE": str(self.root)})
+        for start in (self.root, self.elsewhere):
+            os.chdir(start)
+            for folder, missing in ((self.root, True), (tools, False)):
+                with self.subTest(start=start.name, folder=folder.name):
+                    os.environ["PATH"] = str(folder)
+                    self.assertEqual(find_program(OPENCODE_HOOK, project=self.root) is None, missing)
+                    self.assertEqual(self._plugin_misses_hook(plugin, self.root, start), missing)
+
+    def _plugin_misses_hook(self, plugin: Path, project: Path, start: Path) -> bool:
+        done = subprocess.run(
+            [str(_NODE), "--input-type=module", "-e", _CALL_PLUGIN, str(plugin), str(project)],
+            cwd=start, capture_output=True, text=True, check=False,
+        )
+        self.assertIn("this write is blocked", done.stdout, done.stderr)
+        return "isn't on PATH outside this project" in done.stdout
 
 
 if __name__ == "__main__":

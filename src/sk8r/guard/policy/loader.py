@@ -13,7 +13,12 @@ from typing import Any
 
 from sk8r.core.errors import UnsafePathError
 from sk8r.core.paths import resolve_project_path, validate_glob_pattern, validate_relative_path
-from sk8r.guard.baseline import compare_with_commit, read_committed_files, read_project_file
+from sk8r.guard.baseline import (
+    compare_with_commit,
+    locate_project_file,
+    read_committed_files,
+    read_project_file,
+)
 from sk8r.guard.models import AgentPolicy, GuardDecision
 
 
@@ -34,10 +39,10 @@ def _named_agreement(root: Path, policy: bytes | None) -> list[str]:
         name = agents.get("agreement", "AGENTS.md") if isinstance(agents, dict) else None
         if not isinstance(name, str):
             return []
-        file, _ = read_project_file(root, resolve_project_path(root, name), kind="agreement")
+        relative, _ = locate_project_file(root, resolve_project_path(root, name), kind="agreement")
     except (OSError, ValueError, RecursionError, UnsafePathError):
         return []
-    return [file.relative_path] if file is not None else []
+    return [relative] if relative is not None else []
 
 
 def load_agent_policy(project_root: Path) -> tuple[AgentPolicy | None, GuardDecision | None]:

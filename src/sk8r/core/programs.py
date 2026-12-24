@@ -49,8 +49,15 @@ def _is_outside(path: Path, roots: tuple[Path, ...]) -> bool:
         return False
 
 
-def _is_supplied_by(program: Path, roots: tuple[Path, ...]) -> bool:
-    if not _is_outside(program.parent, roots):
+def _is_directly_in(program: Path, folders: tuple[Path, ...]) -> bool:
+    try:
+        return any(os.path.samefile(program.parent, folder) for folder in folders)
+    except OSError:
+        return True
+
+
+def _is_supplied_by(program: Path, roots: tuple[Path, ...], folders: tuple[Path, ...]) -> bool:
+    if _is_directly_in(program, folders) or not _is_outside(program.parent, roots):
         return True
     try:
         program.resolve(strict=True)
@@ -76,14 +83,17 @@ def project_folder(start: Path) -> Path | None:
     return start if start in folders and start != start.parent else None
 
 
-def _project_roots(project: Path) -> tuple[Path, ...]:
+def _project_places(project: Path) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
     starts = [Path(project)]
     try:
         starts.append(Path.cwd())
     except OSError:
         pass
     roots = dict.fromkeys(project_folder(start) for start in starts)
-    return tuple(root for root in roots if root is not None and root.is_dir())
+    return (
+        tuple(root for root in roots if root is not None and root.is_dir()),
+        tuple(start for start in starts if start.is_dir()),
+    )
 
 
 def _file_names(name: str, suffixes: tuple[str, ...] | None) -> tuple[str, ...]:
@@ -107,7 +117,7 @@ def find_program(name: str, *, project: Path, suffixes: tuple[str, ...] | None =
     names = _file_names(name, suffixes)
     raw_path = os.environ.get("PATH", "" if os.name == "nt" else os.defpath)
     entries = dict.fromkeys(entry.strip().strip('"') for entry in raw_path.split(os.pathsep))
-    roots: tuple[Path, ...] | None = None
+    places: tuple[tuple[Path, ...], tuple[Path, ...]] | None = None
     for entry in entries:
         if not entry or not os.path.isabs(entry):
             continue
@@ -115,8 +125,8 @@ def find_program(name: str, *, project: Path, suffixes: tuple[str, ...] | None =
             candidate = Path(entry, file_name)
             if not _is_runnable(candidate):
                 continue
-            if roots is None:
-                roots = _project_roots(project)
-            if not _is_supplied_by(candidate, roots):
+            if places is None:
+                places = _project_places(project)
+            if not _is_supplied_by(candidate, *places):
                 return str(candidate)
     return None
