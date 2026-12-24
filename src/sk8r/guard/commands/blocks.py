@@ -7,7 +7,7 @@ Docs: src/sk8r/docs/code/guard.md
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from sk8r.guard.commands.expand import find_matching_paren
 from sk8r.guard.commands.tokens import UNKNOWN, VARIABLE, Token
@@ -35,6 +35,8 @@ class LoopBody:
 class BlockScan:
     inside: set[int]
     loops: dict[int, LoopBody]
+    levels: list[int]
+    breaks: set[int]
 
 
 @dataclass
@@ -57,6 +59,10 @@ class LoopValues:
         return exported | {
             name: True for name, bodies in self.exports.items() if any(b.start <= position < b.end for b in bodies)
         }
+
+    def end_exports(self, name: str, position: int | None) -> None:
+        end = 0 if position is None else position
+        self.exports[name] = [replace(b, end=min(b.end, end)) for b in self.exports.get(name, ())]
 
     def env_for(self, tokens: list[Token], env: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
         names = self.empty_at(self.positions.get(id(tokens[0])) if tokens else None)
@@ -110,6 +116,7 @@ def _scan_braces(tokens: list[Token]) -> BlockScan:
         and tokens[i + 1].operator and tokens[i + 1].text == "("
     }
     opened: list[int] = []
+    levels: list[int] = []
     depth = 0
     for index, tok in enumerate(tokens):
         if tok.operator and tok.text == "}":
@@ -124,7 +131,8 @@ def _scan_braces(tokens: list[Token]) -> BlockScan:
         if tok.operator and tok.text == "{":
             depth += 1
             opened.append(index)
-    return BlockScan(inside, loops)
+        levels.append(depth)
+    return BlockScan(inside, loops, levels, set())
 
 
 def scan_blocks(tokens: list[Token], *, powershell: bool) -> BlockScan:
@@ -133,11 +141,15 @@ def scan_blocks(tokens: list[Token], *, powershell: bool) -> BlockScan:
     inside: set[int] = set()
     loops: dict[int, LoopBody] = {}
     opened: list[tuple[str, int]] = []
+    levels: list[int] = []
+    breaks: set[int] = set()
     depth, starts_command, in_pattern, names_function = 0, True, False, False
     lost = len(tokens) + 1
     for index, tok in enumerate(tokens):
         word = "" if tok.operator or tok.quoted else tok.text
         before = depth
+        if (starts_command and word in ("else", "elif")) or (tok.operator and tok.text in _CASE_BREAKS):
+            breaks.add(index)
         if in_pattern and word != "esac":
             in_pattern = not (tok.operator and tok.text == ")")
             starts_command = not in_pattern
@@ -172,7 +184,20 @@ def scan_blocks(tokens: list[Token], *, powershell: bool) -> BlockScan:
             depth = lost
         if depth and (before or word not in _OPENERS or depth >= lost):
             inside.add(id(tok))
-    return BlockScan(inside, loops)
+        levels.append(min(depth, lost))
+    return BlockScan(inside, loops, levels, breaks)
+
+
+def rest_of_block(scan: BlockScan, start: int) -> LoopBody | None:
+    level = scan.levels[start]
+    if level > len(scan.levels):
+        return None
+    end = start
+    while end < len(scan.levels) and level <= scan.levels[end] <= len(scan.levels):
+        if end in scan.breaks and scan.levels[end] == level:
+            break
+        end += 1
+    return LoopBody(start, end, True)
 
 
 def has_repeatable(tokens: list[Token], *, powershell: bool) -> bool:

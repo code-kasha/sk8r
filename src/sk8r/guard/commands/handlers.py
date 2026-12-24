@@ -49,6 +49,7 @@ class CommandState:
     chain_is_certain: bool = True
     exported: dict[str, bool] = field(default_factory=dict)
     prefix: tuple[str, ...] = ()
+    called: bool = False
 
 
 def clone_state(

@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 _ANSI_CODE_RE = re.compile(r"([0-7]{1,3})|x([0-9A-Fa-f]{1,2})|[uU]([0-9A-Fa-f]{1,8})")
-_MEMBER_RE = re.compile(r"(?:\.[A-Za-z_]\w*)+|(?=\[)")
+_MEMBER_RE = re.compile(r"(?:\.[A-Za-z_]\w*)+|(?=\[|\.['\"$(])")
 _FOLDER_MEMBERS = frozenset({".path", ".providerpath"})
 _ANSI_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", "'": "'"}
 

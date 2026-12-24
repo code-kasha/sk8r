@@ -32,6 +32,10 @@ def shell_path(path: Path | str, *, powershell: bool) -> str:
     return text if powershell or os.name != "nt" else text.replace("\\", "/")
 
 
+def environment_value(name: str) -> str:
+    return next((value for key, value in os.environ.items() if key == name), "")
+
+
 def initial_env(
     cwd: Path, project_root: Path | None, *, powershell: bool
 ) -> dict[str, tuple[str, ...]]:
@@ -92,7 +96,7 @@ def expand_vars(
                 return tuple(v for v in env.get(key, ()) if v) or (UNKNOWN,)
             if key in env:
                 return tuple(default if v == "" else v for v in env[key])
-            env_val = os.environ.get(name, "")
+            env_val = environment_value(name)
             return (shell_path(env_val, powershell=powershell),) if env_val else (default,)
         if raw_name in ("PWD", "pwd"):
             return tuple(shell_path(c, powershell=powershell) if c is not None else UNKNOWN for c in cwds)

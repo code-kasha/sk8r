@@ -30,6 +30,7 @@ from sk8r.guard.commands.tokens import UNKNOWN, VARIABLE, Token, tokenize
 from sk8r.guard.models import GuardDecision
 
 MAX_COMMAND_CHARS = 1_000_000
+_UNKNOWN_NAME = "__sk8r_unknown__"
 _MAYBE_SEPS = frozenset({"||", "|", "|&"})
 _JOINING_SEPS = _MAYBE_SEPS | {"&&"}
 _SAFE_EVAL_CMDS = frozenset({
@@ -83,7 +84,7 @@ def _dispatch(
         )
         sub.env = child_env.child_env(state, inner_shell)
         sub.exported = dict.fromkeys(sub.env, True)
-        return _eval_script(script.replace(UNKNOWN, "$__sk8r_unknown__"), sub, inner_shell == "cmd")
+        return _eval_script(script.replace(UNKNOWN, f"${_UNKNOWN_NAME}"), sub, inner_shell == "cmd")
     if name in ("source", ".") and not powershell and wrappers.STDIN_FILES & set(args[:1]):
         return unclear_decision(f"Commands passed on standard input to `{name}` are not clear.")
     if cmd_mode:
@@ -153,6 +154,7 @@ def _eval_statement(
     )
     if exp_issue is not None or not expanded:
         return (exp_issue if isinstance(exp_issue, GuardDecision) else None), []
+    state = replace(state, prefix=())
     cmd_words, wrap_issue, chdir_seen = wrappers.unwrap_command(expanded, state, eval_script_fn=_eval_script)
     if wrap_issue is not None or not cmd_words:
         return wrap_issue, []
@@ -164,11 +166,10 @@ def _eval_statement(
         return issue, []
     if powershell and len(cmd_words) > 1 and cmd_words[1].lower() in ps_handlers.PS_COMPARISONS:
         return None, []
-    if state.depth > 0 and UNKNOWN in cmd_words[0]:
+    is_value = powershell and not (cmd_mode or state.called) and tokens[0].text.startswith(VARIABLE)
+    if state.depth > 0 and UNKNOWN in cmd_words[0] and (not is_value or _UNKNOWN_NAME in tokens[0].text):
         return unclear_decision("The nested command to execute contains an unknown value."), []
-    run_state = replace(
-        state, cwds=[None] if chdir_seen else state.cwds, prefix=wrappers.words_before(expanded, cmd_words)
-    )
+    run_state = replace(state, cwds=[None]) if chdir_seen else state
     name = handlers.cmd_name(cmd_words[0], powershell=powershell or cmd_mode)
     return _dispatch(name, cmd_words[1:], run_state, piped, cmd_mode, stdin_script), cmd_words
 
@@ -203,7 +204,8 @@ def _eval_tokens(tokens: list[Token], state: handlers.CommandState, cmd_mode: bo
     for item in statements.iter_statements(tokens, powershell=powershell):
         before, prev_sep = prev_sep, item.sep
         env = loop_values.env_for(item.tokens, state.env)
-        here = replace(state, env=env, exported=loop_values.exported_for(item.tokens, state.exported))
+        exported = loop_values.exported_for(item.tokens, state.exported)
+        here = replace(state, env=env, exported=exported, called=before == "&")
         reads_from, reader = reader, item.tokens if item.kind == "cmd" else []
         if item.kind == "subshell":
             chain_cwds, piped = None, False

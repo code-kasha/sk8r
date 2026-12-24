@@ -92,16 +92,13 @@ def extract_inline_script(name: str, args: list[str], *, powershell: bool) -> st
     return None
 
 
-def words_before(words: list[str], command: list[str]) -> tuple[str, ...]:
-    return tuple(words[: max(0, len(words) - len(command))])
-
-
 def _skip_shell_options(rest: list[str]) -> list[str]:
     while rest and rest[0].startswith(("-", "+")):
         option, *rest = rest
         if option == "--":
             break
-        rest = rest if option.startswith("--") else rest[option.lower().count("o") :]
+        takes = option in ("--rcfile", "--init-file") if option.startswith("--") else option.lower().count("o")
+        rest = rest[int(takes) :]
     return rest
 
 
@@ -214,6 +211,8 @@ def unwrap_command(
                     raw_split, rest = cur[flag.end() :], words[idx + 1 :]
                     if flag.end() == len(cur) and not cur.endswith("="):
                         raw_split, rest = (rest[0] if rest else ""), rest[1:]
+                    clears = flag.group().endswith("S") and "i" in flag.group()
+                    state.prefix += (*words[:idx], *(("-i",) if clears else ()))
                     w, i, ch = _split_env_string(raw_split, rest, state, eval_script_fn)
                     return w, i, chdir_seen or ch
                 chdir_seen |= any(
@@ -242,6 +241,7 @@ def unwrap_command(
                 return [], unclear_decision(f"Targets passed through `xargs {inner}` are not clear."), chdir_seen
             return [], None, chdir_seen
         break
+    state.prefix += tuple(words[:idx])
     return words[idx:], None, chdir_seen
 
 

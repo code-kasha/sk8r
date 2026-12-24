@@ -72,9 +72,13 @@ def collect_env_and_cwds(
             loop_values.may_be_empty.add(name)
         loop_values.bodies.setdefault(name, []).append(body)
 
-    def _set(name: str, *, maybe: bool, in_chain: bool, is_top: bool) -> None:
-        chain = blocks.chain_from(tokens, position) if maybe and in_chain and position is not None else None
-        if chain is not None:
+    def _reach(scan: blocks.BlockScan, before: str, *, own_process: bool) -> blocks.LoopBody | None:
+        if position is None or own_process or before in ("||", "|", "|&"):
+            return None
+        return blocks.chain_from(tokens, position) if before == "&&" else blocks.rest_of_block(scan, position)
+
+    def _set(name: str, *, maybe: bool, chain: blocks.LoopBody | None, is_top: bool) -> None:
+        if maybe and chain is not None:
             _certain_in(name, chain)
         elif maybe and is_top and name not in collected and name not in state.env:
             loop_values.may_be_empty.add(name)
@@ -127,9 +131,9 @@ def collect_env_and_cwds(
                 before in _MAYBE_SEPS or any(id(tok) in scan.inside for tok in stmt[:1])
                 or (not powershell and item.sep in _OWN_PROCESS_SEPS)
             )
-            in_chain = is_top and before not in ("||", "|", "|&") and item.sep not in _OWN_PROCESS_SEPS
             if is_top and stmt:
                 position = loop_values.positions[id(stmt[0])]
+            chain = _reach(scan, before, own_process=item.sep in _OWN_PROCESS_SEPS) if is_top else None
             if powershell and called and stmt and stmt[0].operator:
                 unsure.update(("values", "folder"))
             if item.kind == "bash_header":
@@ -160,7 +164,7 @@ def collect_env_and_cwds(
             if powershell and (parsed := ps_handlers.split_ps_assign(stmt)) is not None:
                 var_name, op, rhs = parsed
                 if is_top or maybe:
-                    _set(var_name, maybe=maybe, in_chain=in_chain, is_top=is_top)
+                    _set(var_name, maybe=maybe, chain=chain, is_top=is_top)
                 if item.sep in _OWN_PROCESS_SEPS:
                     tainted.add(var_name)
                 unwrapped = (statements.unwrap_ps_group(rhs) or rhs) if op == "=" else []
@@ -181,7 +185,7 @@ def collect_env_and_cwds(
                         ) if mk else m.group(2)
                         names.append(m.group(1))
                         if is_top or maybe:
-                            _set(m.group(1), maybe=maybe, in_chain=in_chain, is_top=is_top)
+                            _set(m.group(1), maybe=maybe, chain=chain, is_top=is_top)
                         _add(m.group(1), val)
                     elif cm := handlers.COMPOUND_ASSIGN_RE.match(stmt[pos].text):
                         tainted.add(cm.group(1))
@@ -204,11 +208,18 @@ def collect_env_and_cwds(
                 if not t.operator and not (prev.operator and prev.text.endswith(("<", ">")))
             ]
             if not powershell and name in EXPORTING_COMMANDS:
-                exported = child_env.exported_names(name, args, certain=not maybe)
-                state.exported.update(exported)
-                if maybe and in_chain and position is not None and (chain := blocks.chain_from(tokens, position)):
-                    for key in child_env.exported_names(name, args, certain=True).items():
-                        loop_values.exports.setdefault(key[0], []).extend([chain] if key[1] else [])
+                names = child_env.exported_names(name, args)
+                if maybe or not is_top or position is None or not follows_order:
+                    state.exported.update({key: sure and not maybe for key, sure in names.items()})
+                    reach, stop = chain, None
+                else:
+                    state.exported.update(dict.fromkeys(names, False))
+                    reach, stop = blocks.LoopBody(position, len(tokens), True), position
+                for key, sure in names.items():
+                    if not sure:
+                        loop_values.end_exports(key, stop)
+                    elif reach is not None:
+                        loop_values.exports.setdefault(key, []).append(reach)
             if name in CD_COMMANDS or name in POPD_COMMANDS:
                 changes.append((name, stmt[1:], position))
             elif not powershell and name in _TAINT_BUILTINS:
@@ -234,7 +245,7 @@ def collect_env_and_cwds(
                         continue
                     if not tricky and (m := handlers.ASSIGN_RE.match(a)):
                         if is_top or maybe:
-                            _set(m.group(1), maybe=maybe, in_chain=in_chain, is_top=is_top)
+                            _set(m.group(1), maybe=maybe, chain=chain, is_top=is_top)
                         _add(m.group(1), m.group(2))
                     elif cm := handlers.COMPOUND_ASSIGN_RE.match(a):
                         tainted.add(cm.group(1))

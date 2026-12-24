@@ -24,7 +24,7 @@ from sk8r.guard.commands.handlers import (
     check_targets,
     cmd_name,
 )
-from sk8r.guard.commands.wrappers import unwrap_command, words_before
+from sk8r.guard.commands.wrappers import unwrap_command
 from sk8r.guard.models import GuardDecision
 
 _NARROW_SEARCH = (
@@ -147,14 +147,14 @@ def check_find(
             end = pos + 1
             while end < len(expr) and expr[end] not in (";", "+"):
                 end += 1
+            state = replace(state, prefix=())
             cmd_words, wrap_issue, chdir_seen = unwrap_command(
                 expr[pos + 1 : end], state, eval_script_fn=eval_script_fn
             )
             if wrap_issue is not None:
                 return wrap_issue
-            prefix = words_before(expr[pos + 1 : end], cmd_words)
             folders = [None] if chdir_seen or token in ("-execdir", "-okdir") else state.cwds
-            exec_state = replace(state, cwds=folders, prefix=prefix)
+            exec_state = replace(state, cwds=folders)
             if cmd_words:
                 inner = cmd_name(cmd_words[0], powershell=False)
                 deletes = inner in BASH_DELETE or inner in BASH_MOVE
