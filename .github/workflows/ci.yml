@@ -79,6 +79,8 @@ jobs:
               "sk8r/docs/code/trucks/claude.md",
               "sk8r/docs/code/trucks/codex.md",
               "sk8r/docs/using/codex.md",
+              "sk8r/docs/code/trucks/opencode.md",
+              "sk8r/docs/using/opencode.md",
               "sk8r/core/messages.toml",
           }
           missing = sorted(required - names)
@@ -102,6 +104,12 @@ jobs:
           )
           assert "codex = sk8r.trucks.codex:build_codex_extension" in entry_points, (
               f"Missing Codex extension entry point in {entry_points!r}"
+          )
+          assert "sk8r-opencode-hook = sk8r.trucks.opencode.hook:main" in entry_points, (
+              f"Missing OpenCode hook script in {entry_points!r}"
+          )
+          assert "opencode = sk8r.trucks.opencode:build_opencode_extension" in entry_points, (
+              f"Missing OpenCode extension entry point in {entry_points!r}"
           )
           print(f"Verified {wheels[0].name}: {len(names)} entries")
           PY
