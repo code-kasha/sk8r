@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Carbon (High), Gemini Helium (High)
-Date: 2026-12-23
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/agy.md
 """
 
@@ -15,6 +15,7 @@ from typing import Any, TextIO
 
 from sk8r.core.errors import UnsafePathError
 from sk8r.guard import GuardDecision, check_guard
+from sk8r.trucks._guard_files import is_same_file
 from sk8r.trucks._session_context import session_summary
 from sk8r.trucks.agy.assets import PLUGIN_REL_DIR
 from sk8r.trucks.agy.hook_paths import (
@@ -89,10 +90,13 @@ def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
             ),
         }
 
+    decision = check_guard(project_root, model=None if is_auto else model_name, target_path=target_path)
+    if not decision.allowed:
+        return {"decision": "deny", "reason": _format_guard_reason(decision)}
+    for protected in filter(None, ("sk8r.toml", decision.agreement_path)):
+        if is_same_file(project_root / target_path, project_root, protected):
+            return {"decision": "deny", "reason": f"sk8r: {target_path} is the owner-managed {protected}."}
     if is_auto:
-        path_decision = check_guard(project_root, model=None, target_path=target_path)
-        if not path_decision.allowed:
-            return {"decision": "deny", "reason": _format_guard_reason(path_decision)}
         return {
             "decision": "ask",
             "reason": (
@@ -101,10 +105,7 @@ def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
             ),
         }
 
-    decision = check_guard(project_root, model=model_name, target_path=target_path)
-    if decision.allowed:
-        return {"decision": "allow"}
-    return {"decision": "deny", "reason": _format_guard_reason(decision)}
+    return {"decision": "allow"}
 
 
 def handle_session_start(payload: dict[str, Any]) -> dict[str, Any]:
