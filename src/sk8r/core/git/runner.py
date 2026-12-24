@@ -145,6 +145,7 @@ def exec_git_raw(
     env: dict[str, str],
     timeout: float,
     allow_nonzero: bool = False,
+    stdin: bytes | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     program = find_program("git", project=project, suffixes=(".exe",))
     if program is None:
@@ -154,6 +155,7 @@ def exec_git_raw(
             [program, *args],
             cwd=cwd,
             env=env,
+            input=stdin,
             capture_output=True,
             timeout=timeout,
             check=False,
