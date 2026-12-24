@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
@@ -10,6 +10,7 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 from sk8r.guard.commands.context import (
@@ -20,6 +21,11 @@ from sk8r.guard.commands.context import (
     parts_ancestor,
     same_path,
     strip_extended_prefix,
+)
+from sk8r.guard.commands.nested import (
+    NestedSearchLimitError,
+    find_nested_project,
+    find_project_in_matches,
 )
 from sk8r.guard.commands.tokens import UNKNOWN
 from sk8r.guard.models import GuardDecision
@@ -100,6 +106,19 @@ def _other_sk8r_project_issue(
     return None
 
 
+def _nested_project_issue(raw: str, search: Callable[[], str | None]) -> GuardDecision | None:
+    try:
+        found = search()
+    except NestedSearchLimitError:
+        return unclear_decision(
+            f"`{raw}` holds too many files to check for other sk8r projects.", raw,
+            step="Delete smaller folders inside it one at a time, or ask the user to run this command.",
+        )
+    if found is None:
+        return None
+    return stop_decision(f"`{raw}` holds another sk8r project (`{found}`) and cannot be deleted or moved.", raw)
+
+
 def _check_exact_path(
     path: Path, ctx: ProtectedContext, raw: str, *, is_destination: bool
 ) -> GuardDecision | None:
@@ -119,7 +138,7 @@ def _check_exact_path(
                 return stop_decision(f"`{raw}` holds owner-managed sk8r files.", raw)
         if (other := _other_sk8r_project_issue(cand, ctx, raw, is_destination=is_destination)):
             return other
-    return None
+    return None if is_destination else _nested_project_issue(raw, lambda: find_nested_project(resolved, ctx))
 
 
 def match_seg(name: str, pattern: str) -> bool:
@@ -242,7 +261,12 @@ def _check_wildcard(
                 or _wildcard_matches_path(rc, rc, tail[1:], rc / "sk8r.toml")
             ):
                 return stop_decision(f"`{raw}` matches another sk8r project's protected files.", raw)
-    return None
+    return _nested_project_issue(
+        raw,
+        lambda: find_project_in_matches(
+            base_res, tail, ctx, list_folder=lambda folder: cached_dir_entries(folder, ctx), matches=match_seg
+        ),
+    )
 
 
 def evaluate_command_target(

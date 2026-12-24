@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
@@ -35,6 +35,8 @@ class ProtectedContext:
         default_factory=dict, compare=False, hash=False
     )
     resolve_cache: dict[str, Path] = field(default_factory=dict, compare=False, hash=False)
+    nested_cache: dict[str, str | None] = field(default_factory=dict, compare=False, hash=False)
+    nested_count: list[int] = field(default_factory=lambda: [0], compare=False, hash=False)
 
 
 @lru_cache(maxsize=8_192)
