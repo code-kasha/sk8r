@@ -76,7 +76,7 @@ def merge_uncertain(
 
 def extract_cd_target(args: list[str], *, shell: str, cmd_mode: bool = False) -> str | None:
     if cmd_mode:
-        return next((a for a in args if not a.startswith("/")), None)
+        return next((a for a in args if not (a.startswith("/") and "/" not in a[1:])), None)
     if shell == "powershell":
         idx = 0
         while idx < len(args):

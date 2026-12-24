@@ -122,7 +122,7 @@ def _dispatch(
     if name in SHELLS:
         return _check_subshell(name, args, state, piped=piped, stdin_script=stdin_script)
     if cmd_mode:
-        operands = [a for a in args if not a.startswith("/")]
+        operands = [a for a in args if not (a.startswith("/") and "/" not in a[1:])]
         return check_targets(operands, state) if name in CMD_DELETE else (check_move(operands[:-1], operands[-1] if len(operands) >= 2 else None, state) if name in CMD_MOVE else None)
     if powershell:
         return check_ps_cmd(name, args, state, piped=piped) if name in (PS_DELETE | PS_MOVE | PS_RENAME) else None
