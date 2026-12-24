@@ -1,7 +1,7 @@
 """
-Written by: Claude Opus 5.6
+Written by: Claude Opus 5.6, Gemini 4 Neon
 Reviewed by: GPT-6.3 Astra, Gemini Helium (High)
-Date: 2026-12-23
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
 
@@ -15,7 +15,13 @@ from sk8r.core.connection.models import (
     GuideTopic,
 )
 from sk8r.core.setup.models import SetupStep
-from sk8r.trucks.claude.config import HOOK_COMMAND, SETTINGS_PATH, SKILL_PATH, WRITE_TOOL_MATCHER
+from sk8r.trucks.claude.config import (
+    HOOK_COMMAND,
+    SETTINGS_PATH,
+    SHELL_TOOL_MATCHER,
+    SKILL_PATH,
+    WRITE_TOOL_MATCHER,
+)
 from sk8r.trucks.claude.setup import check_claude_setup, plan_claude_setup
 
 
@@ -24,8 +30,9 @@ def _claude_info(_args: tuple[str, ...]) -> dict[str, object]:
         "truck": "claude",
         "files": [SETTINGS_PATH, SKILL_PATH],
         "hook_command": HOOK_COMMAND,
-        "events": ["PreToolUse", "SessionStart"],
+        "events": ["PreToolUse", "PostToolUse", "PostToolUseFailure", "SessionStart"],
         "write_tool_matcher": WRITE_TOOL_MATCHER,
+        "shell_tool_matcher": SHELL_TOOL_MATCHER,
     }
 
 

@@ -1,5 +1,5 @@
 """
-Written by: Claude Opus 5.6
+Written by: Claude Opus 5.6, Gemini 4 Neon
 Reviewed by: GPT-6.3 Astra, Gemini Helium (High), Gemini Helium (Medium)
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/claude.md
@@ -18,6 +18,7 @@ from sk8r.core.safewrite.snapshot import FileSnapshot, sha256_bytes, snapshot_fi
 from sk8r.core.setup.models import PlannedAction, SetupContext
 from sk8r.guard import check_guard
 from sk8r.trucks.claude.config import (
+    GUARD_PROMISE_LINES,
     HOOK_COMMAND,
     LOCAL_SETTINGS_PATH,
     SETTINGS_PATH,
@@ -79,7 +80,10 @@ def plan_claude_setup(ctx: SetupContext) -> list[PlannedAction]:
             content=desired,
             before_snapshot=snapshot,
             already_done=existing == desired,
-            changes=("Create file" if existing is None else update_note,),
+            changes=(
+                ("Create file" if existing is None else update_note,)
+                + (GUARD_PROMISE_LINES if path == SETTINGS_PATH else ())
+            ),
         )
         for path, description, snapshot, existing, desired, update_note in files
     ]
@@ -156,11 +160,13 @@ def check_claude_setup(context: dict[str, Any]) -> dict[str, str]:
         problem = _check_disabled(root, settings)
         if problem is None and state == "weakened":
             problem = _finding(
-                "broken", "The sk8r write guard for Claude Code was changed or removed.", SETTINGS_PATH
+                "broken", "The sk8r guard for Claude Code was changed or removed.", SETTINGS_PATH
             )
         problem = problem or _check_hook_command(root) or _check_policy(root)
         if problem is not None:
             return problem
+        if state == "outdated":
+            return _finding("tidy", "The sk8r hooks for Claude Code are from an older version.", SETTINGS_PATH)
         if merge_settings(settings) != settings:
             return _finding("tidy", "The sk8r hooks for Claude Code are out of date.", SETTINGS_PATH)
         _, skill = _read_file(root, SKILL_PATH)

@@ -212,8 +212,12 @@ class ClaudeTruckTests(unittest.TestCase):
         merged = merge_settings(original)
         document = json.loads(merged)
         ours = expected_groups()
-        self.assertEqual(document["hooks"].pop("SessionStart"), [ours["SessionStart"]])
-        self.assertEqual(document["hooks"]["PreToolUse"].pop(), ours["PreToolUse"])
+        self.assertEqual(document["hooks"].pop("SessionStart"), ours["SessionStart"])
+        self.assertEqual(document["hooks"].pop("PostToolUse"), ours["PostToolUse"])
+        self.assertEqual(document["hooks"].pop("PostToolUseFailure"), ours["PostToolUseFailure"])
+        n_pre = len(ours["PreToolUse"])
+        self.assertEqual(document["hooks"]["PreToolUse"][-n_pre:], ours["PreToolUse"])
+        del document["hooks"]["PreToolUse"][-n_pre:]
         self.assertEqual(document, settings)
         self.assertIn('\r\n    "note": "é"'.encode(), merged)
         self.assertEqual(merge_settings(merged), merged)
@@ -225,8 +229,9 @@ class ClaudeTruckTests(unittest.TestCase):
             {"type": "command", "command": "./beside.sh"},
         ]
         repaired = json.loads(merge_settings(json.dumps(weakened).encode()))["hooks"]["PreToolUse"]
-        self.assertEqual(repaired[-1], ours["PreToolUse"])
-        self.assertEqual(json.dumps(repaired).lower().count(HOOK_COMMAND), 1)
+        self.assertEqual(repaired[-n_pre:], ours["PreToolUse"])
+        expected_count = sum(len(group["hooks"]) for group in ours["PreToolUse"])
+        self.assertEqual(json.dumps(repaired).lower().count(HOOK_COMMAND), expected_count)
         self.assertIn("./beside.sh", json.dumps(repaired))
 
         lookalikes = [

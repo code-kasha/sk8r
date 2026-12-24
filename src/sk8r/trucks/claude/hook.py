@@ -1,5 +1,5 @@
 """
-Written by: Claude Opus 5.6
+Written by: Claude Opus 5.6, Gemini 4 Neon
 Reviewed by: GPT-6.3 Astra, Gemini Helium (High)
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/claude.md
@@ -10,25 +10,26 @@ from __future__ import annotations
 import json
 import os
 import sys
+from pathlib import Path
 from typing import Any, BinaryIO, TextIO
 
 from sk8r.core.errors import Sk8rError, UnsafePathError
 from sk8r.core.records.models import sanitize_display_text
 from sk8r.guard.baseline import format_leads
+from sk8r.guard.commands import check_command
 from sk8r.guard.policy.loader import is_active_member, load_agent_policy
 from sk8r.guard.policy.paths import evaluate_target_path
+from sk8r.guard.watch import check_rule_changes, check_session_rules, record_rule_state
 from sk8r.trucks._guard_files import is_guard_file, is_same_file
 from sk8r.trucks.agy.hook import handle_session_start as shared_session_start
-from sk8r.trucks.claude.config import (
-    AFTER_TOOL_EVENTS,
-    SHELL_TOOLS,
-)
+from sk8r.trucks.claude.config import MANAGED_FILES
 from sk8r.trucks.claude.targets import (
     find_session_root,
     resolve_write_target,
 )
 
 _PATH_KEYS = {"Write": "file_path", "Edit": "file_path", "NotebookEdit": "notebook_path"}
+_SHELL_TOOLS = frozenset({"Bash", "PowerShell"})
 _LONG_CONTEXT_SUFFIX = "[1m]"
 _MAX_REASON_CHARS = 600
 
@@ -44,10 +45,43 @@ def _deny(*parts: str | None) -> dict[str, Any]:
     }
 
 
+def _session_root(payload: dict[str, Any]) -> Path | None:
+    project_dir = os.environ.get("CLAUDE_PROJECT_DIR", "")
+    session_dir = project_dir if project_dir.strip() else payload.get("cwd")
+    return find_session_root(session_dir) if isinstance(session_dir, str) else None
+
+
+def _handle_shell_pre_tool_use(payload: dict[str, Any], tool_name: str) -> dict[str, Any]:
+    tool_input = payload.get("tool_input")
+    command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    if not isinstance(command, str):
+        return _deny("could not read the shell command.")
+    raw_cwd = payload.get("cwd")
+    if isinstance(raw_cwd, str) and raw_cwd.strip():
+        cwd = Path(raw_cwd)
+    else:
+        project_dir = os.environ.get("CLAUDE_PROJECT_DIR", "")
+        cwd = Path(project_dir) if project_dir.strip() else Path.cwd()
+    try:
+        root = _session_root(payload)
+    except (UnsafePathError, OSError):
+        root = None
+    decision = check_command(
+        command,
+        shell=tool_name.lower(),
+        cwd=cwd,
+        project_root=root,
+        protected_files=MANAGED_FILES,
+    )
+    if not decision.allowed:
+        return _deny(decision.reason, decision.next_step)
+    return {}
+
+
 def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
     tool_name = payload.get("tool_name")
-    if tool_name in SHELL_TOOLS:
-        return {}
+    if isinstance(tool_name, str) and tool_name in _SHELL_TOOLS:
+        return _handle_shell_pre_tool_use(payload, tool_name)
     path_key = _PATH_KEYS.get(tool_name) if isinstance(tool_name, str) else None
     tool_input = payload.get("tool_input")
     raw_path = tool_input.get(path_key) if path_key and isinstance(tool_input, dict) else None
@@ -55,9 +89,7 @@ def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
         return _deny("could not identify the target file of this write.")
 
     try:
-        project_dir = os.environ.get("CLAUDE_PROJECT_DIR", "")
-        session_dir = project_dir if project_dir.strip() else payload.get("cwd")
-        session_root = find_session_root(session_dir) if isinstance(session_dir, str) else None
+        session_root = _session_root(payload)
         target = resolve_write_target(raw_path, session_root)
     except (UnsafePathError, OSError) as exc:
         return _deny("unsafe write target.", str(exc))
@@ -99,15 +131,61 @@ def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
+def handle_post_tool_use(payload: dict[str, Any]) -> tuple[int, str]:
+    tool_name = payload.get("tool_name")
+    if not isinstance(tool_name, str) or tool_name not in _SHELL_TOOLS:
+        return 0, ""
+    try:
+        root = _session_root(payload)
+    except (UnsafePathError, OSError):
+        return 0, ""
+    if root is None or not (os.path.lexists(root / "sk8r.toml") or os.path.lexists(root / ".git")):
+        return 0, ""
+    changed = check_rule_changes(root, MANAGED_FILES)
+    if not changed:
+        return 0, ""
+    names = ", ".join(changed)
+    message = (
+        f"sk8r: project rule files changed after the last command ({names}). "
+        "Tell the user so they can verify whether they made the change.\n"
+    )
+    return 2, message
+
+
 def handle_session_start(payload: dict[str, Any]) -> dict[str, Any]:
+    parts: list[str] = []
     result = shared_session_start({"cwd": payload.get("cwd")})
-    if not result:
+    if result:
+        summary = result["injectSteps"][0]["systemMessage"]["systemMessage"]
+        parts.append(f"Project notes recorded by sk8r, for reference:\n{summary}")
+    try:
+        root = _session_root(payload)
+        if root is not None and os.path.lexists(root / "sk8r.toml"):
+            record_rule_state(root, MANAGED_FILES)
+            drifted = check_session_rules(root)
+            if drifted:
+                names = ", ".join(drifted)
+                parts.append(
+                    f"sk8r notice: {names} currently differ from the committed version in Git. "
+                    "Tell the user so they can review or commit the change."
+                )
+    except (Sk8rError, OSError, ValueError):
+        return (
+            {
+                "hookSpecificOutput": {
+                    "hookEventName": "SessionStart",
+                    "additionalContext": "\n\n".join(parts),
+                }
+            }
+            if parts
+            else {}
+        )
+    if not parts:
         return {}
-    summary = result["injectSteps"][0]["systemMessage"]["systemMessage"]
     return {
         "hookSpecificOutput": {
             "hookEventName": "SessionStart",
-            "additionalContext": f"Project notes recorded by sk8r, for reference:\n{summary}",
+            "additionalContext": "\n\n".join(parts),
         }
     }
 
@@ -129,16 +207,22 @@ def main(
         event = payload.get("hook_event_name")
         if event == "PreToolUse":
             response = handle_pre_tool_use(payload)
+        elif event in ("PostToolUse", "PostToolUseFailure"):
+            code, message = handle_post_tool_use(payload)
+            if code != 0:
+                errors.write(message)
+                return code
+            response = {}
         elif event == "SessionStart":
             response = handle_session_start(payload)
-        elif event in AFTER_TOOL_EVENTS:
-            response = {}
         else:
             raise Sk8rError(f"unexpected hook event {event!r}")
     except Exception as exc:
-        if event == "SessionStart":
+        if event in ("SessionStart", "PostToolUse", "PostToolUseFailure"):
             return 0
-        errors.write(f"sk8r: the write check failed, so this write is blocked ({type(exc).__name__}: {exc}).\n")
+        errors.write(
+            f"sk8r: the guard check failed, so this action is blocked ({type(exc).__name__}: {exc}).\n"
+        )
         return 2
     output.write(json.dumps(response, ensure_ascii=True) + "\n")
     return 0
