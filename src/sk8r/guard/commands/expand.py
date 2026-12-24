@@ -13,7 +13,7 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
-from sk8r.guard.commands.tokens import DEFAULT_SEP, UNKNOWN, VARIABLE, Token
+from sk8r.guard.commands.tokens import DEFAULT_SEP, MAX_TOKEN_CHARS, UNKNOWN, VARIABLE, Token
 
 _VAR_RE = re.compile(rf"{VARIABLE}([^{VARIABLE}]+){VARIABLE}")
 _CMD_VAR_RE = re.compile(r"%([A-Za-z_][A-Za-z0-9_]*)%")
@@ -29,6 +29,8 @@ def initial_env(
         raw["CLAUDE_PROJECT_DIR"] = proj
     if not powershell:
         return {k: (v,) for k, v in raw.items()}
+    if local_data := os.environ.get("LOCALAPPDATA"):
+        raw["LOCALAPPDATA"] = local_data
     ps_env = {k.lower(): (v,) for k, v in raw.items()}
     ps_env.update({f"env:{k.lower()}": (v,) for k, v in raw.items()})
     ps_env.update({"env:userprofile": (home,), "null": ("",), "true": ("True",), "false": ("False",)})
@@ -45,7 +47,7 @@ def _substitute(
     for match in matches:
         lit = text[pos : match.start()]
         results = [p + lit + v for p in results for v in resolve_fn(match.group(1))]
-        if len(results) > MAX_EXPANSIONS:
+        if len(results) > MAX_EXPANSIONS or any(len(r) > MAX_TOKEN_CHARS for r in results):
             return (UNKNOWN,)
         pos = match.end()
     return tuple(p + text[pos:] for p in results)

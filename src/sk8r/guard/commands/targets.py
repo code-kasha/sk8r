@@ -39,10 +39,12 @@ def stop_decision(reason: str, target: str) -> GuardDecision:
     return GuardDecision(False, "protected_command_target", reason, next_step=step, target_path=target)
 
 
-def unclear_decision(reason: str, target: str = "") -> GuardDecision:
+def unclear_decision(
+    reason: str, target: str = "", *, step: str = "Write the command again with the full, explicit path."
+) -> GuardDecision:
     return GuardDecision(
         False, "unclear_command_target", reason,
-        next_step="Write the command again with the full, explicit path.", target_path=target or None,
+        next_step=step, target_path=target or None,
     )
 
 
@@ -121,6 +123,7 @@ def _check_exact_path(
 
 
 def match_seg(name: str, pattern: str) -> bool:
+    pattern = pattern.replace("[^", "[!")
     if os.name == "nt":
         return fnmatch.fnmatchcase(name.casefold(), pattern.casefold())
     return fnmatch.fnmatchcase(name, pattern)

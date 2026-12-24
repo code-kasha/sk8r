@@ -28,6 +28,7 @@ class Statement:
     tokens: list[Token]
     sep: str = ""
     had_prefix: bool = False
+    negated: bool = False
 
 
 def unwrap_ps_group(rhs: list[Token]) -> list[Token] | None:
@@ -60,12 +61,12 @@ def iter_statements(tokens: list[Token], *, powershell: bool) -> list[Statement]
                 items.append(Statement("op", [], sep=op))
                 idx += 1
             continue
-        had_prefix = False
+        had_prefix = negated = False
         while idx < len(tokens) and not tokens[idx].operator:
             kw = tokens[idx].text.lower() if powershell else tokens[idx].text
             if kw not in prefixes:
                 break
-            had_prefix = True
+            had_prefix, negated = True, negated or kw == "!"
             idx += 2 if kw in ("function", "filter") else 1
         if idx >= len(tokens) or tokens[idx].operator:
             if had_prefix:
@@ -100,12 +101,12 @@ def iter_statements(tokens: list[Token], *, powershell: bool) -> list[Statement]
             stmt.append(tok)
             idx += 1
         sep = tokens[idx].text if idx < len(tokens) else ""
-        if not powershell and head in ("for", "case"):
+        if not powershell and head in ("for", "select", "case"):
             items.append(Statement("bash_header", stmt, sep=sep, had_prefix=True))
             idx += 1 if idx < len(tokens) else 0
         elif not powershell and sep == "(":
             items.append(Statement("cmd", stmt, sep="", had_prefix=had_prefix))
         else:
-            items.append(Statement("cmd", stmt, sep=sep, had_prefix=had_prefix))
+            items.append(Statement("cmd", stmt, sep=sep, had_prefix=had_prefix, negated=negated))
             idx += 1 if idx < len(tokens) else 0
     return items

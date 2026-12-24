@@ -32,6 +32,7 @@ _WRAPPER_ARG_FLAGS: dict[str, frozenset[str]] = {
     "stdbuf": frozenset({"-i", "--input", "-o", "--output", "-e", "--error"}),
 }
 _CHDIR_FLAGS = {"sudo": ("-D", "--chdir"), "env": ("-C", "--chdir")}
+_CMD_RUN_RE = re.compile(r"//?[ck]")
 _TIMEOUT_ARG_FLAGS = frozenset({"-s", "--signal", "-k", "--kill-after"})
 _XARGS_ARG_FLAGS = frozenset({
     "-I", "-n", "--max-args", "-P", "--max-procs", "-d", "--delimiter",
@@ -101,10 +102,10 @@ def extract_subshell_script(name: str, args: list[str]) -> tuple[str, str | None
             if low.startswith("-") and not low.startswith("--") and "c" in low[1:]:
                 return inner, (args[idx + 1] if idx + 1 < len(args) else ""), chdir_seen
         elif inner == "cmd":
-            if low in ("/c", "/k", "//c", "//k"):
-                return inner, " ".join(args[idx + 1 :]), chdir_seen
+            if flag := _CMD_RUN_RE.match(low):
+                return inner, " ".join((args[idx][flag.end() :], *args[idx + 1 :])).strip(), chdir_seen
         else:
-            if low in ("-e", "-ec") or (len(low) >= 4 and "-encodedcommand".startswith(low)):
+            if low == "-ec" or (len(low) >= 2 and "-encodedcommand".startswith(low)):
                 return inner, UNKNOWN, chdir_seen
             if low in ("-wd", "-workingdirectory") or (len(low) >= 3 and "-workingdirectory".startswith(low)):
                 chdir_seen, idx = True, idx + 2
@@ -216,6 +217,8 @@ def check_unknown_command(name: str, args: list[str], *, powershell: bool) -> Gu
             and (pattern.search(arg) or _FIND_DESTRUCTIVE_RE.search(arg))
         ):
             return unclear_decision(
-                f"The command `{name}` has a delete or move command in its arguments and is not clear."
+                f"The command `{name}` has a delete or move command in its arguments and is not clear.",
+                step="Run the delete or move as its own command with a clear path. If the text only mentions one, "
+                "ask the user to run the command.",
             )
     return None

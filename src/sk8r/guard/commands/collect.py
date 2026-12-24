@@ -19,6 +19,8 @@ POPD_COMMANDS = frozenset({"popd", "pop-location"})
 _TAINT_BUILTINS = frozenset({"read", "mapfile", "readarray", "unset", "getopts"})
 _DECL_BUILTINS = frozenset({"export", "readonly", "local", "typeset", "declare"})
 BASH_ASSIGN_BUILTINS = _TAINT_BUILTINS | _DECL_BUILTINS
+_SAME_SHELL_WRAPPERS = frozenset({"command", "builtin", "time", "exec"})
+_PS_REASSIGN_RE = re.compile(rf"^[-+*/%]?=|{VARIABLE}[-+*/%]?=")
 _PS_VAR_BUILTINS = frozenset({
     "set-variable", "sv", "set", "new-variable", "nv",
     "clear-variable", "clv", "remove-variable", "rv",
@@ -150,6 +152,7 @@ def collect_env_and_cwds(
     collected: dict[str, list[str]] = {}
     tainted: set[str] = set()
     cd_stmts: list[tuple[str, list[Token]]] = []
+    unsure: set[str] = set()
     join_env = {k: v for k, v in state.env.items() if k != "null"}
     pwd_placeholder: list[Path | None] = [Path(f"{VARIABLE}pwd{VARIABLE}")]
 
@@ -178,10 +181,13 @@ def collect_env_and_cwds(
         for tok in cur_tokens:
             if not tok.operator and DEFAULT_SEP in tok.text:
                 tainted.update(m.group(1) for m in _BRACE_TAINT_RE.finditer(tok.text))
+        prev_sep = ""
         for item in statements.iter_statements(cur_tokens, powershell=powershell):
-            stmt = item.tokens
+            stmt, called, prev_sep = item.tokens, prev_sep == "&", item.sep
+            if powershell and called and stmt and stmt[0].operator:
+                unsure.update(("values", "folder"))
             if item.kind == "bash_header":
-                if len(stmt) >= 2 and stmt[0].text == "for" and not stmt[1].operator:
+                if len(stmt) >= 2 and stmt[0].text in ("for", "select") and not stmt[1].operator:
                     if len(stmt) >= 3 and not stmt[2].operator and stmt[2].text == "in":
                         for tok in stmt[3:]:
                             if not tok.operator:
@@ -191,13 +197,16 @@ def collect_env_and_cwds(
                         tainted.add(stmt[1].text)
                 continue
             if item.kind == "ps_foreach":
-                _add_ps(stmt[0].text.strip(VARIABLE).lower() if stmt else "", stmt[1:])
+                values = statements.unwrap_ps_group(stmt[1:]) or stmt[1:]
+                _add_ps(stmt[0].text.strip(VARIABLE).lower() if stmt else "", values)
                 continue
             if item.kind == "ps_cond" and stmt:
                 rep |= _walk(stmt, depth + 1)
                 continue
             if item.kind != "cmd" or not stmt or stmt[0].operator:
                 continue
+            if powershell and stmt[0].text.startswith(VARIABLE):
+                unsure.update("values" for t in stmt[2:] if not t.operator and _PS_REASSIGN_RE.search(t.text))
             if powershell and (parsed := ps_handlers.split_ps_assign(stmt)) is not None:
                 var_name, op, rhs = parsed
                 unwrapped = (statements.unwrap_ps_group(rhs) or rhs) if op == "=" else []
@@ -224,11 +233,17 @@ def collect_env_and_cwds(
                 if not stmt or stmt[0].operator:
                     continue
             name = handlers.cmd_name(stmt[0].text, powershell=powershell)
+            while not powershell and name in _SAME_SHELL_WRAPPERS and len(stmt) > 1:
+                stmt = stmt[1:]
+                name = handlers.cmd_name(stmt[0].text, powershell=False)
+                if name.startswith("-"):
+                    name = "command"
             args = [t.text for t in stmt[1:] if not t.operator]
             if name in CD_COMMANDS or name in POPD_COMMANDS:
                 cd_stmts.append((name, stmt[1:]))
             elif not powershell and name in _TAINT_BUILTINS:
                 tainted.update(a for a in args if not a.startswith("-") and a.isidentifier())
+                unsure.update("values" for a in args if VARIABLE in a)
             elif not powershell and name == "printf":
                 for i, a in enumerate(args):
                     tgt = args[i + 1] if (a == "-v" and i + 1 < len(args)) else (
@@ -236,9 +251,13 @@ def collect_env_and_cwds(
                     )
                     if tgt.isidentifier():
                         tainted.add(tgt)
+                    elif tgt:
+                        unsure.add("values")
             elif not powershell and name in _DECL_BUILTINS:
                 tricky = any(a.startswith("-") and a not in ("--", "-x", "-g") for a in args)
                 for a in args:
+                    if VARIABLE in a.split("=", 1)[0] or (a.startswith("-") and "n" in a):
+                        unsure.add("values")
                     if a.startswith("-"):
                         continue
                     if not tricky and (m := handlers.ASSIGN_RE.match(a)):
@@ -248,24 +267,22 @@ def collect_env_and_cwds(
                     elif tricky and a.isidentifier():
                         tainted.add(a)
             elif powershell and name in _PS_VAR_BUILTINS:
-                target = next(
-                    (args[i + 1] if a.lower() == "-name" and i + 1 < len(args) else a
-                     for i, a in enumerate(args) if a.lower() == "-name" or not a.startswith("-")),
-                    "",
-                )
-                if target:
-                    tainted.add(target.lower())
+                unsure.add("values")
             elif (
                 (body := wrappers.extract_inline_script(name, args, powershell=powershell))
                 and UNKNOWN not in body
             ):
+                if VARIABLE in body and name != "trap":
+                    unsure.update(("values", "folder"))
                 rep |= _walk(tokenize(body, powershell=powershell), depth + 1)
         return rep
 
     repeatable = _walk(tokens, state.depth)
     if not powershell and ("IFS" in tainted or any(collected.get("IFS", ()))):
         tainted.update(collected)
-    cwds = list(state.cwds)
+    if "values" in unsure:
+        tainted.update(collected, (k for k in state.env if k.lower() not in ("pwd", "null", "true", "false")))
+    cwds: list[Path | None] = [None] if "folder" in unsure else list(state.cwds)
     env = _resolve_env(state.env, collected, tainted, cwds, powershell=powershell)
     if not cd_stmts or cwds == [None]:
         return env, cwds

@@ -25,6 +25,9 @@ from sk8r.guard.commands.wrappers import unwrap_command
 from sk8r.guard.models import GuardDecision
 
 _MAX_FIND_SCAN = 10_000
+_NARROW_SEARCH = (
+    "Name the folder to search instead of the whole project, for example `find build -name '*.snap' -delete`."
+)
 _SAFE_FIND_NAMES = frozenset({
     "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".tox", ".nox",
     ".coverage", ".ds_store", "thumbs.db", "node_modules", "dist", "build", ".next",
@@ -51,6 +54,8 @@ def _extract_safe_filter(expr: list[str], *, first_action: int) -> tuple[bool, l
         branches.append([]) if tok in ("-o", "-or") else branches[-1].append(tok)
     all_names: list[str] = []
     for branch in branches:
+        if branch and branch[-1] == "-prune" and branch is not branches[-1]:
+            continue
         names = [
             branch[i + 1].casefold()
             for i in range(len(branch) - 1)
@@ -129,7 +134,7 @@ def check_find(
         starts.append(args[idx])
         idx += 1
     starts, expr = starts or ["."], args[idx:]
-    destructive, first_action, exec_extras, pos = False, -1, [], 0
+    destructive, first_action, pos = False, -1, 0
     while pos < len(expr):
         token = expr[pos]
         if token == "-delete":
@@ -143,28 +148,27 @@ def check_find(
             )
             if wrap_issue is not None:
                 return wrap_issue
-            exec_state = (
-                replace(state, cwds=[None])
-                if chdir_seen else state
-            )
+            exec_state = replace(state, cwds=[None]) if chdir_seen or token in ("-execdir", "-okdir") else state
             if cmd_words:
                 inner = cmd_name(cmd_words[0], powershell=False)
-                if inner in SHELLS or inner == "eval":
-                    if dispatch_fn is not None and (
-                        sub_issue := dispatch_fn(inner, cmd_words[1:], exec_state, False, False, False)
-                    ):
-                        return sub_issue
+                deletes = inner in BASH_DELETE or inner in BASH_MOVE
+                extras = [op for op in cmd_words[1:] if op != "{}" and not op.startswith("-")]
+                if deletes and (issue := check_targets(extras, exec_state)) is not None:
+                    return issue
+                if not deletes and dispatch_fn is not None and (
+                    issue := dispatch_fn(inner, cmd_words[1:], exec_state, False, False, False)
+                ):
+                    return issue
+                if deletes or inner in SHELLS or inner == "eval":
                     destructive, first_action = True, (pos if first_action < 0 else first_action)
-                elif inner in BASH_DELETE or inner in BASH_MOVE:
-                    destructive, first_action = True, (pos if first_action < 0 else first_action)
-                    exec_extras.extend(op for op in cmd_words[1:] if op != "{}" and not op.startswith("-"))
             pos = end
         pos += 1
     if not destructive:
         return None
-    if exec_extras and (extra_issue := check_targets(exec_extras, state)) is not None:
-        return extra_issue
     is_safe, patterns = _extract_safe_filter(expr, first_action=first_action)
     if is_safe and not _safe_filter_hits_protected(starts, patterns, state):
         return None
-    return check_targets(starts, state)
+    issue = check_targets(starts, state)
+    if issue is not None and any(tok in ("-name", "-iname") for tok in expr):
+        return replace(issue, next_step=_NARROW_SEARCH)
+    return issue

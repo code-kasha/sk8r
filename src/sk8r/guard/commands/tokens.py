@@ -23,11 +23,12 @@ DEFAULT_SEP = "\x02"
 MAX_TOKENS = 4_000
 MAX_TOKEN_CHARS = 16_384
 
-_BASH_OPERATOR = re.compile(r"[0-9]*[&]?>>?[|&]?|<<<|<<-?|[0-9]*<[>&]?|&&|\|\|?&?|;;?&?|[&()]")
+_BASH_OPERATOR = re.compile(r"[0-9]{0,4}[&]?>>?[|&]?|<<<|<<-?|[0-9]{0,4}<[>&]?|&&|\|\|?&?|;;?&?|[&()]")
 _PS_OPERATOR = re.compile(r"[0-9*]?>>?(?:&[0-9])?|&&|\|\|?|[;&{}(),]")
 _NAME = re.compile(r"\{([A-Za-z_][\w:]*)\}|((?:[A-Za-z]+:)?[A-Za-z_]\w*)")
 _BRACE_DEFAULT = re.compile(r"\{([A-Za-z_]\w*):?-([^{}$`\\]*)\}")
 _BRACE_ASSIGN = re.compile(r"\{([A-Za-z_]\w*):?=[^}]*\}")
+_PS_SCOPE = re.compile(r"^(?:global|script|local|private|variable):")
 _PS_TYPE_CAST = re.compile(r"\[[A-Za-z_][\w.\[\],]*\]")
 
 
@@ -100,15 +101,24 @@ class _TokenReader:
             return f"{found}'{self._single_quoted()}"
         return found
 
+    def _arithmetic(self, at: int) -> str | None:
+        if self.text[at - 1 : at] != "(":
+            return None
+        start, self.at = self.at, at
+        body = self._group(")", "(")
+        if self.text[self.at : self.at + 1] == ")":
+            self.at += 1
+            return body
+        self.at = start
+        return None
+
     def _dollar(self) -> str:
         self.at += 1
         following = self.text[self.at : self.at + 1]
         if following == "(":
             self.at += 1
-            if not self.powershell and self.text[self.at : self.at + 1] == "(":
-                self.at += 1
-                self.nested.extend(scan_nested_in_body(self._group(")", "("), powershell=False))
-                self.at += 1 if self.text[self.at : self.at + 1] == ")" else 0
+            if not self.powershell and (body := self._arithmetic(self.at + 1)) is not None:
+                self.nested.extend(scan_nested_in_body(body, powershell=False))
                 return UNKNOWN
             self.nested.append(self._group(")", "("))
             return UNKNOWN
@@ -128,7 +138,8 @@ class _TokenReader:
                     return UNKNOWN
                 self.at -= len(name) - name.index(":")
                 name = name[: name.index(":")]
-            return f"{VARIABLE}{name.lower() if self.powershell else name}{VARIABLE}"
+            name = _PS_SCOPE.sub("", name.lower()) if self.powershell else name
+            return f"{VARIABLE}{name}{VARIABLE}"
         if following == "{":
             self.at += 1
             self._group("}", "{")
@@ -206,10 +217,10 @@ class _TokenReader:
         pattern = _PS_OPERATOR if self.powershell else _BASH_OPERATOR
         if self.powershell and self._powershell_part():
             return
-        if not self.powershell and self.word_parts is None and self.text.startswith("((", self.at):
-            self.at += 2
-            body = self._group(")", "(")
-            self.at += 1 if self.text[self.at : self.at + 1] == ")" else 0
+        if (
+            not self.powershell and self.word_parts is None and self.text.startswith("((", self.at)
+            and (body := self._arithmetic(self.at + 2)) is not None
+        ):
             if found := scan_nested_in_body(body, powershell=False):
                 self.tokens.append(Token("", nested=tuple(found)))
             return

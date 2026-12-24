@@ -22,10 +22,12 @@ from sk8r.guard.commands import (
     wrappers,
 )
 from sk8r.guard.commands.targets import unclear_decision
-from sk8r.guard.commands.tokens import UNKNOWN, Token, tokenize
+from sk8r.guard.commands.tokens import UNKNOWN, VARIABLE, Token, tokenize
 from sk8r.guard.models import GuardDecision
 
 MAX_COMMAND_CHARS = 1_000_000
+_MAYBE_SEPS = frozenset({"||", "|", "|&"})
+_JOINING_SEPS = _MAYBE_SEPS | {"&&"}
 _SAFE_EVAL_CMDS = frozenset({
     "ssh-agent", "direnv", "brew", "pyenv", "rbenv", "nodenv", "starship", "zoxide", "fnm", "mise",
 })
@@ -82,7 +84,7 @@ def _dispatch(
             return handlers.check_targets(operands, state)
         if name in handlers.CMD_MOVE:
             return handlers.check_move(operands[:-1], operands[-1] if len(operands) >= 2 else None, state)
-        return None
+        return wrappers.check_unknown_command(name, args, powershell=True)
     if powershell:
         if name in (ps_handlers.PS_DELETE | ps_handlers.PS_MOVE | ps_handlers.PS_RENAME):
             return ps_handlers.check_ps_cmd(name, args, state, piped=piped)
@@ -110,6 +112,10 @@ def _eval_statement(
         for nested in tok.nested:
             if (issue := _eval_nested(nested, state)) is not None:
                 return issue, []
+    if tokens[0].text == UNKNOWN and (
+        issue := wrappers.check_unknown_command("$(...)", list(tokens[0].nested), powershell=powershell)
+    ):
+        return issue, []
     if (
         not powershell and len(tokens) == 2 and not tokens[0].operator
         and handlers.cmd_name(tokens[0].text, powershell=False) == "eval"
@@ -144,7 +150,7 @@ def _eval_statement(
 
 def _step_and_chain(
     cmd_words: list[str], base_cwds: list[Path | None], chain_cwds: list[Path | None] | None,
-    *, shell: str, cmd_mode: bool,
+    *, shell: str, cmd_mode: bool, certain: bool,
 ) -> list[Path | None] | None:
     if not cmd_words:
         return chain_cwds
@@ -154,10 +160,11 @@ def _step_and_chain(
     if name not in collect.CD_COMMANDS:
         return chain_cwds
     target = handlers.extract_cd_target(cmd_words[1:], shell=shell, cmd_mode=cmd_mode)
-    if target == "-":
+    push = name in ("pushd", "push-location")
+    if not certain or target == "-" or (push and target is None):
         return None
     cur = base_cwds if chain_cwds is None else chain_cwds
-    nxt = handlers.apply_cd_target(target, cur, shell=shell, push=name in ("pushd", "push-location"))
+    nxt = handlers.apply_cd_target(target, cur, shell=shell, push=push)
     return chain_cwds if nxt is None else (nxt if len(nxt) <= handlers.MAX_CWDS else [None])
 
 
@@ -166,12 +173,16 @@ def _eval_tokens(tokens: list[Token], state: handlers.CommandState, cmd_mode: bo
     state.env, all_cwds = collect.collect_env_and_cwds(tokens, state, cmd_mode=cmd_mode)
     state.cwds = all_cwds
     state.chain_is_certain &= not collect.has_indirect_calls(tokens, powershell=powershell)
-    piped, chain_cwds = False, None
+    piped, chain_cwds, prev_sep = False, None, ""
     for item in statements.iter_statements(tokens, powershell=powershell):
+        before, prev_sep = prev_sep, item.sep
         if item.kind == "subshell":
             chain_cwds, piped = None, False
             if item.tokens and (issue := _eval_tokens(item.tokens, handlers.clone_state(state), cmd_mode)):
                 return issue
+            continue
+        if item.kind == "op" and item.sep == "\n" and before in _JOINING_SEPS:
+            prev_sep = before
             continue
         if item.kind == "op":
             chain_cwds, piped = None, item.sep in ("|", "|&")
@@ -196,8 +207,15 @@ def _eval_tokens(tokens: list[Token], state: handlers.CommandState, cmd_mode: bo
             issue, cmd_words = _eval_statement(item.tokens, stmt_state, piped, cmd_mode)
             if issue is not None:
                 return issue
+            certain = before not in _MAYBE_SEPS and not item.negated and not any(
+                VARIABLE in t.text
+                and len(expand.expand_vars(t.text, state.env, stmt_state.cwds, powershell=powershell)) > 1
+                for t in item.tokens
+            )
             chain_cwds = (
-                _step_and_chain(cmd_words, all_cwds, chain_cwds, shell=state.shell, cmd_mode=cmd_mode)
+                _step_and_chain(
+                    cmd_words, all_cwds, chain_cwds, shell=state.shell, cmd_mode=cmd_mode, certain=certain
+                )
                 if item.sep == "&&" and state.chain_is_certain else None
             )
         piped = item.sep in ("|", "|&")

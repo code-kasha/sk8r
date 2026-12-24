@@ -8,6 +8,7 @@ Docs: src/sk8r/docs/code/guard.md
 from __future__ import annotations
 
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -22,6 +23,32 @@ _STOP = {
         "IFS=:; D=build:.git; rm -rf $D",
         "CDPATH=..; cd proj && rm -rf *",
         "export CDPATH=..; cd proj && rm -rf *",
+        "true || cd build && rm -rf *",
+        "true ||\ncd build && rm -rf .git",
+        "echo x | cd build && rm -rf *",
+        "! cd build && rm -rf *",
+        "D=build; [ -f a.txt ] && D=.; cd $D && rm -rf *",
+        "pushd .. && pushd /tmp && pushd && rm -rf proj",
+        "((rm -rf .git) )",
+        "((cd ..; rm -rf proj) )",
+        "echo $((rm -rf .git) )",
+        "find . -name '*.pyc' -execdir rm -rf ../.git \\;",
+        "find . -name '*.pyc' -exec env -C .. rm -rf proj \\;",
+        "find . -name '*.pyc' -exec python -c \"os.system('rm -rf .git')\" \\;",
+        "find . -name x -prune -delete",
+        'cmd /c "if exist .git rd /s /q .git"',
+        'cmd /c "call rd /s /q .git"',
+        'cmd /c"rd /s /q .git"',
+        "D=build; command eval 'D=.git'; rm -rf \"$D\"",
+        "D=build; builtin read -r D <<< .git; rm -rf \"$D\"",
+        'D=build; N=D; eval "$N=.git"; rm -rf "$D"',
+        'D=build; N=D; printf -v "$N" .git; rm -rf "$D"',
+        'D=build; declare -n R=D; R=.git; rm -rf "$D"',
+        'select D in build .git; do rm -rf "$D"; done',
+        "c='cd ..'; eval \"$c\"; rm -rf proj",
+        "rm -rf .[^x]*",
+        "rm -rf ~+/.git",
+        "$(which rm) -rf .git",
     ),
     "powershell": (
         "function f { Set-Location .. }; Set-Location build && f && Remove-Item *",
@@ -31,6 +58,15 @@ _STOP = {
         "$c = 'ri'; & $c .git",
         "if ($x -ne 0) { Remove-Item .git }",
         "if ($x -eq (Remove-Item .git)) { exit 1 }",
+        "$true || Set-Location build && Remove-Item *",
+        '$d="build"; $d="."; cd $d && ri * -r -fo',
+        "$d = 'build'; Set-Variable -Value '.git' -Name d; Remove-Item $d",
+        "$d = 'build'; $global:d = '.git'; Remove-Item $d",
+        "$d = 'build'; $x = $d = '.git'; Remove-Item $d",
+        "$d = 'build'; $d, $e = '.git', 'x'; Remove-Item $d",
+        "$d = 'build'; &('iex') \"`$d = '.git'\"; Remove-Item $d",
+        "pwsh -en AAAA",
+        "foreach ($d in @('build', '.git')) { Remove-Item $d }",
     ),
 }
 _ALLOW = {
@@ -38,10 +74,19 @@ _ALLOW = {
         "cd build && rm -rf *",
         "clean() { rm -rf build dist; }; clean",
         "while IFS= read -r line; do echo $line; done < a.txt; D=build; rm -rf $D",
+        "cd build &&\nrm -rf *",
+        "if true; then cd build && rm -rf *; fi",
+        "make && cd build && rm -rf *",
+        "D=build; cd $D && rm -rf *",
+        "(( n = (1 + 2) * 3 )); rm -rf build",
+        "find . -path ./build -prune -o -name '*.pyc' -delete",
+        "trap \"rm -f $TMPDIR/x\" EXIT; rm -rf build",
+        'cmd /c "if exist build echo yes"',
         'gh pr create --body "explains rm -rf .git" && rm -rf build',
     ),
     "powershell": (
         "Set-Location build && Remove-Item *",
+        "foreach ($d in @('build', 'dist')) { Remove-Item $d -Recurse -Force }",
         "npm run build; if ($LASTEXITCODE -ne 0) { exit 1 }; Remove-Item dist -Recurse",
         "if ($env:CI -eq 'true' -and $n -gt 1) { Remove-Item build }",
     ),
@@ -66,6 +111,25 @@ class GuardCommandsCertaintyTests(unittest.TestCase):
                 for command in commands:
                     with self.subTest(shell=shell, command=command):
                         self.assertEqual(self._allowed(command, shell), expected)
+
+    def test_long_values_and_digits_stay_fast(self) -> None:
+        chain = "; ".join(f"A{i}=$A{i + 1}$A{i + 1}" for i in range(400)) + "; A400=xx; rm -rf $A0"
+        digits = "rm " + " ".join(["1" * 16_000] * 20)
+        for command in (chain, digits):
+            started = time.perf_counter()
+            check_command(command, shell="bash", cwd=self.root, project_root=self.root)
+            self.assertLess(time.perf_counter() - started, 2.0)
+
+    def test_messages_say_how_to_rewrite_the_command(self) -> None:
+        cases = (
+            ("find . -name '*.snap' -delete", "Name the folder"),
+            ("npm rm left-pad", "as its own command"),
+        )
+        for command, advice in cases:
+            with self.subTest(command=command):
+                decision = check_command(command, shell="bash", cwd=self.root, project_root=self.root)
+                self.assertFalse(decision.allowed)
+                self.assertIn(advice, decision.next_step or "")
 
 
 if __name__ == "__main__":

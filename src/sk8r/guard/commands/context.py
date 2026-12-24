@@ -16,6 +16,7 @@ from pathlib import Path
 
 from sk8r.guard.baseline import read_agreement_name
 
+_OTHER_TILDE_RE = re.compile(r"^~[-+A-Za-z_]")
 _BASH_DRIVE_RE = re.compile(r"^/([A-Za-z])(?:/(.*))?$")
 _PS_PROVIDER_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_.-]+):(.*)$")
 
@@ -162,6 +163,8 @@ def normalize_shell_path(raw: str, *, shell: str, cwd: Path | None) -> Path | No
     text = strip_extended_prefix(text)
     if text == "~" or text.startswith(("~/", "~\\")):
         return (Path.home() / text[2:]) if len(text) > 2 else Path.home()
+    if shell == "bash" and _OTHER_TILDE_RE.match(text):
+        return None
     if os.name == "nt" and shell == "bash":
         if text == "/tmp" or text.startswith("/tmp/"):
             temp = Path(tempfile.gettempdir())
