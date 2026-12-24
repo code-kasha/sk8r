@@ -82,10 +82,9 @@ def _check_subshell(name: str, args: list[str], state: CommandState) -> GuardDec
     inner_shell, script = extract_subshell_script(name, args)
     if script is None:
         return None
-    if UNKNOWN in script:
-        return unclear_decision(f"The command passed to `{name}` contains an unknown value.")
+    safe_script = script.replace(UNKNOWN, "$__sk8r_unknown__")
     sub = _clone_state(state, shell="powershell" if inner_shell == "cmd" else inner_shell)
-    return _eval_script(script, sub, cmd_mode=inner_shell == "cmd")
+    return _eval_script(safe_script, sub, cmd_mode=inner_shell == "cmd")
 
 
 def _update_cwd(target_raw: str | None, sep: str, state: CommandState, *, push: bool = False) -> None:
@@ -151,6 +150,9 @@ def _expand_stmt(tokens: list[Token], state: CommandState) -> tuple[list[str], G
             continue
         if powershell and tok.operator and tok.text == ",":
             words.append(",")
+        elif tok.operator:
+            if tok.text.endswith((">", "<", ">|", ">&", "<&")) and idx + 1 < len(tokens) and not tokens[idx + 1].operator:
+                idx += 1
         elif not tok.operator:
             var_vals = expand_vars(tok.text, state.env, state.cwds, powershell=powershell)
             if not powershell and tok.has_brace:
@@ -218,6 +220,8 @@ def _eval_statement(tokens: list[Token], sep: str, state: CommandState, *, piped
     cmd_words, wrap_issue = unwrap_command(expanded_words, state)
     if wrap_issue is not None or not cmd_words:
         return wrap_issue
+    if state.depth > 0 and UNKNOWN in cmd_words[0]:
+        return unclear_decision("The nested command to execute contains an unknown value.")
     return _dispatch_command(cmd_name(cmd_words[0], powershell=powershell or cmd_mode), cmd_words[1:], sep, state, piped=piped, cmd_mode=cmd_mode)
 
 
@@ -275,8 +279,20 @@ def _eval_tokens(tokens: list[Token], state: CommandState, *, cmd_mode: bool) ->
         sep = tokens[idx].text if idx < len(tokens) else ""
         while stmt and not stmt[0].operator and (stmt[0].text.lower() if powershell else stmt[0].text) in prefixes:
             stmt = stmt[1:]
-        if stmt and (issue := _eval_statement(stmt, sep, state, piped=piped, cmd_mode=cmd_mode)) is not None:
-            return issue
+        if stmt:
+            pending_or_cwds: list[Path | None] | None = None
+            if sep == "||" and not stmt[0].operator and cmd_name(stmt[0].text, powershell=powershell) in ("cd", "chdir", "set-location", "sl", "pushd", "push-location"):
+                words_preview, _ = _expand_stmt(stmt, state)
+                target = extract_ps_cd_target(words_preview[1:]) if powershell else next((a for a in words_preview[1:] if a == "-" or not a.startswith("-")), None)
+                pending_or_cwds = compute_next_cwds(target, shell=state.shell, cwds=state.cwds, old_cwds=state.old_cwds, push=cmd_name(stmt[0].text, powershell=powershell) in ("pushd", "push-location"))
+            if (issue := _eval_statement(stmt, sep, state, piped=piped, cmd_mode=cmd_mode)) is not None:
+                return issue
+            if pending_or_cwds is not None and idx + 1 < len(tokens):
+                next_idx = idx + 1
+                next_tok = tokens[next_idx]
+                if not next_tok.operator and next_tok.text.lower() in ("exit", "return", "break"):
+                    state.old_cwds = list(state.cwds)
+                    state.cwds = pending_or_cwds if len(pending_or_cwds) <= MAX_CWDS else [None]
         piped, idx = sep == "|", idx + (1 if idx < len(tokens) else 0)
     return None
 

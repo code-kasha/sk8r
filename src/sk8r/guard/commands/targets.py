@@ -193,10 +193,20 @@ def _check_wildcard(
             for count, child in enumerate(base.iterdir()):
                 if count >= MAX_WILDCARD_ENTRIES:
                     break
-                if _match_wildcard_segment(child.name, tail[0]):
+                if not _match_wildcard_segment(child.name, tail[0]):
+                    continue
+                if len(tail) == 1:
                     issue = _other_sk8r_project_issue(child, ctx, raw, is_destination=False)
                     if issue is not None:
                         return issue
+                elif child.is_dir() and os.path.lexists(child / "sk8r.toml"):
+                    resolved_child = child.resolve(strict=False)
+                    if (ctx.project_root is None or not _same_path(resolved_child, ctx.project_root)) and (
+                        ctx.project_in_temp or not _is_ancestor(ctx.temp_root, resolved_child)
+                    ):
+                        for target in (resolved_child / ".git", resolved_child / "sk8r.toml"):
+                            if _wildcard_matches_path(resolved_child, tail[1:], target):
+                                return _stop(f"`{raw}` matches another sk8r project's protected files.", raw)
         except OSError:
             pass
     return None

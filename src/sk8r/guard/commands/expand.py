@@ -30,6 +30,9 @@ def initial_env(cwd: Path, project_root: Path | None, *, powershell: bool) -> di
         for k, v in raw.items():
             ps_env[f"env:{k.lower()}"] = (v,)
         ps_env["env:userprofile"] = (home,)
+        ps_env["null"] = ("",)
+        ps_env["true"] = ("True",)
+        ps_env["false"] = ("False",)
         return ps_env
     return {k: (v,) for k, v in raw.items()}
 
