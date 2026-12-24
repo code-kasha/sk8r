@@ -14,15 +14,14 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sk8r.guard.commands.context import ProtectedContext, normalize_shell_path
-from sk8r.guard.commands.targets import MAX_WILDCARD_ENTRIES, evaluate_command_target
-from sk8r.guard.commands.tokens import UNKNOWN, tokenize
+from sk8r.guard.commands.context import ProtectedContext, normalize_shell_path, same_path
+from sk8r.guard.commands.targets import GLOB_CHARS, MAX_WILDCARD_ENTRIES, evaluate_command_target
+from sk8r.guard.commands.tokens import UNKNOWN
 from sk8r.guard.models import GuardDecision
 
-_GLOB_CHARS = frozenset("*?[")
-
 ASSIGN_RE = re.compile(r"^([A-Za-z_]\w*)=(.*)$")
-MAX_TARGET_CHECKS = 200
+COMPOUND_ASSIGN_RE = re.compile(r"^([A-Za-z_]\w*)(?:\[[^\]]*\])?\+?=.*$")
+MAX_TARGET_CHECKS = 1_000
 MAX_CWDS = 8
 MAX_DIR_STACK = 32
 BASH_DELETE = frozenset({"rm", "rmdir", "unlink", "shred"})
@@ -30,13 +29,6 @@ BASH_MOVE = frozenset({"mv"})
 CMD_DELETE = frozenset({"del", "erase", "rd", "rmdir"})
 CMD_MOVE = frozenset({"move", "ren", "rename"})
 SHELLS = frozenset({"bash", "sh", "dash", "zsh", "pwsh", "powershell", "cmd", "cmd.exe"})
-_WRAPPER_ARG_FLAGS = {
-    "sudo": frozenset({"-u", "-g", "-C", "-h", "-p", "-r", "-t"}),
-    "env": frozenset({"-u", "-C"}),
-    "nice": frozenset({"-n"}),
-    "ionice": frozenset({"-c", "-n", "-p", "-P", "-u"}),
-    "stdbuf": frozenset({"-i", "-o", "-e"}),
-}
 
 
 @dataclass
@@ -49,6 +41,7 @@ class CommandState:
     dir_stack: list[list[Path | None]] = field(default_factory=list)
     depth: int = 0
     budget: list[int] = field(default_factory=lambda: [0])
+    created_dirs: set[Path] = field(default_factory=set)
 
 
 def cmd_name(raw: str, *, powershell: bool) -> str:
@@ -91,6 +84,12 @@ def check_targets(
     return None
 
 
+def _is_protected_holder(dst_path: Path, state: CommandState) -> bool:
+    return any(same_path(dst_path, holder) for holder in state.ctx.protected_holders) or any(
+        same_path(dst_path, gd) for gd in state.ctx.git_dirs
+    )
+
+
 def check_move(sources: list[str], destination: str | None, state: CommandState) -> GuardDecision | None:
     issue = check_targets(sources, state, is_destination=False)
     if issue is not None or destination is None:
@@ -111,14 +110,20 @@ def check_move(sources: list[str], destination: str | None, state: CommandState)
                 src_name = re.split(r"[\\/]", src.rstrip("/\\"))[-1]
                 if not src_name:
                     continue
-                if any(ch in src_name for ch in _GLOB_CHARS):
-                    src_parent = src[: max(src.rfind("/"), src.rfind("\\")) + 1] or "."
+                src_parent = src[: max(src.rfind("/"), src.rfind("\\")) + 1] or "."
+                if any(ch in src_parent for ch in GLOB_CHARS):
+                    if _is_protected_holder(dst_path, state):
+                        return unclear_decision(f"The wildcard source `{src}` into `{destination}` is not clear.")
+                    continue
+                if any(ch in src_name for ch in GLOB_CHARS):
                     src_dir = normalize_shell_path(src_parent, shell=state.shell, cwd=cwd)
                     if src_dir is not None and src_dir.is_dir():
                         try:
                             for count, entry in enumerate(src_dir.iterdir()):
                                 if count >= MAX_WILDCARD_ENTRIES:
-                                    break
+                                    return unclear_decision(
+                                        f"The wildcard source `{src}` matched too many entries to check safely."
+                                    )
                                 match_name = entry.name.casefold() if os.name == "nt" else entry.name
                                 pat = src_name.casefold() if os.name == "nt" else src_name
                                 if fnmatch.fnmatchcase(match_name, pat):
@@ -164,7 +169,7 @@ def check_bash_mv(args: list[str], state: CommandState) -> GuardDecision | None:
             target_dir = arg.split("=", 1)[1]
         elif not stop_flags and arg == "--no-target-directory":
             no_target_dir = True
-        elif not stop_flags and arg in ("--suffix", "--backup"):
+        elif not stop_flags and arg == "--suffix":
             idx += 1
         elif not stop_flags and arg.startswith("-") and not arg.startswith("--") and len(arg) > 1:
             flags = arg[1:]
@@ -192,61 +197,3 @@ def check_bash_mv(args: list[str], state: CommandState) -> GuardDecision | None:
         issue = check_targets(operands[:-1], state)
         return issue or check_targets([operands[-1]], state, is_destination=True)
     return check_move(operands[:-1], operands[-1], state)
-
-
-def unwrap_command(words: list[str], state: CommandState) -> tuple[list[str], GuardDecision | None]:
-    idx = 0
-    while idx < len(words):
-        word = words[idx]
-        if state.shell == "bash" and ASSIGN_RE.match(word):
-            idx += 1
-            continue
-        if state.shell == "powershell" and word in ("&", "."):
-            idx += 1
-            continue
-        low = cmd_name(word, powershell=state.shell == "powershell")
-        if low in ("command", "nohup", "time", "exec", "builtin"):
-            idx += 1
-            while idx < len(words) and words[idx].startswith("-"):
-                idx += 1
-            continue
-        if low in _WRAPPER_ARG_FLAGS:
-            arg_flags = _WRAPPER_ARG_FLAGS[low]
-            idx += 1
-            while idx < len(words):
-                cur = words[idx]
-                if low == "env" and (cur == "-S" or cur.startswith("--split-string=")):
-                    raw_split = cur.split("=", 1)[1] if "=" in cur else (words[idx + 1] if idx + 1 < len(words) else "")
-                    if UNKNOWN in raw_split:
-                        return [], unclear_decision("The command passed to `env -S` contains an unknown value.")
-                    split_words = [t.text for t in tokenize(raw_split, powershell=False) if not t.operator]
-                    rest = words[idx + (1 if "=" in cur else 2) :]
-                    return unwrap_command(split_words + rest, state)
-                if cur in arg_flags:
-                    idx += 2
-                elif cur.startswith("-") or (low == "env" and ASSIGN_RE.match(cur)):
-                    idx += 1
-                else:
-                    break
-            continue
-        if low == "timeout":
-            idx += 1
-            while idx < len(words) and words[idx].startswith("-"):
-                idx += 2 if words[idx] in ("-s", "-k") else 1
-            if idx < len(words):
-                idx += 1
-            continue
-        if low == "xargs":
-            idx += 1
-            while idx < len(words) and words[idx].startswith("-"):
-                idx += 2 if words[idx] in ("-I", "-n", "-P", "-d", "-L", "-s") else 1
-            inner_words, inner_issue = unwrap_command(words[idx:], state)
-            if inner_issue is not None:
-                return [], inner_issue
-            if inner_words:
-                inner = cmd_name(inner_words[0], powershell=False)
-                if inner in BASH_DELETE or inner in BASH_MOVE or inner in SHELLS or inner in ("eval", "find"):
-                    return [], unclear_decision(f"Targets passed through `xargs {inner}` are not clear.")
-            return [], None
-        break
-    return words[idx:], None

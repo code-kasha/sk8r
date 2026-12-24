@@ -24,7 +24,9 @@ from sk8r.guard.commands.tokens import UNKNOWN
 from sk8r.guard.models import GuardDecision
 
 _GIT_HISTORY_ENTRIES = frozenset({"objects", "refs", "head", "packed-refs", "commondir"})
-_GLOB_CHARS = frozenset("*?[")
+_GIT_HISTORY_DIRS = ("objects", "refs")
+_GIT_HISTORY_FILES = ("HEAD", "packed-refs", "commondir")
+GLOB_CHARS = frozenset("*?[")
 MAX_WILDCARD_ENTRIES = 500
 
 
@@ -71,17 +73,11 @@ def _is_git_history_path(path: Path, git_dir: Path, *, is_destination: bool = Fa
     return first in _GIT_HISTORY_ENTRIES
 
 
-def _other_sk8r_project_issue(
-    path: Path,
-    ctx: ProtectedContext,
-    raw: str,
-    *,
-    is_destination: bool,
-) -> GuardDecision | None:
+def _other_sk8r_project_issue(path: Path, ctx: ProtectedContext, raw: str, *, is_destination: bool) -> GuardDecision | None:
     resolved = path.resolve(strict=False)
-    if not ctx.project_in_temp and is_ancestor(ctx.temp_root, resolved):
-        return None
-    if ctx.project_root is not None and same_path(resolved, ctx.project_root):
+    if (not ctx.project_in_temp and is_ancestor(ctx.temp_root, resolved)) or (
+        ctx.project_root is not None and same_path(resolved, ctx.project_root)
+    ):
         return None
     if not is_destination and resolved.is_dir() and os.path.lexists(resolved / "sk8r.toml"):
         return _stop(f"`{raw}` is another sk8r project and cannot be deleted or moved.", raw)
@@ -91,25 +87,15 @@ def _other_sk8r_project_issue(
         if folder.name.casefold() == ".git" and os.path.lexists(folder.parent / "sk8r.toml"):
             if ctx.project_root is not None and same_path(folder.parent, ctx.project_root):
                 return None
-            if _is_git_history_path(resolved, folder):
-                return _stop(f"`{raw}` is part of another sk8r project's Git history.", raw)
-            return None
+            return _stop(f"`{raw}` is part of another sk8r project's Git history.", raw) if _is_git_history_path(resolved, folder) else None
     return None
 
 
-def _check_exact_path(
-    path: Path,
-    ctx: ProtectedContext,
-    raw: str,
-    *,
-    is_destination: bool,
-) -> GuardDecision | None:
-    candidates = [path]
+def _check_exact_path(path: Path, ctx: ProtectedContext, raw: str, *, is_destination: bool) -> GuardDecision | None:
     resolved = path.resolve(strict=False)
-    if not same_path(resolved, path):
-        candidates.append(resolved)
+    candidates = [path] if same_path(resolved, path) else [path, resolved]
     for candidate in candidates:
-        if not is_destination and is_ancestor(candidate, Path.home().resolve(strict=False)):
+        if not is_destination and is_ancestor(candidate, ctx.home_dir):
             return _stop(f"`{raw}` would delete or move the home folder or a parent of it.", raw)
         if ctx.project_root is not None:
             if not is_destination and is_ancestor(candidate, ctx.project_root):
@@ -120,12 +106,9 @@ def _check_exact_path(
             for protected in ctx.protected_files:
                 if same_path(candidate, protected):
                     return _stop(f"`{raw}` targets the owner-managed file `{protected.name}`.", raw)
-            if not is_destination:
-                for holder in ctx.protected_holders:
-                    if same_path(candidate, holder):
-                        return _stop(f"`{raw}` holds owner-managed sk8r files.", raw)
-        other_issue = _other_sk8r_project_issue(candidate, ctx, raw, is_destination=is_destination)
-        if other_issue is not None:
+            if not is_destination and any(same_path(candidate, h) for h in ctx.protected_holders):
+                return _stop(f"`{raw}` holds owner-managed sk8r files.", raw)
+        if (other_issue := _other_sk8r_project_issue(candidate, ctx, raw, is_destination=is_destination)) is not None:
             return other_issue
     return None
 
@@ -136,26 +119,78 @@ def _match_wildcard_segment(name: str, pattern: str) -> bool:
     return fnmatch.fnmatchcase(name, pattern)
 
 
-def _wildcard_matches_path(base: Path, tail: tuple[str, ...], target: Path) -> bool:
-    for candidate in (target, target.resolve(strict=False)):
+def _wildcard_matches_path(
+    base: Path,
+    base_resolved: Path,
+    tail: tuple[str, ...],
+    target: Path,
+    *,
+    match_contents: bool = False,
+) -> bool:
+    rel: Path | None = None
+    try:
+        rel = target.relative_to(base_resolved)
+    except ValueError:
         try:
-            rel = candidate.relative_to(base.resolve(strict=False))
+            rel = target.relative_to(base)
         except ValueError:
-            try:
-                rel = candidate.relative_to(base)
-            except ValueError:
-                continue
-        parts = rel.parts
-        if not parts:
-            continue
-        if len(tail) == 1:
-            if _match_wildcard_segment(parts[0], tail[0]):
-                return True
-        elif len(parts) >= len(tail) and all(
-            _match_wildcard_segment(parts[idx], tail[idx]) for idx in range(len(tail))
-        ):
+            return False
+    parts = rel.parts
+    if not parts:
+        return False
+    if len(tail) <= len(parts):
+        return all(_match_wildcard_segment(parts[idx], tail[idx]) for idx in range(len(tail)))
+    return match_contents and all(_match_wildcard_segment(parts[idx], tail[idx]) for idx in range(len(parts)))
+
+
+def _norm_anc(ancestor: Path, descendant: Path) -> bool:
+    anc_parts = ancestor.parts
+    desc_parts = descendant.parts
+    if len(anc_parts) > len(desc_parts):
+        return False
+    if os.name == "nt":
+        return all(a.casefold() == b.casefold() for a, b in zip(anc_parts, desc_parts, strict=False))
+    return desc_parts[: len(anc_parts)] == anc_parts
+
+
+def _wildcard_matches_git_dir(base: Path, base_resolved: Path, tail: tuple[str, ...], git_dir: Path) -> bool:
+    if _norm_anc(git_dir, base_resolved) and base_resolved != git_dir and _is_git_history_path(base_resolved, git_dir):
+        return True
+    if _wildcard_matches_path(base, base_resolved, tail, git_dir):
+        return True
+    for entry in _GIT_HISTORY_DIRS:
+        if _wildcard_matches_path(base, base_resolved, tail, git_dir / entry, match_contents=True):
             return True
-    return False
+    return any(_wildcard_matches_path(base, base_resolved, tail, git_dir / entry) for entry in _GIT_HISTORY_FILES)
+
+
+def _check_wildcard_home(base: Path, base_resolved: Path, tail: tuple[str, ...], raw: str, home: Path) -> GuardDecision | None:
+    if base_resolved == home:
+        if len(tail) == 1 and any(_match_wildcard_segment(probe, tail[0]) for probe in (".", "..", ".git", "x")):
+            return _stop(f"`{raw}` matches the home folder.", raw)
+    elif _norm_anc(base_resolved, home) and _wildcard_matches_path(base, base_resolved, tail, home):
+        return _stop(f"`{raw}` matches the home folder.", raw)
+    return None
+
+
+def _cached_dir_entries(base: Path, ctx: ProtectedContext) -> tuple[Path, ...] | None:
+    key = str(base)
+    if key in ctx.dir_cache:
+        return ctx.dir_cache[key]
+    if not base.is_dir():
+        ctx.dir_cache[key] = None
+        return None
+    try:
+        entries: list[Path] = []
+        for count, child in enumerate(base.iterdir()):
+            entries.append(child)
+            if count >= MAX_WILDCARD_ENTRIES:
+                break
+        result = tuple(entries)
+    except OSError:
+        result = None
+    ctx.dir_cache[key] = result
+    return result
 
 
 def _check_wildcard(
@@ -167,7 +202,7 @@ def _check_wildcard(
 ) -> GuardDecision | None:
     parts = [p for p in re.split(r"[\\/]", raw) if p]
     first_glob = next(
-        (idx for idx, part in enumerate(parts) if any(c in part for c in _GLOB_CHARS)),
+        (idx for idx, part in enumerate(parts) if any(c in part for c in GLOB_CHARS)),
         len(parts),
     )
     prefix_raw = raw[: raw.index(parts[first_glob])] if first_glob < len(parts) else raw
@@ -177,44 +212,43 @@ def _check_wildcard(
     tail = tuple(parts[first_glob:])
     if ".." in tail:
         return _unclear(f"The wildcard target `{raw}` traverses parent folders and is not clear.", raw)
+    base_key = str(base)
+    base_resolved = ctx.resolve_cache.get(base_key)
+    if base_resolved is None:
+        base_resolved = base.resolve(strict=False)
+        ctx.resolve_cache[base_key] = base_resolved
+    if (home_issue := _check_wildcard_home(base, base_resolved, tail, raw, ctx.home_dir)) is not None:
+        return home_issue
     if ctx.project_root is not None:
-        if (same_path(base, ctx.project_root) or is_ancestor(base, ctx.project_root)) and _wildcard_matches_path(
-            base, tail, ctx.project_root
-        ):
+        if _norm_anc(base_resolved, ctx.project_root) and _wildcard_matches_path(base, base_resolved, tail, ctx.project_root):
             return _stop(f"`{raw}` matches the project folder.", raw)
         for git_dir in ctx.git_dirs:
-            if same_path(base, git_dir):
-                for entry in ("objects", "refs", "HEAD", "packed-refs"):
-                    if _wildcard_matches_path(base, tail, git_dir / entry):
-                        return _stop(f"`{raw}` matches the project's Git history.", raw)
-            elif (is_ancestor(git_dir, base) and _is_git_history_path(base, git_dir)) or _wildcard_matches_path(
-                base, tail, git_dir
-            ):
+            if _wildcard_matches_git_dir(base, base_resolved, tail, git_dir):
                 return _stop(f"`{raw}` matches the project's Git history.", raw)
         for protected in ctx.protected_files:
-            if _wildcard_matches_path(base, tail, protected):
+            if _wildcard_matches_path(base, base_resolved, tail, protected):
                 return _stop(f"`{raw}` matches owner-managed file `{protected.name}`.", raw)
-    if base.is_dir():
-        try:
-            for count, child in enumerate(base.iterdir()):
-                if count >= MAX_WILDCARD_ENTRIES:
-                    break
-                if not _match_wildcard_segment(child.name, tail[0]):
-                    continue
-                if len(tail) == 1:
-                    issue = _other_sk8r_project_issue(child, ctx, raw, is_destination=False)
-                    if issue is not None:
-                        return issue
-                elif child.is_dir() and os.path.lexists(child / "sk8r.toml"):
-                    resolved_child = child.resolve(strict=False)
-                    if (ctx.project_root is None or not same_path(resolved_child, ctx.project_root)) and (
-                        ctx.project_in_temp or not is_ancestor(ctx.temp_root, resolved_child)
-                    ):
-                        for target in (resolved_child / ".git", resolved_child / "sk8r.toml"):
-                            if _wildcard_matches_path(resolved_child, tail[1:], target):
-                                return _stop(f"`{raw}` matches another sk8r project's protected files.", raw)
-        except OSError:
-            pass
+    entries = _cached_dir_entries(base_resolved, ctx)
+    if entries is not None:
+        if len(entries) > MAX_WILDCARD_ENTRIES:
+            return _unclear(f"The wildcard target `{raw}` matched too many entries to check safely.", raw)
+        for child in entries:
+            if not _match_wildcard_segment(child.name, tail[0]):
+                continue
+            if len(tail) == 1:
+                if (issue := _other_sk8r_project_issue(child, ctx, raw, is_destination=False)) is not None:
+                    return issue
+            elif child.is_dir() and os.path.lexists(child / "sk8r.toml"):
+                resolved_child = child.resolve(strict=False)
+                if (
+                    (ctx.project_root is None or not same_path(resolved_child, ctx.project_root))
+                    and (ctx.project_in_temp or not _norm_anc(ctx.temp_root, resolved_child))
+                    and (
+                        _wildcard_matches_git_dir(resolved_child, resolved_child, tail[1:], resolved_child / ".git")
+                        or _wildcard_matches_path(resolved_child, resolved_child, tail[1:], resolved_child / "sk8r.toml")
+                    )
+                ):
+                    return _stop(f"`{raw}` matches another sk8r project's protected files.", raw)
     return None
 
 
@@ -243,7 +277,7 @@ def evaluate_command_target(
             return _unclear("The command deletes or moves a target whose path is not clear.", raw_path)
         return _check_exact_path(prefix_path, ctx, prefix_raw, is_destination=False)
     cleaned = strip_extended_prefix(raw_path.strip())
-    if any(char in cleaned for char in _GLOB_CHARS):
+    if any(char in cleaned for char in GLOB_CHARS):
         return _check_wildcard(cleaned, cwd=cwd, shell=shell, ctx=ctx)
     normalized = normalize_shell_path(cleaned, shell=shell, cwd=cwd)
     if normalized is None:

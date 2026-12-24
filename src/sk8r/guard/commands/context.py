@@ -11,7 +11,7 @@ import os
 import re
 import tempfile
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from sk8r.guard.baseline import read_agreement_name
@@ -28,6 +28,9 @@ class ProtectedContext:
     protected_holders: tuple[Path, ...]
     temp_root: Path
     project_in_temp: bool
+    home_dir: Path = field(default_factory=lambda: Path.home().resolve(strict=False))
+    dir_cache: dict[str, tuple[Path, ...] | None] = field(default_factory=dict, compare=False, hash=False)
+    resolve_cache: dict[str, Path] = field(default_factory=dict, compare=False, hash=False)
 
 
 def _norm_key(path: Path) -> str:
@@ -45,6 +48,11 @@ def same_path(left: Path, right: Path) -> bool:
 
 
 def is_ancestor(ancestor: Path, descendant: Path) -> bool:
+    anc_key = _norm_key(ancestor)
+    if anc_key == _norm_key(descendant):
+        return True
+    if any(_norm_key(parent) == anc_key for parent in descendant.parents):
+        return True
     if same_path(ancestor, descendant):
         return True
     return any(same_path(ancestor, parent) for parent in descendant.parents)
@@ -63,7 +71,7 @@ def strip_extended_prefix(raw: str) -> str:
 
 def _strip_fs_provider(raw: str) -> tuple[str, bool]:
     text = raw.strip()
-    low = text.lower()
+    low = text.lower().replace("/", "\\")
     for prefix in ("microsoft.powershell.core\\filesystem::", "filesystem::"):
         if low.startswith(prefix):
             return text[len(prefix) :], True

@@ -12,10 +12,10 @@ import re
 import tempfile
 from pathlib import Path
 
-from sk8r.guard.commands.context import normalize_shell_path
-from sk8r.guard.commands.tokens import UNKNOWN, VARIABLE, Token
+from sk8r.guard.commands.tokens import DEFAULT_SEP, UNKNOWN, VARIABLE, Token
 
 _VAR_RE = re.compile(rf"{VARIABLE}([^{VARIABLE}]+){VARIABLE}")
+_CMD_VAR_RE = re.compile(r"%([A-Za-z_][A-Za-z0-9_]*)%")
 MAX_EXPANSIONS = 64
 
 
@@ -43,7 +43,10 @@ def expand_vars(
     cwds: list[Path | None],
     *,
     powershell: bool,
+    cmd_mode: bool = False,
 ) -> tuple[str, ...]:
+    if cmd_mode and "%" in text:
+        return _expand_cmd_vars(text, cwds)
     matches = list(_VAR_RE.finditer(text))
     if not matches:
         return (text,)
@@ -51,12 +54,48 @@ def expand_vars(
     pos = 0
     for match in matches:
         literal = text[pos : match.start()]
-        name = match.group(1)
-        if name in ("PWD", "pwd"):
+        raw_name = match.group(1)
+        if DEFAULT_SEP in raw_name:
+            name, default = raw_name.split(DEFAULT_SEP, 1)
+            key = name.lower() if powershell else name
+            if key in env:
+                values = tuple(default if v == "" else v for v in env[key])
+            elif (env_val := os.environ.get(name)) not in (None, ""):
+                values = (env_val,)
+            else:
+                values = (default,)
+        elif raw_name in ("PWD", "pwd"):
             values = tuple(str(c) if c is not None else UNKNOWN for c in cwds)
         else:
-            key = name.lower() if powershell else name
+            key = raw_name.lower() if powershell else raw_name
             values = env.get(key, (UNKNOWN,))
+        results = [prefix + literal + val for prefix in results for val in values]
+        if len(results) > MAX_EXPANSIONS:
+            return (UNKNOWN,)
+        pos = match.end()
+    tail = text[pos:]
+    return tuple(prefix + tail for prefix in results)
+
+
+def _expand_cmd_vars(text: str, cwds: list[Path | None]) -> tuple[str, ...]:
+    matches = list(_CMD_VAR_RE.finditer(text))
+    if not matches:
+        return (text,)
+    results = [""]
+    pos = 0
+    temp = tempfile.gettempdir()
+    home = str(Path.home())
+    for match in matches:
+        literal = text[pos : match.start()]
+        key = match.group(1).upper()
+        if key == "CD":
+            values = tuple(str(c) if c is not None else UNKNOWN for c in cwds)
+        elif key in ("TEMP", "TMP"):
+            values = (temp,)
+        elif key == "USERPROFILE":
+            values = (home,)
+        else:
+            values = (UNKNOWN,)
         results = [prefix + literal + val for prefix in results for val in values]
         if len(results) > MAX_EXPANSIONS:
             return (UNKNOWN,)
@@ -67,8 +106,7 @@ def expand_vars(
 
 def _split_brace_items(body: str) -> list[str]:
     items: list[str] = []
-    depth = 0
-    start = 0
+    depth, start = 0, 0
     for idx, ch in enumerate(body):
         if ch == "{":
             depth += 1
@@ -82,14 +120,11 @@ def _split_brace_items(body: str) -> list[str]:
 
 
 def _find_brace_span(text: str) -> tuple[int, int] | None:
-    depth = 0
-    start = -1
-    has_comma = False
+    depth, start, has_comma = 0, -1, False
     for idx, ch in enumerate(text):
         if ch == "{":
             if depth == 0:
-                start = idx
-                has_comma = False
+                start, has_comma = idx, False
             depth += 1
         elif ch == "}":
             if depth > 0:
@@ -104,6 +139,31 @@ def _find_brace_span(text: str) -> tuple[int, int] | None:
     return None
 
 
+def _expand_range(body: str, *, max_items: int) -> list[str] | None:
+    parts = body.split("..")
+    if len(parts) not in (2, 3):
+        return None
+    step = 1
+    if len(parts) == 3:
+        if not re.fullmatch(r"-?\d+", parts[2]) or int(parts[2]) == 0:
+            return None
+        step = abs(int(parts[2]))
+    left, right = parts[0], parts[1]
+    if re.fullmatch(r"-?\d+", left) and re.fullmatch(r"-?\d+", right):
+        a, b = int(left), int(right)
+        direction = 1 if a <= b else -1
+        if abs(b - a) // step + 1 > max_items:
+            return None
+        return [str(v) for v in range(a, b + direction, direction * step)]
+    if len(left) == 1 and len(right) == 1 and left.isascii() and right.isascii() and left.isalpha() and right.isalpha():
+        a, b = ord(left), ord(right)
+        direction = 1 if a <= b else -1
+        if abs(b - a) // step + 1 > max_items:
+            return None
+        return [chr(v) for v in range(a, b + direction, direction * step)]
+    return None
+
+
 def expand_braces(word: str, *, max_items: int = MAX_EXPANSIONS) -> tuple[str, ...]:
     span = _find_brace_span(word)
     if span is None:
@@ -112,10 +172,15 @@ def expand_braces(word: str, *, max_items: int = MAX_EXPANSIONS) -> tuple[str, .
     prefix, body, suffix = word[:start], word[start + 1 : end], word[end + 1 :]
     items = _split_brace_items(body)
     if len(items) == 1 and ".." in body:
-        return (UNKNOWN,)
+        expanded_range = _expand_range(body, max_items=max_items)
+        if expanded_range is None:
+            return (UNKNOWN,)
+        items = expanded_range
     results: list[str] = []
     for item in items:
         for expanded in expand_braces(prefix + item + suffix, max_items=max_items):
+            if expanded == UNKNOWN:
+                return (UNKNOWN,)
             results.append(expanded)
             if len(results) > max_items:
                 return (UNKNOWN,)
@@ -123,8 +188,7 @@ def expand_braces(word: str, *, max_items: int = MAX_EXPANSIONS) -> tuple[str, .
 
 
 def find_matching_paren(tokens: list[Token], start: int) -> int:
-    depth = 1
-    idx = start + 1
+    depth, idx = 1, start + 1
     while idx < len(tokens):
         if tokens[idx].operator and tokens[idx].text in ("(", "@("):
             depth += 1
@@ -158,77 +222,3 @@ def is_ps_literal_list(inner: list[Token]) -> bool:
                 return False
             expect_item = False
     return not expect_item
-
-
-def extract_ps_cd_target(args: list[str]) -> str | None:
-    idx = 0
-    while idx < len(args):
-        arg = args[idx]
-        if arg == ",":
-            idx += 1
-            continue
-        if arg.startswith("-") and len(arg) > 1:
-            flag, has_colon, inline = arg.partition(":")
-            low = flag.lower()
-            if low == "-lp" or "-path".startswith(low) or "-literalpath".startswith(low):
-                return inline if has_colon else (args[idx + 1] if idx + 1 < len(args) else None)
-            idx += 1
-            continue
-        return arg
-    return None
-
-
-def compute_next_cwds(
-    target_raw: str | None,
-    *,
-    shell: str,
-    cwds: list[Path | None],
-    old_cwds: list[Path | None],
-    push: bool = False,
-) -> list[Path | None] | None:
-    if target_raw is None:
-        return [Path.home()] if (shell == "bash" and not push) else None
-    if target_raw == "-":
-        return list(old_cwds)
-    if UNKNOWN in target_raw:
-        return [None]
-    return list(dict.fromkeys(normalize_shell_path(target_raw, shell=shell, cwd=c) for c in cwds))
-
-
-def extract_subshell_script(name: str, args: list[str]) -> tuple[str, str | None]:
-    inner_shell = "powershell" if name in ("pwsh", "powershell") else ("cmd" if name == "cmd" else "bash")
-    idx = 0
-    while idx < len(args):
-        low = args[idx].lower()
-        if inner_shell == "bash":
-            if low == "-o":
-                idx += 2
-                continue
-            if low.startswith("-") and not low.startswith("--") and "c" in low[1:]:
-                return inner_shell, args[idx + 1] if idx + 1 < len(args) else ""
-        elif (inner_shell == "powershell" and len(low) >= 2 and "-command".startswith(low)) or (
-            inner_shell == "cmd" and low in ("/c", "/k", "//c", "//k")
-        ):
-            return inner_shell, " ".join(args[idx + 1 :])
-        idx += 1
-    return inner_shell, None
-
-
-def merge_cwds(
-    cwds: list[Path | None],
-    next_cwds: list[Path | None],
-    sep: str,
-    *,
-    max_cwds: int,
-) -> list[Path | None] | None:
-    if sep == "||":
-        return None
-    if sep == "&&":
-        return next_cwds if len(next_cwds) <= max_cwds else [None]
-    combined: list[Path | None] = []
-    for old, new in zip(cwds, next_cwds, strict=False):
-        for item in ((new,) if (new is not None and new.is_dir()) else (old, new)):
-            if item not in combined:
-                combined.append(item)
-    result = combined or next_cwds
-    return result if len(result) <= max_cwds else [None]
