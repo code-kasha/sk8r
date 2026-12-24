@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -20,6 +20,11 @@ _CMD_VAR_RE = re.compile(r"%([A-Za-z_][A-Za-z0-9_]*)%")
 MAX_EXPANSIONS = 64
 
 
+def shell_path(path: Path | str, *, powershell: bool) -> str:
+    text = str(path)
+    return text if powershell or os.name != "nt" else text.replace("\\", "/")
+
+
 def initial_env(
     cwd: Path, project_root: Path | None, *, powershell: bool
 ) -> dict[str, tuple[str, ...]]:
@@ -28,7 +33,7 @@ def initial_env(
     if proj := os.environ.get("CLAUDE_PROJECT_DIR") or (str(project_root) if project_root else ""):
         raw["CLAUDE_PROJECT_DIR"] = proj
     if not powershell:
-        return {k: (v,) for k, v in raw.items()}
+        return {k: (shell_path(v, powershell=False),) for k, v in raw.items()}
     if local_data := os.environ.get("LOCALAPPDATA"):
         raw["LOCALAPPDATA"] = local_data
     ps_env = {k.lower(): (v,) for k, v in raw.items()}
@@ -78,13 +83,18 @@ def expand_vars(
             key = name.lower() if powershell else name
             if key in env:
                 return tuple(default if v == "" else v for v in env[key])
-            env_val = os.environ.get(name)
-            return (env_val,) if env_val not in (None, "") else (default,)
+            env_val = os.environ.get(name, "")
+            return (shell_path(env_val, powershell=powershell),) if env_val else (default,)
         if raw_name in ("PWD", "pwd"):
-            return tuple(str(c) if c is not None else UNKNOWN for c in cwds)
+            return tuple(shell_path(c, powershell=powershell) if c is not None else UNKNOWN for c in cwds)
         return env.get(raw_name.lower() if powershell else raw_name, (UNKNOWN,))
 
     return _substitute(text, _VAR_RE, _var_val)
+
+
+def variable_names(text: str, *, powershell: bool) -> set[str]:
+    names = {name.split(DEFAULT_SEP, 1)[0] for name in _VAR_RE.findall(text)}
+    return {name.lower() for name in names} if powershell else names
 
 
 def _split_brace_items(body: str) -> list[str]:

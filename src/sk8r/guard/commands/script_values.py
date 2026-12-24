@@ -1,47 +1,56 @@
 """
 Written by: Claude Opus 5.6
 Reviewed by: pending
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
 """
 
 from __future__ import annotations
 
-import re
 from itertools import product
 from math import prod
+from pathlib import Path
 
-from sk8r.guard.commands import expand, handlers
+from sk8r.guard.commands import expand, handlers, ps_handlers
 from sk8r.guard.commands.tokens import VARIABLE, Token
 
 _ENV_TEXT_FLAGS = ("-S", "--split-string")
-_VARIABLE_NAME_RE = re.compile(rf"{VARIABLE}([A-Za-z_]\w*)")
+
+ScriptValues = tuple[dict[str, tuple[str, ...]], list[Path | None]]
 
 
 def split_script_values(
     tokens: list[Token], state: handlers.CommandState, *, cmd_mode: bool
-) -> list[dict[str, tuple[str, ...]]] | None:
+) -> list[ScriptValues] | None:
     powershell = state.shell == "powershell"
     choices: dict[str, tuple[str, ...]] = {}
     seen: list[str] = []
+    has_choice = has_text = names_folder = False
     for tok in tokens:
         if tok.operator:
             continue
-        values = (tok.text,) if VARIABLE not in tok.text else expand.expand_vars(
+        values = expand.expand_vars(
             tok.text, state.env, state.cwds, powershell=powershell, cmd_mode=cmd_mode
-        )
+        ) if VARIABLE in tok.text or cmd_mode else (tok.text,)
         seen.extend(values)
-        if len(values) > 1 and any(len(value.split()) > 1 for value in values):
-            for name in _VARIABLE_NAME_RE.findall(tok.text.lower() if powershell else tok.text):
-                if len(state.env.get(name, ())) > 1:
-                    choices[name] = state.env[name]
-    names = {handlers.cmd_name(value, powershell=powershell) for value in seen}
-    reads_text = "env" in names and any(value.startswith(_ENV_TEXT_FLAGS) for value in seen)
-    if not choices or not (reads_text or names & handlers.SHELLS):
+        if len(values) < 2:
+            continue
+        has_choice = True
+        has_text |= any(len(value.split()) > 1 for value in values)
+        names = expand.variable_names(tok.text, powershell=powershell)
+        choices.update({name: state.env[name] for name in names if len(state.env.get(name, ())) > 1})
+        names_folder |= bool(names & {"PWD", "pwd"}) or (cmd_mode and "%cd%" in tok.text.lower())
+    commands = {handlers.cmd_name(value, powershell=powershell) for value in seen}
+    reads_text = "env" in commands and any(value.startswith(_ENV_TEXT_FLAGS) for value in seen)
+    is_script = has_text and (reads_text or commands & handlers.SHELLS)
+    if not has_choice or not (is_script or commands & ps_handlers.PS_RENAME):
         return None
-    if prod(len(values) for values in choices.values()) > expand.MAX_EXPANSIONS:
+    folders = [[cwd] for cwd in state.cwds] if names_folder else [state.cwds]
+    total = prod(len(values) for values in choices.values()) * len(folders)
+    if not 1 < total <= expand.MAX_EXPANSIONS:
         return []
     return [
-        {**state.env, **{name: (value,) for name, value in zip(choices, picked, strict=True)}}
+        ({**state.env, **{name: (value,) for name, value in zip(choices, picked, strict=True)}}, folder)
         for picked in product(*choices.values())
+        for folder in folders
     ]

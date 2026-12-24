@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -131,8 +131,8 @@ def _eval_statement(
         if not variants:
             return unclear_decision("The command has too many possible values to check."), []
         words: list[str] = []
-        for env in variants:
-            issue, words = _eval_statement(tokens, replace(state, env=env), piped, cmd_mode)
+        for env, folders in variants:
+            issue, words = _eval_statement(tokens, replace(state, env=env, cwds=folders), piped, cmd_mode)
             if issue is not None:
                 return issue, []
         return None, words

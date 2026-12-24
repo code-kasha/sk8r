@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -173,7 +173,9 @@ def collect_env_and_cwds(
                             and handlers.cmd_name(parts[0], powershell=False) == "mktemp"
                             and not any(p == "-p" or p.startswith("--tmpdir") for p in parts[1:])
                         )
-                        val = str(Path(tempfile.gettempdir()) / "__sk8r_mktemp__") if mk else m.group(2)
+                        val = expand.shell_path(
+                            Path(tempfile.gettempdir()) / "__sk8r_mktemp__", powershell=False
+                        ) if mk else m.group(2)
                         names.append(m.group(1))
                         if maybe:
                             _add_unset(m.group(1))

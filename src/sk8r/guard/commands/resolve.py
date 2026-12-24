@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -28,7 +28,9 @@ def resolve_env(
         merged = list(dict.fromkeys((*base_env.get(key, ()), *collected.get(key, ()))))
         env[key] = (UNKNOWN,) if (key in tainted or len(merged) > expand.MAX_EXPANSIONS) else tuple(merged)
     pwd_key = "pwd" if powershell else "PWD"
-    pwd_vals = tuple(dict.fromkeys(str(c) if c is not None else UNKNOWN for c in cwds))
+    pwd_vals = tuple(dict.fromkeys(
+        expand.shell_path(c, powershell=powershell) if c is not None else UNKNOWN for c in cwds
+    ))
     env[pwd_key] = (UNKNOWN,) if UNKNOWN in pwd_vals else pwd_vals
     for _ in range(4):
         changed = False

@@ -1,7 +1,7 @@
 """
 Written by: Claude Opus 5.6
 Reviewed by: Gemini Helium (High)
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -119,6 +119,62 @@ class GuardCommandsLoopTests(unittest.TestCase):
                     f'for m in {nine}; do bash -c "echo $m" "$m" "$m"; done',
                     'for m in "a b" "c d"; do echo' + ' "$m"' * 9 + "; done",
                     'for m in "first try" "second try"; do git commit -m "$m"; done',
+                ),
+            ),
+        ):
+            for command in commands:
+                with self.subTest(command=command):
+                    decision = check_command(command, shell="bash", cwd=self.root, project_root=self.root)
+                    self.assertEqual(decision.allowed, expected, decision.reason)
+
+    def test_every_kind_of_variable_in_a_script_text_is_checked(self) -> None:
+        for shell, command in (
+            ("powershell", 'foreach ($env:d in @("build", ".git")) { bash -c "rm -rf $env:d" }'),
+            ("powershell", 'foreach ($Env:D in "a b", ".git") { sh -c "rm -rf $env:d" }'),
+            ("powershell", '$env:c = "echo a"; if ($x) { $env:c = "Remove-Item .git -Recurse" }; pwsh -c "$env:c"'),
+            ("powershell", '$env:c = "echo a"; if ($x) { $env:c = "Remove-Item .git -Recurse" }; pwsh -c "${env:c}"'),
+            ("powershell", '$env:c = "echo a"; if ($x) { $env:c = "rd /s /q .git" }; cmd /c "$env:c"'),
+            ("powershell", '$global:c = "echo a"; if ($x) { $script:c = "Remove-Item .git" }; pwsh -c "$c"'),
+            ("powershell", "foreach ($d in 'build', '.git') { Rename-Item $d old }"),
+            ("powershell", "$d = 'build'; if ($a) { $d = '.git' }; Rename-Item -Path $d -NewName old"),
+            ("bash", 'c="echo a"; if a; then c="rm -rf .git"; fi; bash -c "${c:-echo b}"'),
+            ("bash", 'c="echo a"; if a; then c="rm -rf .git"; fi; bash -c "${c}"'),
+            ("bash", 'cd build; cd ..; bash -c "rm -rf $PWD"'),
+            ("bash", 'for d in build/x build; do cd "$d"; bash -c "rm -rf $PWD/.."; done'),
+        ):
+            with self.subTest(command=command):
+                decision = check_command(command, shell=shell, cwd=self.root, project_root=self.root)
+                self.assertFalse(decision.allowed)
+        folder = self.root / "build"
+        decision = check_command('cd x; bash -c "rm -rf $PWD/tmp"', shell="bash", cwd=folder, project_root=self.root)
+        self.assertTrue(decision.allowed, decision.reason)
+        for start in (folder, self.root):
+            command = 'cd ../..; bash -c "ls; rm -rf $PWD"' if start == folder else 'cd ..; bash -c "rm -rf $PWD"'
+            with self.subTest(command=command, start=start.name):
+                self.assertFalse(check_command(command, shell="bash", cwd=start, project_root=self.root).allowed)
+
+    def test_current_and_home_folder_inside_a_script_text(self) -> None:
+        for expected, commands in (
+            (
+                False,
+                (
+                    'bash -c "rm -rf $HOME"',
+                    'bash -c "rm -rf $PWD"',
+                    'sh -c "rm -rf \\"$PWD\\""',
+                    'sh -c "cd $PWD && rm -rf .git"',
+                    'P=$PWD; bash -c "rm -rf $P/.git"',
+                    'bash -c "rm -rf ${HOME}"',
+                    'env -S "rm -rf $HOME"',
+                    "bash -c 'rm -rf $HOME'",
+                ),
+            ),
+            (
+                True,
+                (
+                    'bash -c "rm -rf $PWD/build"',
+                    'P=$PWD/build; rm -rf "$P"',
+                    'T=$(mktemp -d); bash -c "rm -rf $T"',
+                    'bash -c "ls $HOME"',
                 ),
             ),
         ):
