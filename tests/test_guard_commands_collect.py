@@ -79,7 +79,12 @@ class GuardCommandsCollectTests(unittest.TestCase):
                 allowed, code, _, next_step = self._check(cmd, shell=shell, cwd=cwd)
                 self.assertFalse(allowed)
                 self.assertEqual(code, "unclear_command_target")
-                self.assertTrue("&&" in next_step or "name the folder" in next_step.lower())
+                if shell == "powershell":
+                    self.assertIn("Set-Location build && Remove-Item *", next_step)
+                    self.assertIn("Remove-Item build/*", next_step)
+                else:
+                    self.assertIn("cd build && rm -rf *", next_step)
+                    self.assertIn("rm -rf build/*", next_step)
 
         stop_cases = [
             ("bash", "for i in 1 2; do cd ..; done; rm -rf proj", self.repo / "src" / "sub"),
@@ -225,6 +230,7 @@ class GuardCommandsCollectTests(unittest.TestCase):
         ps_values = [
             ("$d = '.git'; ", "$d"),
             ("$d = 'build'; $d = '.git'; ", "$d"),
+            ("$d = Join-Path $PWD '.git'; ", "$d"),
             ("", ".git"),
         ]
         ps_wrappers = [
@@ -232,6 +238,7 @@ class GuardCommandsCollectTests(unittest.TestCase):
             "foreach ($i in 1) {{ {body} }}",
             "function f {{ {body} }}; f",
             "& {{ {body} }}",
+            "$false || {body}",
             "Write-Output x | {body}",
             "({body})",
         ]
