@@ -25,6 +25,7 @@ from sk8r.guard.models import GuardDecision
 
 _GIT_HISTORY_ENTRIES = frozenset({"objects", "refs", "head", "packed-refs", "commondir"})
 _GLOB_CHARS = frozenset("*?[")
+MAX_WILDCARD_ENTRIES = 500
 
 
 def _stop(reason: str, target: str) -> GuardDecision:
@@ -189,7 +190,9 @@ def _check_wildcard(
                 return _stop(f"`{raw}` matches owner-managed file `{protected.name}`.", raw)
     if base.is_dir():
         try:
-            for child in base.iterdir():
+            for count, child in enumerate(base.iterdir()):
+                if count >= MAX_WILDCARD_ENTRIES:
+                    break
                 if _match_wildcard_segment(child.name, tail[0]):
                     issue = _other_sk8r_project_issue(child, ctx, raw, is_destination=False)
                     if issue is not None:

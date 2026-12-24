@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 UNKNOWN = "\x00"
 VARIABLE = "\x01"
+MAX_TOKENS = 4_000
 
 _BASH_OPERATOR = re.compile(r"[0-9]*[&]?>>?[|&]?|<<<|<<-?|[0-9]*<[>&]?|&&|\|\|?&?|;;?&?|[&()]")
 _PS_OPERATOR = re.compile(r"[0-9*]?>>?(?:&[0-9])?|&&|\|\|?|[;&{}(),]")
@@ -283,6 +284,8 @@ class _TokenReader:
     def read(self) -> list[Token]:
         while self.at < len(self.text):
             self._step()
+            if len(self.tokens) > MAX_TOKENS:
+                raise ValueError("command has too many tokens")
         self._finish()
         return self.tokens
 

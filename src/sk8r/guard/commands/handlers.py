@@ -19,6 +19,9 @@ from sk8r.guard.commands.tokens import UNKNOWN, tokenize
 from sk8r.guard.models import GuardDecision
 
 ASSIGN_RE = re.compile(r"^([A-Za-z_]\w*)=(.*)$")
+MAX_TARGET_CHECKS = 200
+MAX_CWDS = 8
+MAX_DIR_STACK = 32
 BASH_DELETE = frozenset({"rm", "rmdir", "unlink", "shred"})
 BASH_MOVE = frozenset({"mv"})
 CMD_DELETE = frozenset({"del", "erase", "rd", "rmdir"})
@@ -42,7 +45,7 @@ class CommandState:
     old_cwds: list[Path | None] = field(default_factory=lambda: [None])
     dir_stack: list[list[Path | None]] = field(default_factory=list)
     depth: int = 0
-    target_checks: int = 0
+    budget: list[int] = field(default_factory=lambda: [0])
 
 
 def cmd_name(raw: str, *, powershell: bool) -> str:
@@ -74,6 +77,9 @@ def check_targets(
 ) -> GuardDecision | None:
     for raw in raw_targets:
         for cwd in state.cwds:
+            state.budget[0] += 1
+            if state.budget[0] > MAX_TARGET_CHECKS:
+                return unclear_decision("The command has too many targets to check safely.")
             issue = evaluate_command_target(
                 raw, cwd=cwd, shell=state.shell, ctx=state.ctx, is_destination=is_destination
             )

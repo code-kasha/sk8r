@@ -27,6 +27,8 @@ from sk8r.guard.commands.handlers import (
     BASH_MOVE,
     CMD_DELETE,
     CMD_MOVE,
+    MAX_CWDS,
+    MAX_DIR_STACK,
     SHELLS,
     CommandState,
     check_bash_mv,
@@ -48,6 +50,7 @@ _BASH_PREFIX_KEYWORDS = frozenset(
 )
 _PS_PREFIX_KEYWORDS = frozenset({"else", "try", "catch", "finally"})
 _PS_COND_KEYWORDS = frozenset({"if", "elseif", "while", "switch"})
+MAX_COMMAND_CHARS = 65_536
 
 
 def _clone_state(state: CommandState, *, shell: str | None = None) -> CommandState:
@@ -59,7 +62,7 @@ def _clone_state(state: CommandState, *, shell: str | None = None) -> CommandSta
         old_cwds=list(state.old_cwds),
         dir_stack=list(state.dir_stack),
         depth=state.depth + 1,
-        target_checks=state.target_checks,
+        budget=state.budget,
     )
 
 
@@ -92,17 +95,18 @@ def _update_cwd(target_raw: str | None, sep: str, state: CommandState, *, push: 
     )
     if next_cwds is None:
         return
-    if push:
+    if push and len(state.dir_stack) < MAX_DIR_STACK:
         state.dir_stack.append(prev)
     if sep == "&&":
-        state.old_cwds, state.cwds = prev, next_cwds
+        state.old_cwds, state.cwds = prev, (next_cwds if len(next_cwds) <= MAX_CWDS else [None])
     elif sep != "||":
         combined: list[Path | None] = []
         for old, new in zip(state.cwds, next_cwds, strict=False):
             for item in ((new,) if (new is not None and new.is_dir()) else (old, new)):
                 if item not in combined:
                     combined.append(item)
-        state.old_cwds, state.cwds = prev, (combined or next_cwds)
+        result = combined or next_cwds
+        state.old_cwds, state.cwds = prev, (result if len(result) <= MAX_CWDS else [None])
 
 
 def _eval_nested(script: str, state: CommandState) -> GuardDecision | None:
@@ -291,10 +295,18 @@ def check_command(
 ) -> GuardDecision:
     if not isinstance(command, str) or not command.strip():
         return GuardDecision(allowed=True, code="ok", reason="No command to check.")
+    if len(command) > MAX_COMMAND_CHARS:
+        return unclear_decision("The command is too long to check safely.")
+    if not isinstance(shell, str) or not isinstance(cwd, (Path, str)):
+        return unclear_decision("Could not safely read this command.")
+    if project_root is not None and not isinstance(project_root, (Path, str)):
+        return unclear_decision("Could not safely read this command.")
     norm_shell = "powershell" if shell.lower() in ("powershell", "pwsh") else "bash"
     try:
-        ctx = build_protected_context(cwd, project_root=project_root, protected_files=protected_files)
-        resolved_cwd = cwd.resolve(strict=False)
+        cwd_path = Path(cwd)
+        root_path = Path(project_root) if project_root is not None else None
+        ctx = build_protected_context(cwd_path, project_root=root_path, protected_files=protected_files)
+        resolved_cwd = cwd_path.resolve(strict=False)
         state = CommandState(
             shell=norm_shell,
             ctx=ctx,
@@ -302,6 +314,6 @@ def check_command(
             env=initial_env(resolved_cwd, ctx.project_root, powershell=norm_shell == "powershell"),
         )
         issue = _eval_script(command, state, cmd_mode=False)
-    except (OSError, ValueError, RuntimeError, RecursionError):
+    except (OSError, ValueError, TypeError, RuntimeError, RecursionError):
         return unclear_decision("Could not safely read this command.")
     return issue if issue is not None else GuardDecision(allowed=True, code="ok", reason="Command check passed.")
