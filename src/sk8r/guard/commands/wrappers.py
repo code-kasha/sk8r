@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -12,7 +12,7 @@ from collections.abc import Callable
 
 from sk8r.guard.commands import handlers, ps_handlers
 from sk8r.guard.commands.targets import unclear_decision
-from sk8r.guard.commands.tokens import UNKNOWN, tokenize
+from sk8r.guard.commands.tokens import UNKNOWN, Token, tokenize
 from sk8r.guard.models import GuardDecision
 
 _WRAPPER_ARG_FLAGS: dict[str, frozenset[str]] = {
@@ -100,7 +100,13 @@ def extract_subshell_script(name: str, args: list[str]) -> tuple[str, str | None
                 idx += 2
                 continue
             if low.startswith("-") and not low.startswith("--") and "c" in low[1:]:
-                return inner, (args[idx + 1] if idx + 1 < len(args) else ""), chdir_seen
+                rest = args[idx + 1 :]
+                while rest and rest[0].startswith(("-", "+")):
+                    option, *rest = rest
+                    if option == "--":
+                        break
+                    rest = rest[1:] if option in ("-o", "+o", "-O", "+O") else rest
+                return inner, (rest[0] if rest else ""), chdir_seen
         elif inner == "cmd":
             if flag := _CMD_RUN_RE.match(low):
                 return inner, " ".join((args[idx][flag.end() :], *args[idx + 1 :])).strip(), chdir_seen
@@ -119,6 +125,24 @@ def extract_subshell_script(name: str, args: list[str]) -> tuple[str, str | None
                 return inner, " ".join(args[idx:]), chdir_seen
         idx += 1
     return inner, None, chdir_seen
+
+
+def check_process_input(
+    reader: list[Token], source: list[Token]
+) -> GuardDecision | None:
+    if not reader or not reader[-1].operator or not reader[-1].text.endswith("<"):
+        return None
+    words = [tok.text for tok in reader if not tok.operator]
+    while words and (handlers.cmd_name(words[0], powershell=False) in _WRAPPER_ARG_FLAGS or words[0].startswith("-")):
+        words = words[1:]
+    if not words:
+        return None
+    name = handlers.cmd_name(words[0], powershell=False)
+    if name in handlers.SHELLS and all(word.startswith("-") for word in words[1:]):
+        return unclear_decision(f"The commands that `{name}` reads from another command are not clear.")
+    if name in ("source", "."):
+        return check_unknown_command(name, [tok.text for tok in source], powershell=False)
+    return None
 
 
 def _skip_flags(words: list[str], idx: int, arg_flags: frozenset[str]) -> int:

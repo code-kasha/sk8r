@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: pending
+Reviewed by: Gemini Helium (High)
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -15,6 +15,7 @@ from sk8r.guard.commands import expand, handlers, ps_handlers
 from sk8r.guard.commands.tokens import VARIABLE, Token
 
 _ENV_TEXT_FLAGS = ("-S", "--split-string")
+_FIRST_VALUE_COMMANDS = ps_handlers.PS_RENAME | {"trap"}
 
 ScriptValues = tuple[dict[str, tuple[str, ...]], list[Path | None]]
 
@@ -43,7 +44,7 @@ def split_script_values(
     commands = {handlers.cmd_name(value, powershell=powershell) for value in seen}
     reads_text = "env" in commands and any(value.startswith(_ENV_TEXT_FLAGS) for value in seen)
     is_script = has_text and (reads_text or commands & handlers.SHELLS)
-    if not has_choice or not (is_script or commands & ps_handlers.PS_RENAME):
+    if not has_choice or not (is_script or commands & _FIRST_VALUE_COMMANDS):
         return None
     folders = [[cwd] for cwd in state.cwds] if names_folder else [state.cwds]
     total = prod(len(values) for values in choices.values()) * len(folders)

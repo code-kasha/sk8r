@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: pending
+Reviewed by: Gemini Helium (High)
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -22,6 +22,7 @@ _NAMING = {
         "t=build; if a; then t=TARGET; fi; {run:${t}}",
         "for t in build TARGET; do {run:$t}; done",
         "{run:${unset_name:-TARGET}}",
+        "t=build; t=TARGET; {run:$t}",
     ),
     "powershell": (
         "{run:TARGET}",
@@ -35,7 +36,17 @@ _DELETES = {
     "powershell": ("Remove-Item {} -Recurse", "Move-Item {} old", "Rename-Item {} old"),
 }
 _RUNS = {
-    "bash": ("{}", 'bash -c "{}"', 'env -S "{}"', 'find src -exec sh -c "{}" \\;', "x=$( {} )"),
+    "bash": (
+        "{}",
+        'bash -c "{}"',
+        'bash -c -- "{}"',
+        'bash -eu -o pipefail -c "{}"',
+        'env -S "{}"',
+        'find src -exec sh -c "{}" \\;',
+        "x=$( {} )",
+        'trap "{}" EXIT',
+        "timeout 5 {}",
+    ),
     "powershell": ("{}", 'pwsh -c "{}"', "try {{ {} }} catch {{ }}"),
 }
 _PROTECTED = {

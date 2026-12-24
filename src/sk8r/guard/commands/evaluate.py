@@ -81,8 +81,10 @@ def _dispatch(
         return _eval_script(script.replace(UNKNOWN, "$__sk8r_unknown__"), sub, inner_shell == "cmd")
     if cmd_mode:
         operands = [a for a in args if not (a.startswith("/") and "/" not in a[1:])]
-        if name in handlers.CMD_DELETE:
-            return handlers.check_targets(operands, state)
+        if name in handlers.CMD_DELETE | handlers.BASH_DELETE:
+            return handlers.check_targets([a for a in operands if not a.startswith("-")], state)
+        if name in handlers.BASH_MOVE:
+            return handlers.check_bash_mv(args, state)
         if name in handlers.CMD_MOVE:
             return handlers.check_move(operands[:-1], operands[-1] if len(operands) >= 2 else None, state)
         return wrappers.check_unknown_command(name, args, powershell=True)
@@ -186,12 +188,16 @@ def _eval_tokens(tokens: list[Token], state: handlers.CommandState, cmd_mode: bo
     state.cwds = all_cwds
     state.chain_is_certain &= not collect.has_indirect_calls(tokens, powershell=powershell)
     piped, chain_cwds, prev_sep = False, None, ""
+    reader: list[Token] = []
     for item in statements.iter_statements(tokens, powershell=powershell):
         before, prev_sep = prev_sep, item.sep
         env = loop_values.env_for(item.tokens, state.env)
         here = state if env is state.env else replace(state, env=env)
+        reads_from, reader = reader, item.tokens if item.kind == "cmd" else []
         if item.kind == "subshell":
             chain_cwds, piped = None, False
+            if (issue := wrappers.check_process_input(reads_from, item.tokens)) is not None:
+                return issue
             if item.tokens and (issue := _eval_tokens(item.tokens, handlers.clone_state(here), cmd_mode)):
                 return issue
             continue
