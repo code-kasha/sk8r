@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, Gemini Helium (Medium)
 Date: 2026-12-23
 Docs: src/sk8r/docs/INDEX.md
 """

@@ -30,7 +30,7 @@ PROTECTED_FILES = (
 )
 
 _PLUGIN_TEMPLATE = """import { execFile } from "node:child_process"
-import { accessSync, constants, existsSync, readlinkSync, realpathSync, statSync } from "node:fs"
+import { accessSync, constants, existsSync, lstatSync, readlinkSync, realpathSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { delimiter, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path"
 
@@ -108,10 +108,19 @@ function isSame(one, other) {
   return first.dev === second.dev && first.ino === second.ino
 }
 
+function isPresent(path) {
+  try {
+    lstatSync(path)
+    return true
+  } catch {
+    return false
+  }
+}
+
 function projectFolder(start, home) {
   const folders = parents(start).filter((folder) => dirname(folder) !== folder && !contains(folder, home))
   for (const name of [".git", "sk8r.toml"]) {
-    const found = folders.filter((folder) => existsSync(join(folder, name))).at(-1)
+    const found = folders.filter((folder) => isPresent(join(folder, name))).at(-1)
     if (found) return found
   }
   return folders.includes(start) ? start : null

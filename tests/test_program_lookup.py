@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: GPT-6.3 Astra
+Reviewed by: GPT-6.3 Astra, Gemini Helium (Medium)
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/programs.md
 """
@@ -208,7 +208,10 @@ class ProgramLookupTests(unittest.TestCase):
         (inner / ".git").mkdir(parents=True)
         (outer / "sk8r.toml").write_text("", encoding="utf-8")
         self._assert_both_find(outer / "tools", inner, True)
-        (outer / ".git").mkdir()
+        gone = self.base / "gone"
+        gone.mkdir()
+        _link_folder(outer / ".git", gone)
+        gone.rmdir()
         self._assert_both_find(outer / "tools", inner, False)
 
     @unittest.skipUnless(_NODE and os.name == "nt", "Only Windows has paths without a drive")

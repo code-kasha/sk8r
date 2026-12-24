@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini Carbon (High), GPT-6.3 Astra
+Reviewed by: Gemini Carbon (High), GPT-6.3 Astra, Gemini Helium (Medium)
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
 """
