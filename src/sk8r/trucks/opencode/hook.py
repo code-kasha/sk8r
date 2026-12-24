@@ -1,5 +1,5 @@
 """
-Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon
+Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (Medium), GPT-6.3 Astra, Claude Opus 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/opencode.md
@@ -17,16 +17,12 @@ from sk8r.core.records.models import sanitize_display_text
 from sk8r.guard.baseline import format_leads
 from sk8r.guard.policy.loader import load_agent_policy
 from sk8r.guard.policy.paths import evaluate_target_path
+from sk8r.trucks._guard_files import is_guard_file, is_same_file
 from sk8r.trucks._session_context import session_summary
-from sk8r.trucks.opencode.config import (
-    PROTECTED_FILES,
-    WRITE_TOOLS,
-)
+from sk8r.trucks.opencode.config import WRITE_TOOLS
 from sk8r.trucks.opencode.targets import (
-    WriteTarget,
     extract_patch_paths,
     find_session_root,
-    is_same_file,
     resolve_write_target,
 )
 
@@ -117,21 +113,6 @@ def _is_active_model(teammates: dict[str, dict[str, Any]], candidates: tuple[str
     return any(name in active_models for name in candidates)
 
 
-def _is_protected_config(target: WriteTarget) -> bool:
-    parts = target.relative_path.casefold().split("/")
-    if parts[-1] in ("opencode.json", "opencode.jsonc"):
-        return True
-    for index, part in enumerate(parts):
-        if part != ".opencode":
-            continue
-        rest = parts[index + 1 :]
-        if rest and rest[0] in ("plugin", "plugins"):
-            return True
-        if rest[:2] == ["skills", "sk8r"]:
-            return True
-    return any(is_same_file(target.path, target.root, name) for name in PROTECTED_FILES)
-
-
 def handle_tool_execute_before(payload: dict[str, Any]) -> dict[str, Any]:
     raw_tool = payload.get("tool")
     tool = raw_tool.lower() if isinstance(raw_tool, str) else ""
@@ -184,7 +165,7 @@ def handle_tool_execute_before(payload: dict[str, Any]) -> dict[str, Any]:
         for protected in ("sk8r.toml", policy.agreement):
             if is_same_file(target.path, target.root, protected):
                 return _deny(f"{target.relative_path} is the owner-managed {protected}.")
-        if _is_protected_config(target):
+        if is_guard_file(target.root, target.relative_path):
             return _deny(
                 f"{target.relative_path} can switch off the sk8r guard, so agents cannot edit it.",
                 "Show the user the change and ask them to make it.",

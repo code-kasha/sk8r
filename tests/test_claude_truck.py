@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: GPT-6.3 Astra, Gemini Helium (High), Gemini Helium (Medium)
+Reviewed by: GPT-6.3 Astra, Gemini Helium (High), Gemini Helium (Medium), Claude Sonnet 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
@@ -73,18 +73,12 @@ def _run_hook(payload: Any, session_dir: Path | str | None = None) -> tuple[int,
 
 
 def _write(path: Path | str, model: Any = _MODEL, tool: str = "Write", key: str = "file_path") -> dict[str, Any]:
-    return {
-        "hook_event_name": "PreToolUse",
-        "tool_name": tool,
-        "tool_input": {key: str(path)},
-        "model": model,
-    }
+    return {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {key: str(path)}, "model": model}
 
 
 def _link_dir(link: Path, destination: Path) -> None:
     if os.name == "nt":
-        command = ["cmd", "/c", "mklink", "/J", str(link), str(destination)]
-        subprocess.run(command, check=True, capture_output=True)
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(destination)], check=True, capture_output=True)
     else:
         link.symlink_to(destination, target_is_directory=True)
 
@@ -212,8 +206,12 @@ class ClaudeTruckTests(unittest.TestCase):
         merged = merge_settings(original)
         document = json.loads(merged)
         ours = expected_groups()
-        self.assertEqual(document["hooks"].pop("SessionStart"), [ours["SessionStart"]])
-        self.assertEqual(document["hooks"]["PreToolUse"].pop(), ours["PreToolUse"])
+        self.assertEqual(document["hooks"].pop("SessionStart"), ours["SessionStart"])
+        self.assertEqual(document["hooks"].pop("PostToolUse"), ours["PostToolUse"])
+        self.assertEqual(document["hooks"].pop("PostToolUseFailure"), ours["PostToolUseFailure"])
+        n_pre = len(ours["PreToolUse"])
+        self.assertEqual(document["hooks"]["PreToolUse"][-n_pre:], ours["PreToolUse"])
+        del document["hooks"]["PreToolUse"][-n_pre:]
         self.assertEqual(document, settings)
         self.assertIn('\r\n    "note": "é"'.encode(), merged)
         self.assertEqual(merge_settings(merged), merged)
@@ -225,8 +223,9 @@ class ClaudeTruckTests(unittest.TestCase):
             {"type": "command", "command": "./beside.sh"},
         ]
         repaired = json.loads(merge_settings(json.dumps(weakened).encode()))["hooks"]["PreToolUse"]
-        self.assertEqual(repaired[-1], ours["PreToolUse"])
-        self.assertEqual(json.dumps(repaired).lower().count(HOOK_COMMAND), 1)
+        self.assertEqual(repaired[-n_pre:], ours["PreToolUse"])
+        expected_count = sum(len(group["hooks"]) for group in ours["PreToolUse"])
+        self.assertEqual(json.dumps(repaired).lower().count(HOOK_COMMAND), expected_count)
         self.assertIn("./beside.sh", json.dumps(repaired))
 
         lookalikes = [

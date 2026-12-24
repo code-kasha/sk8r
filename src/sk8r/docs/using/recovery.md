@@ -32,12 +32,13 @@ or a declined request leaves the files untouched.
 | What happened since the save? | What to expect |
 | --- | --- |
 | The itinerary still contains exactly what sk8r saved. | The earlier version can be restored after approval. |
+| Git only changed the file's line endings, as it often does on Windows. | Undo still works, because the text is the same. |
 | sk8r created a new packing list and nobody changed it. | Undo can remove the new file. Check the preview before agreeing. |
 | sk8r created the list, revised it and added another item. | One undo can reverse all three changes, including creation. Save a separate copy first if you want to keep the list. |
 | A backup fails verification. | The current file stays in place. Do not rely on the damaged copy to restore it. |
 | You added a train time later. | sk8r leaves your edit in place and points you to the backup. Compare the copies yourself. |
 | sk8r saved the itinerary twice before you added the train time. | The newer change blocks the older one too. Your train time stays in the file. |
-| Another entry in the history is damaged. | sk8r reports the gap and can still undo changes supported by intact records. |
+| Another entry in the history is damaged. | sk8r reports the gap and reads the missing step from its second copy of the history. It can still undo changes supported by intact records. |
 | A proposed replacement never happened. | There is no completed change to undo. |
 
 For example, if the preview lists the itinerary and the packing list, undo can leave your train time

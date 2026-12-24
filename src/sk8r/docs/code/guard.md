@@ -8,7 +8,7 @@ The read-only, zero-dependency engine is available through `sk8r guard check` an
 
 Passing `--model` checks membership. Passing `--path` checks the supplied project-relative path against policy. Callers checking a proposed agent write should supply both. The guard evaluates the path text. The code performing the write still needs to resolve the destination safely and enforce its own filesystem checks.
 
-**Layout:** Package (`guard/`) split into data shapes (`models.py`), Git baseline verification (`baseline.py`), the `policy/` subpackage (`policy/loader.py`, `policy/paths.py`, `policy/evaluate.py`), and curated re-exports (`__init__.py`).
+**Layout:** Package (`guard/`) split into data shapes (`models.py`), Git baseline verification (`baseline.py`), the `policy/` subpackage (`policy/loader.py`, `policy/paths.py`, `policy/evaluate.py`), the client-independent command guard (`commands/tokens.py`, `commands/token_helpers.py`, `commands/statements.py`, `commands/context.py`, `commands/expand.py`, `commands/collect.py`, `commands/blocks.py`, `commands/child_env.py`, `commands/empty_values.py`, `commands/script_values.py`, `commands/resolve.py`, `commands/decisions.py`, `commands/nested.py`, `commands/targets.py`, `commands/handlers.py`, `commands/wrappers.py`, `commands/find_handler.py`, `commands/ps_handlers.py`, `commands/evaluate.py`), rule-file watch (`watch.py`), and curated re-exports (`__init__.py`).
 
 ## Minimal runnable example
 
@@ -45,11 +45,133 @@ print(decision.allowed, decision.code, decision.reason)
 | `read_project_file` | `baseline.py` | GUARD-D1 |
 | `compare_with_commit` | `baseline.py` | GUARD-D1 |
 | `verify_committed_file` | `baseline.py` | GUARD-D1 |
+| `parse_agreement_name` | `baseline.py` | GUARD-D5, GUARD-D6 |
+| `read_agreement_name` | `baseline.py` | GUARD-D5, GUARD-D6 |
 | `is_active_member` | `policy/loader.py` | GUARD-D1 |
 | `load_agent_policy` | `policy/loader.py` | GUARD-D1 |
 | `matches_glob_pattern` | `policy/paths.py` | GUARD-D2 |
 | `evaluate_target_path` | `policy/paths.py` | GUARD-D2 |
 | `check_guard` | `policy/evaluate.py` | GUARD-D2, GUARD-D3 |
+| `Token` | `commands/tokens.py` | GUARD-D5 |
+| `UNKNOWN` | `commands/tokens.py` | GUARD-D5 |
+| `VARIABLE` | `commands/tokens.py` | GUARD-D5 |
+| `DEFAULT_SEP` | `commands/tokens.py` | GUARD-D5 |
+| `REQUIRED` | `commands/tokens.py` | GUARD-D5 |
+| `MAX_TOKENS` | `commands/tokens.py` | GUARD-D5 |
+| `MAX_TOKEN_CHARS` | `commands/tokens.py` | GUARD-D5 |
+| `tokenize` | `commands/tokens.py` | GUARD-D5 |
+| `read_ansi_c_quoted` | `commands/token_helpers.py` | GUARD-D5 |
+| `scan_nested_in_body` | `commands/token_helpers.py` | GUARD-D5 |
+| `read_heredoc_body` | `commands/token_helpers.py` | GUARD-D5 |
+| `read_group` | `commands/token_helpers.py` | GUARD-D5 |
+| `Statement` | `commands/statements.py` | GUARD-D5 |
+| `unwrap_ps_group` | `commands/statements.py` | GUARD-D5 |
+| `single_nested_parts` | `commands/statements.py` | GUARD-D5 |
+| `iter_statements` | `commands/statements.py` | GUARD-D5 |
+| `ProtectedContext` | `commands/context.py` | GUARD-D5 |
+| `same_path` | `commands/context.py` | GUARD-D5 |
+| `parts_ancestor` | `commands/context.py` | GUARD-D5 |
+| `is_ancestor` | `commands/context.py` | GUARD-D5 |
+| `strip_extended_prefix` | `commands/context.py` | GUARD-D5 |
+| `is_non_fs_provider` | `commands/context.py` | GUARD-D5 |
+| `build_protected_context` | `commands/context.py` | GUARD-D5 |
+| `normalize_shell_path` | `commands/context.py` | GUARD-D5 |
+| `MAX_EXPANSIONS` | `commands/expand.py` | GUARD-D5 |
+| `initial_env` | `commands/expand.py` | GUARD-D5 |
+| `expand_vars` | `commands/expand.py` | GUARD-D5 |
+| `expand_braces` | `commands/expand.py` | GUARD-D5 |
+| `find_matching_paren` | `commands/expand.py` | GUARD-D5 |
+| `is_ps_literal_list` | `commands/expand.py` | GUARD-D5 |
+| `expand_stmt_tokens` | `commands/expand.py` | GUARD-D5 |
+| `CD_COMMANDS` | `commands/collect.py` | GUARD-D5 |
+| `POPD_COMMANDS` | `commands/resolve.py` | GUARD-D5 |
+| `resolve_env` | `commands/resolve.py` | GUARD-D5 |
+| `expand_cwds` | `commands/resolve.py` | GUARD-D5 |
+| `BASH_ASSIGN_BUILTINS` | `commands/collect.py` | GUARD-D5 |
+| `has_indirect_calls` | `commands/blocks.py` | GUARD-D5 |
+| `has_repeatable` | `commands/blocks.py` | GUARD-D5 |
+| `collect_env_and_cwds` | `commands/collect.py` | GUARD-D5 |
+| `MAX_NESTED_ENTRIES` | `commands/nested.py` | GUARD-D8 |
+| `PACKAGE_FOLDERS` | `commands/nested.py` | GUARD-D8 |
+| `NestedSearchLimitError` | `commands/nested.py` | GUARD-D8 |
+| `find_nested_project` | `commands/nested.py` | GUARD-D8 |
+| `expand_wildcard` | `commands/nested.py` | GUARD-D8 |
+| `scan_blocks` | `commands/blocks.py` | GUARD-D5 |
+| `BlockScan` | `commands/blocks.py` | GUARD-D5 |
+| `LoopBody` | `commands/blocks.py` | GUARD-D5 |
+| `LoopValues` | `commands/blocks.py` | GUARD-D5 |
+| `LoopValues.empty_at` | `commands/blocks.py` | GUARD-D5 |
+| `LoopValues.env_for` | `commands/blocks.py` | GUARD-D5 |
+| `LoopValues.without_values` | `commands/blocks.py` | GUARD-D5 |
+| `split_script_values` | `commands/script_values.py` | GUARD-D5 |
+| `names_that_may_be_empty` | `commands/empty_values.py` | GUARD-D5 |
+| `without_empty` | `commands/empty_values.py` | GUARD-D5 |
+| `empty_value_decision` | `commands/empty_values.py` | GUARD-D5 |
+| `chain_from` | `commands/blocks.py` | GUARD-D5 |
+| `in_background` | `commands/blocks.py` | GUARD-D5 |
+| `rest_of_block` | `commands/blocks.py` | GUARD-D5 |
+| `environment_value` | `commands/expand.py` | GUARD-D5 |
+| `LoopValues.exported_for` | `commands/blocks.py` | GUARD-D5 |
+| `LoopValues.end_exports` | `commands/blocks.py` | GUARD-D5 |
+| `LoopValues.exports_all` | `commands/blocks.py` | GUARD-D5 |
+| `WRAPPER_ARG_FLAGS` | `commands/wrappers.py` | GUARD-D5 |
+| `ALL_NAMES` | `commands/child_env.py` | GUARD-D5 |
+| `exported_names` | `commands/child_env.py` | GUARD-D5 |
+| `child_env` | `commands/child_env.py` | GUARD-D5 |
+| `EXPORTING_COMMANDS` | `commands/collect.py` | GUARD-D5 |
+| `STDIN_FILES` | `commands/wrappers.py` | GUARD-D5 |
+| `ENV_TEXT_RE` | `commands/wrappers.py` | GUARD-D5 |
+| `read_member` | `commands/token_helpers.py` | GUARD-D5 |
+| `variable_names` | `commands/expand.py` | GUARD-D5 |
+| `shell_path` | `commands/expand.py` | GUARD-D5 |
+| `GLOB_CHARS` | `commands/targets.py` | GUARD-D5 |
+| `MAX_WILDCARD_ENTRIES` | `commands/targets.py` | GUARD-D5 |
+| `stop_decision` | `commands/decisions.py` | GUARD-D5 |
+| `unclear_decision` | `commands/decisions.py` | GUARD-D5 |
+| `unclear_folder_decision` | `commands/decisions.py` | GUARD-D5 |
+| `match_seg` | `commands/targets.py` | GUARD-D5 |
+| `cached_dir_entries` | `commands/targets.py` | GUARD-D5 |
+| `evaluate_command_target` | `commands/targets.py` | GUARD-D5 |
+| `ASSIGN_RE` | `commands/handlers.py` | GUARD-D5 |
+| `COMPOUND_ASSIGN_RE` | `commands/handlers.py` | GUARD-D5 |
+| `STACK_ROTATE_RE` | `commands/handlers.py` | GUARD-D5 |
+| `MAX_TARGET_CHECKS` | `commands/handlers.py` | GUARD-D5 |
+| `MAX_CWDS` | `commands/handlers.py` | GUARD-D5 |
+| `BASH_DELETE` | `commands/handlers.py` | GUARD-D5 |
+| `BASH_MOVE` | `commands/handlers.py` | GUARD-D5 |
+| `CMD_DELETE` | `commands/handlers.py` | GUARD-D5 |
+| `CMD_MOVE` | `commands/handlers.py` | GUARD-D5 |
+| `SHELLS` | `commands/handlers.py` | GUARD-D5 |
+| `CommandState` | `commands/handlers.py` | GUARD-D5 |
+| `clone_state` | `commands/handlers.py` | GUARD-D5 |
+| `cmd_name` | `commands/handlers.py` | GUARD-D5 |
+| `check_across_cwds` | `commands/handlers.py` | GUARD-D5 |
+| `check_targets` | `commands/handlers.py` | GUARD-D5 |
+| `check_move` | `commands/handlers.py` | GUARD-D5 |
+| `extract_cd_target` | `commands/handlers.py` | GUARD-D5 |
+| `apply_cd_target` | `commands/handlers.py` | GUARD-D5 |
+| `check_bash_mv` | `commands/handlers.py` | GUARD-D5 |
+| `extract_inline_script` | `commands/wrappers.py` | GUARD-D5 |
+| `extract_subshell_script` | `commands/wrappers.py` | GUARD-D5 |
+| `check_process_input` | `commands/wrappers.py` | GUARD-D5 |
+| `unwrap_command` | `commands/wrappers.py` | GUARD-D5 |
+| `check_unknown_command` | `commands/wrappers.py` | GUARD-D5 |
+| `check_find` | `commands/find_handler.py` | GUARD-D5 |
+| `PS_DELETE` | `commands/ps_handlers.py` | GUARD-D5 |
+| `PS_MOVE` | `commands/ps_handlers.py` | GUARD-D5 |
+| `PS_RENAME` | `commands/ps_handlers.py` | GUARD-D5 |
+| `PS_COMPARISONS` | `commands/ps_handlers.py` | GUARD-D5 |
+| `check_ps_cmd` | `commands/ps_handlers.py` | GUARD-D5 |
+| `eval_join_path` | `commands/ps_handlers.py` | GUARD-D5 |
+| `eval_ps_group` | `commands/ps_handlers.py` | GUARD-D5 |
+| `split_ps_assign` | `commands/ps_handlers.py` | GUARD-D5 |
+| `MAX_COMMAND_CHARS` | `commands/evaluate.py` | GUARD-D5 |
+| `check_command` | `commands/evaluate.py` | GUARD-D5 |
+| `WATCH_STATE_FILE` | `watch.py` | GUARD-D6 |
+| `snapshot_rule_files` | `watch.py` | GUARD-D6 |
+| `record_rule_state` | `watch.py` | GUARD-D6 |
+| `check_rule_changes` | `watch.py` | GUARD-D6 |
+| `check_session_rules` | `watch.py` | GUARD-D6 |
 
 ## Conscious decisions
 
@@ -83,3 +205,35 @@ print(decision.allowed, decision.code, decision.reason)
 - **Chosen design:** One `git cat-file --batch` returns the committed and the staged bytes of `sk8r.toml` and the agreement file. The guard reads each file once, the agreement only after `sk8r.toml` has passed. It compares those bytes, and parses the same bytes. To ask for both files at once, it takes the agreement's name from `sk8r.toml` before the check, but trusts that name only after `sk8r.toml` has passed. The same call asks for `HEAD:` and `HEAD:./`; both name the same tree only at the top of the repository's working folder. Output that doesn't have the exact expected form counts as no baseline. `[Tested: test_one_git_call_checks_both_files]` `[Tested: test_line_endings_do_not_count_as_changes]` `[Tested: test_every_difference_from_the_commit_is_refused]` `[Tested: test_only_the_top_of_a_repository_with_a_commit_counts]` `[Tested: test_the_agreement_is_read_once_and_only_after_the_policy_passed]` `[Tested: test_unexpected_git_output_is_not_a_baseline]`
 - **Ruled out:** Caching the answer, because the check is only worth something when it's fresh. Comparing hashes from `git rev-parse`, which is weaker than comparing bytes and needs another call when Git holds CRLF line endings.
 - **Limits & failure modes:** An agreement file with a line break in its name has no baseline, because the names go to Git one per line.
+
+### GUARD-D5: Client-independent delete/move command guard without Git subprocesses
+
+- **Where:** `commands/` (`tokens.py`, `token_helpers.py`, `statements.py`, `context.py`, `expand.py`, `collect.py`, `resolve.py`, `targets.py`, `handlers.py`, `wrappers.py`, `find_handler.py`, `ps_handlers.py`, `evaluate.py`).
+- **Problem:** File-edit checks do not stop `rm`, `mv`, `Remove-Item`, `Move-Item`, `Rename-Item`, or `find -delete` from deleting or moving the project folder, its Git history, the home folder, owner-managed files, or another sk8r project. Trying to simulate shell control flow (branches, loops, functions, `set -e`, `|| exit 1`, `pushd`/`popd`) leads to subtle bypasses whenever a shell behaves differently from the simulator.
+- **Chosen design:** `check_command()` follows one rule: **when the guard isn't sure, it says no.** Instead of tracking control flow, `collect_env_and_cwds()` walks the tokenized statements (`statements.py`) and collects every working folder and every variable value a command could reach — across branches, loops, functions, blocks, `case`, `eval`/`trap`/`iex`, and `$PWD` (including a PowerShell variable set once from `Join-Path $PWD ...` and safe Bash `mktemp` assignments). Every delete, move, or rename is checked against all collected folders and values; repeatable constructs (`for`, `while`, `function`, `trap`, PowerShell script blocks) close `cd` targets to a fixed point up to `MAX_CWDS`. The one narrow exception is a direct `&&` chain (`cd build && rm -rf *`, `Set-Location build && Remove-Item *`), which narrows the folder for the next statement in that chain; any `;`, newline, `||`, `|`, subshell, or keyword prefix resets to the collected set. A command that defines a function or uses `eval`, `trap` or `iex` gets no exception at all, because those can change the folder in the middle of a chain. The exception also needs a `cd` that certainly runs: not after `||` or a pipe, not behind `!`, and with one possible value. A name or value that is only known when the command runs (`eval "$x"`, `declare -n`, `read "$x"`, `Set-Variable`, a second assignment in one PowerShell statement) makes all values unknown. A variable that is only set in a branch or after `&&` or `||` may also be empty, so `rm -rf "$D"/*` stops. `scan_blocks()` finds where a block ends, so a value set after `fi`, `done`, `esac` or `}` is certain again. When it loses count, everything after that point counts as inside a block. `[Tested: test_value_set_after_a_finished_block_is_certain]` A loop variable is certain inside its loop. After a loop that may be skipped, or that runs in its own process (`done | cat`), it may be empty (`LoopValues`). `[Tested: test_loop_value_is_certain_only_inside_a_loop_that_may_be_skipped]` `${d:?}` never counts as empty, because Bash stops there. `[Tested: test_a_required_value_is_never_empty]` The text given to a shell, as in `bash -c "rm -rf $d"`, is checked once for each possible value. `[Tested: test_every_value_inside_a_script_text_is_checked]` `[Tested: test_every_kind_of_variable_in_a_script_text_is_checked]` For Bash on Windows, folders are filled in with `/`, because `\` disappears when a shell reads the text again. `[Tested: test_current_and_home_folder_inside_a_script_text]` The guard also reads `trap`, options and `--` after `bash -c`, and refuses what a shell reads through `bash <(...)`. `[Tested: test_other_ways_to_hand_a_script_to_a_shell]` An inner shell only knows exported variables (`set -a` exports what is set after it, until `set +a`), so `d=build; bash -c 'rm -rf "$d"/*'` stops: there, `$d` is probably empty (`child_env()`). `[Tested: test_an_inner_shell_only_knows_exported_values]` In PowerShell, `$PWD.Path` is the folder, and any other member of a variable is unknown. `[Tested: test_powershell_members_are_not_part_of_the_path]` `[Tested: test_less_common_spellings_do_not_hide_a_command]` A value counts from the place where it's set: in an `&&` chain until that chain ends, and in a block until that block ends. In a list that ends in `&`, it only counts inside that list. When only a possibly empty value makes a command dangerous, the refusal says so and suggests `${name:?}`. `[Tested: test_a_value_that_may_be_empty_is_named]` A matrix of targets, ways to name them and ways to run the command checks that no combination gets through. `[Tested: test_every_way_to_name_and_run_a_protected_target_is_stopped]` `[Tested: test_the_same_commands_go_ahead_for_a_build_folder]` Setting `CDPATH` makes every folder unknown, and setting `IFS` makes every assigned value unknown. `[Tested: test_folder_or_value_that_can_still_change_is_not_certain]` When a target is safe in one possible folder and unsafe in another (or when the folder is unknown), `unclear_folder_decision()` stops with rewrite guidance: `Use \`cd build && rm -rf *\`, or name the folder: \`rm -rf build/*\`.` for Bash, and `Name the folder: \`Remove-Item build/*\`. In PowerShell 7, \`Set-Location build && Remove-Item *\` works too.` for PowerShell, because Windows PowerShell 5.1 has no `&&`. One shared wrapper reader (`wrappers.py`) unwraps `sudo`, `timeout`, `env`/`env -S`, `command`, `nohup`, `time`, `exec`, `builtin`, `nice`, `ionice`, `stdbuf`, `xargs`, and `find -exec`, marks chdir options (`-C`, `--chdir`, `-D`, `-WorkingDirectory`) as an uncertain folder, and stops unknown non-text commands whose arguments contain delete or move commands. It protects the project root and ancestors, the home folder and its parents (including wildcards like `~/*` and `~/../*`), `.git` and linked worktree `gitdir`/`commondir` history (allowing `.git/index.lock`), owner-managed files and their holding directories, and other sk8r projects outside the system temp folder (unless the active project itself lives in temp). Wildcards are matched segment by segment (including above and below `.git`) and count as matching hidden names; `find` allows only a short junk-name allowlist (`__pycache__`, `*.pyc`, `node_modules`, `dist`, `build`, `.next`, `.turbo`, `coverage`, `*.tsbuildinfo`, `*.log`, ...) before the action (or `-type d -empty -delete`) without `,` or `!`, and still stops if a matched folder holds a protected file or another sk8r project. Every limit (`MAX_COMMAND_CHARS`, `MAX_TOKENS`, `MAX_TOKEN_CHARS`, `MAX_EXPANSIONS`, `MAX_TARGET_CHECKS`, `MAX_CWDS`, `MAX_WILDCARD_ENTRIES`, `MAX_NESTED_ENTRIES`, and nested depth `>= 4`) fails closed without raising. Reads `.git` and `sk8r.toml` directly without invoking Git so checks stay fast. `[Tested: test_bash_command_table]` `[Tested: test_powershell_command_table]` `[Tested: test_worktree_shared_git_dir_is_protected]` `[Tested: test_links_and_windows_paths]` `[Tested: test_custom_agreement_folder_and_temp_project_rule]` `[Tested: test_group_a_bash_bypasses_are_stopped]` `[Tested: test_group_a_powershell_bypasses_are_stopped]` `[Tested: test_group_b_everyday_commands_are_allowed]` `[Tested: test_group_c_limits_and_odd_inputs]` `[Tested: test_git_objects_wildcard_reports_project_git_history]` `[Tested: test_round2_bash_rules_stop_variants]` `[Tested: test_round2_powershell_rules_stop_variants]` `[Tested: test_round2_everyday_commands_are_allowed]` `[Tested: test_limits_say_unclear_and_brace_limit_is_fast]` `[Tested: test_home_folder_rules]` `[Tested: test_generated_combinations_never_let_protected_target_through]` `[Tested: test_rule1_and_rule2_folder_collection_and_and_chain_exception]` `[Tested: test_rule3_all_variable_values_count_anywhere]` `[Tested: test_rule5_chdir_options_and_unknown_commands_with_delete_args]` `[Tested: test_find_extra_safe_names_stop_if_protected_or_holding_sk8r_project]` `[Tested: test_wildcard_limit_is_10000_and_fast_on_thousands_of_entries]` `[Tested: test_generated_combinations_bash_and_powershell]` `[Tested: test_pwd_variables_and_powershell_join_path_assignment]` `[Tested: test_uncertain_folder_guidance_for_bash_and_powershell]` `[Tested: test_every_guard_limit_fails_closed]` `[Tested: test_thousands_of_entries_folder_fast_and_bounded]`
+- **Ruled out:** Simulating shell control flow, invoking Git or loading full policy on every command check, or trying to parse arbitrary scripting languages.
+- **Price & limits:** Deliberately conservative — safe patterns that rely on control flow or pipelines stop and ask to be rewritten, including `cd build; rm -rf *`, `cd build || exit 1; rm -rf *`, `set -e; cd build; rm -rf *`, `pushd build; ...` without `&&`, `Set-Location build; Remove-Item *`, `Get-ChildItem ... | Remove-Item`, and unknown commands with delete/move text in their arguments (such as `python -c "print('rm -rf .git')"`). Not a sandbox: scripts, including ones loaded with `source`, interpreter calls without shell delete/move names (for example Python `shutil.rmtree`), and custom binaries are outside the static check.
+
+### GUARD-D6: Private-state rule-file watch for post-command notices
+
+- **Where:** `watch.py` (`snapshot_rule_files`, `record_rule_state`, `check_rule_changes`, `check_session_rules`).
+- **Problem:** Commands that bypass or don't match the delete/move filter can still alter `sk8r.toml`, the agreement file, or client guard settings.
+- **Chosen design:** Stores normalized SHA-256 digests of `sk8r.toml`, the agreement file, and truck-supplied managed files in `guard-watch.json` inside `resolve_state_dir()` using atomic temp-file replacement so concurrent checks never corrupt the state file. `record_rule_state()` seeds the file at session start, `check_rule_changes()` diffs against it (falling back to Git `HEAD` via `read_committed_files()` for committed files if the state file is missing, oversized, or damaged—including deeply nested JSON), and `check_session_rules()` reports uncommitted policy or agreement drift at session start even when `sk8r.toml` was deleted (reading the committed agreement name from `HEAD`). `[Tested: test_detects_changed_appeared_and_disappeared_files]` `[Tested: test_missing_or_damaged_state_falls_back_to_commit]` `[Tested: test_concurrent_checks_do_not_fail]` `[Tested: test_session_rules_reports_uncommitted_policy_or_agreement]` `[Tested: test_uncommitted_local_settings_not_flagged_without_saved_state]` `[Tested: test_deleted_policy_with_custom_agreement_reports_only_policy]` `[Tested: test_deeply_nested_state_file_falls_back_cleanly]` `[Tested: test_deleted_policy_with_custom_agreement_rule_changes_only_names_policy]` `[Tested: test_concurrent_rule_change_reports_once]`
+- **Ruled out:** Writing watch state into a committed project file, or failing loudly when the watch check encounters an error.
+- **Limits & failure modes:** Only detects changes to `sk8r.toml`, the agreement file, and supplied managed files, after the command has already run.
+
+### GUARD-D7: Every tool protects the guard files of all tools
+
+- **Where:** `src/sk8r/trucks/_guard_files.py` (`GUARD_FILES`, `is_guard_path`, `is_guard_file`, `is_same_file`), used by all four trucks.
+- **Problem:** Each truck protected only its own files. In a project with several tools, Claude Code could edit `.codex/hooks.json` and switch off the guard for Codex.
+- **Chosen design:** One list names the settings, hooks, plugins and sk8r skills of all four tools. It also covers `.codex/`, OpenCode's plugin folders and `opencode.json` at any depth. A hard link to a listed file counts as that file. The command guard uses the same rule for paths (`is_guard_path`). `[Tested: test_commands_protect_the_same_paths_as_edits]` The list applies whether or not the project uses that tool, because a new settings file can also change what a guard does. `[Tested: test_every_tool_protects_the_guard_files_of_all_tools]` `[Tested: test_every_tool_denies_hard_links_to_another_tools_guard_file]` `[Tested: test_other_files_beside_the_guard_files_stay_writable]` `[Tested: test_a_plain_file_named_like_a_tool_folder_blocks_nothing]`
+- **Ruled out:** Importing the names from the four trucks, which loads all of them for every check and makes them import each other. A test compares the list with the trucks instead. `[Tested: test_shared_list_covers_every_file_the_tools_manage]`
+- **Limits & failure modes:** An agent can't edit these files even when that is the task; the person makes the change. Settings outside the project aren't covered.
+
+### GUARD-D8: A folder that holds another sk8r project is protected too
+
+- **Where:** `commands/nested.py` (`find_nested_project`, `expand_wildcard`), called by `commands/targets.py`.
+- **Problem:** The guard stopped `rm -rf ../work/app` when `app` is a sk8r project, but not `rm -rf ../work`, which deletes the same project.
+- **Chosen design:** Before a delete or move, the guard searches the target folder for a `sk8r.toml`, the nearest levels first. It does the same for every folder a wildcard matches. A pattern with `**` counts everything below that point. The check of `find` with a clean-up name uses the same search and the same limit. `[Tested: test_find_cleans_projects_with_large_package_folders]` Linked folders on Windows are followed once, because some delete commands follow them too. After `MAX_NESTED_ENTRIES` entries for one command, the guard isn't sure, so it says no. `[Tested: test_folder_that_holds_another_project_is_stopped_at_any_depth]` `[Tested: test_other_folders_can_still_be_deleted]` `[Tested: test_folder_too_large_to_search_is_stopped]` `[Tested: test_linked_folders_do_not_loop]`
+- **Ruled out:** Searching package folders (`PACKAGE_FOLDERS`, such as `node_modules` and `.venv`). They're large and deleted often, and people don't keep projects in them. `[Tested: test_package_folders_are_not_searched]`
+- **Limits & failure modes:** A project inside a package folder isn't found. Folders the guard can't read are skipped. The system temp folder isn't searched, unless the project itself is there.

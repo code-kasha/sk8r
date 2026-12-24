@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini Carbon (High), GPT-6.3 Astra, Gemini Helium (Medium)
+Reviewed by: Gemini Carbon (High), GPT-6.3 Astra, Gemini Helium (Medium), Gemini Helium (High), Claude Sonnet 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -8,6 +8,7 @@ Docs: src/sk8r/docs/code/guard.md
 from __future__ import annotations
 
 import re
+import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -220,3 +221,24 @@ def verify_committed_file(
     root = Path(project_root).resolve(strict=False)
     committed = read_committed_files(root, [file.relative_path])
     return compare_with_commit(file, committed, kind=kind, leads=leads)
+
+
+def parse_agreement_name(raw: bytes | str) -> str:
+    try:
+        text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+        parsed = tomllib.loads(text)
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return "AGENTS.md"
+    agents = parsed.get("agents")
+    name = agents.get("agreement", "AGENTS.md") if isinstance(agents, dict) else "AGENTS.md"
+    return name if isinstance(name, str) and name.strip() else "AGENTS.md"
+
+
+def read_agreement_name(root: Path) -> str:
+    policy_path = root / "sk8r.toml"
+    if policy_path.is_symlink() or not policy_path.is_file():
+        return "AGENTS.md"
+    try:
+        return parse_agreement_name(policy_path.read_bytes())
+    except OSError:
+        return "AGENTS.md"

@@ -10,8 +10,15 @@ Use this checklist for each code and public docs release until sk8r 2.0 has a de
 
 ## Verified baseline
 
-`v0.4.0` at `6531897` pairs with [public docs at `26898e6`](https://github.com/code-kasha/sk8r-docs/tree/26898e6).
-The suite passed 78 tests on Python 3.11–3.14, including Windows CI on Python 3.12, with `ruff`, `pyright`, and wheel build green. The quickstart, the CLI walkthrough and all seven core examples passed on Windows with Python 3.14.5.
+`v0.4.1` at `e561e5e` pairs with [public docs at `22090cc`](https://github.com/code-kasha/sk8r-docs/tree/22090cc).
+The suite passed 138 tests on Python 3.11–3.14, including Windows CI on Python 3.12, with `ruff`, `pyright`, and wheel build green. All nine public examples passed on Windows with Python 3.14.5.
+
+## v0.5.0
+
+- **Guard for commands in Claude Code:** delete and move commands are checked before they run, and Claude is told when a command changes the project's rules. Run `sk8r --ext claude setup` again to get it. Teammates on 0.4.1 can keep working, but their commands aren't checked. [Guide](using/claude.md) · [Reference](code/guard.md)
+- **Guard files:** all four trucks protect the guard files of every tool. Antigravity also refuses hard links to `sk8r.toml` and the agreement. [Reference](code/guard.md)
+- **Undo:** works after Git changes line endings, and keeps older steps when part of its history is damaged. [Reference](code/core/undo.md)
+- **Doctor and records:** a `TODO.md` that isn't UTF-8 is named as such, and log entries with several lines keep their words apart. [Reference](code/core/records.md)
 
 ## v0.4.1
 
@@ -23,8 +30,6 @@ The suite passed 78 tests on Python 3.11–3.14, including Windows CI on Python 
 - **Codex truck ([#36](https://github.com/code-kasha/sk8r/pull/36)):** `--ext codex`, with the `sk8r-codex-hook` console script. [Guide](using/codex.md) · [Reference](code/trucks/codex.md)
 - **Private files ([#37](https://github.com/code-kasha/sk8r/pull/37)):** Git ignores handoffs by default, `sk8r commit` refuses private files, and Doctor reports more of them. [Guide](using/privacy.md)
 - **OpenCode truck ([#39](https://github.com/code-kasha/sk8r/pull/39)):** `--ext opencode`, with the `sk8r-opencode-hook` console script. If you used its plugin from `main` before this release, run setup again. [Guide](using/opencode.md) · [Reference](code/trucks/opencode.md)
-
-The public docs still cover `v0.4.0`. Add these changes, and the missing `sk8r status --workspace` command, when this release is paired.
 
 ## v0.4.0
 

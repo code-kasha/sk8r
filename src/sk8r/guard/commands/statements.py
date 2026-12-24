@@ -1,0 +1,112 @@
+"""
+Written by: Gemini 4 Neon
+Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
+Date: 2026-12-24
+Docs: src/sk8r/docs/code/guard.md
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from sk8r.guard.commands.expand import find_matching_paren
+from sk8r.guard.commands.tokens import UNKNOWN, Token, tokenize
+
+_BASH_SEPS = frozenset({";", "\n", "&&", "||", "|", "|&", "&", "{", "}", "(", ")", ";;", ";&", ";;&"})
+_PS_SEPS = frozenset({";", "\n", "&&", "||", "|", "&", "{", "}"})
+_BASH_PREFIXES = frozenset({
+    "if", "elif", "while", "until", "then", "else", "do", "done",
+    "fi", "!", "coproc", "esac", "function",
+})
+_PS_PREFIXES = frozenset({"else", "try", "catch", "finally", "function", "filter"})
+_PS_CONDS = frozenset({"if", "elseif", "while", "switch", "foreach"})
+
+
+@dataclass(frozen=True)
+class Statement:
+    kind: str
+    tokens: list[Token]
+    sep: str = ""
+    had_prefix: bool = False
+    negated: bool = False
+
+
+def unwrap_ps_group(rhs: list[Token]) -> list[Token] | None:
+    is_group = (
+        len(rhs) >= 2 and rhs[0].operator and rhs[-1].operator
+        and rhs[0].text in ("(", "@(") and rhs[-1].text == ")"
+    )
+    return rhs[1:-1] if is_group else None
+
+
+def single_nested_parts(val: str, nested: tuple[str, ...]) -> list[str]:
+    if val != UNKNOWN or len(nested) != 1:
+        return []
+    return [t.text for t in tokenize(nested[0], powershell=False) if not t.operator]
+
+
+def iter_statements(tokens: list[Token], *, powershell: bool) -> list[Statement]:
+    seps = _PS_SEPS if powershell else _BASH_SEPS
+    prefixes = _PS_PREFIXES if powershell else _BASH_PREFIXES
+    items: list[Statement] = []
+    idx = 0
+    while idx < len(tokens):
+        if tokens[idx].operator:
+            op = tokens[idx].text
+            if not powershell and op == "(":
+                end = find_matching_paren(tokens, idx)
+                items.append(Statement("subshell", tokens[idx + 1 : end]))
+                idx = end + 1
+            else:
+                items.append(Statement("op", [], sep=op))
+                idx += 1
+            continue
+        had_prefix = negated = False
+        while idx < len(tokens) and not tokens[idx].operator:
+            kw = tokens[idx].text.lower() if powershell else tokens[idx].text
+            if kw not in prefixes:
+                break
+            had_prefix, negated = True, negated or kw == "!"
+            idx += 2 if kw in ("function", "filter") else 1
+        if idx >= len(tokens) or tokens[idx].operator:
+            if had_prefix:
+                items.append(Statement("op", [], had_prefix=True))
+            continue
+        head = tokens[idx].text.lower() if powershell else tokens[idx].text
+        if (
+            powershell and head in _PS_CONDS and idx + 1 < len(tokens)
+            and tokens[idx + 1].operator and tokens[idx + 1].text == "("
+        ):
+            end = find_matching_paren(tokens, idx + 1)
+            inner = tokens[idx + 2 : end]
+            if head == "foreach":
+                in_idx = next(
+                    (i for i, t in enumerate(inner) if not t.operator and t.text.lower() == "in"), -1
+                )
+                body = ([inner[0]] if inner else []) + (inner[in_idx + 1 :] if in_idx >= 0 else [])
+                items.append(Statement("ps_foreach", body, had_prefix=True))
+            else:
+                items.append(Statement("ps_cond", inner, had_prefix=True))
+            idx = end + 1
+            continue
+        stmt, paren_depth = [], 0
+        while idx < len(tokens):
+            tok = tokens[idx]
+            if powershell and tok.operator and tok.text in ("(", "@("):
+                paren_depth += 1
+            elif powershell and tok.operator and tok.text == ")" and paren_depth > 0:
+                paren_depth -= 1
+            elif paren_depth == 0 and tok.operator and tok.text in seps:
+                break
+            stmt.append(tok)
+            idx += 1
+        sep = tokens[idx].text if idx < len(tokens) else ""
+        if not powershell and head in ("for", "select", "case"):
+            items.append(Statement("bash_header", stmt, sep=sep, had_prefix=True))
+            idx += 1 if idx < len(tokens) else 0
+        elif not powershell and sep == "(":
+            items.append(Statement("cmd", stmt, sep="", had_prefix=had_prefix))
+        else:
+            items.append(Statement("cmd", stmt, sep=sep, had_prefix=had_prefix, negated=negated))
+            idx += 1 if idx < len(tokens) else 0
+    return items

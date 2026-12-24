@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Claude Opus 5.6
-Date: 2026-12-23
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/undo.md
 """
 
@@ -19,6 +19,7 @@ from typing import Any
 from sk8r.core.errors import NonRegularFileError, UndoError, UnsafePathError
 from sk8r.core.paths import assert_safe_private_path, ensure_private_dir
 from sk8r.core.safewrite.snapshot import read_regular_bytes
+from sk8r.core.undo.combine import combine_in_order, path_key
 from sk8r.core.undo.models import VALID_UNDO_KINDS, DamagedRecord, UndoRecord
 from sk8r.core.undo.recovery import RECOVERY_PREFIX, RECOVERY_SUFFIX
 from sk8r.core.undo.verify import validate_committed_integrity
@@ -271,13 +272,11 @@ def load_active_history(
     last_good_file: Path,
 ) -> tuple[tuple[UndoRecord, ...], tuple[DamagedRecord, ...]]:
     records, reversed_ids, damaged = load_entries_from(history_file)
-    if (
-        not records
-        and damaged
-        and last_good_file.exists()
-        and not any(d.relative_path for d in damaged)
-    ):
-        records, reversed_ids, _ = load_entries_from(last_good_file)
+    if damaged:
+        damaged_paths = {path_key(entry.relative_path) for entry in damaged if entry.relative_path}
+        found, copied_reversals, _ = load_entries_from(last_good_file)
+        copies = [rec for rec in found if path_key(rec.relative_path) not in damaged_paths]
+        records, reversed_ids = combine_in_order(records, copies), reversed_ids | copied_reversals
     active = [rec for rec in records if rec.committed and rec.record_id not in reversed_ids]
     active.reverse()
     return tuple(active), tuple(damaged)

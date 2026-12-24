@@ -1,7 +1,7 @@
 """
 Written by: Claude Opus 5.6
 Reviewed by: GPT-6.3 Astra, Gemini Helium (High)
-Date: 2026-12-23
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
 
@@ -13,7 +13,7 @@ from pathlib import Path
 
 from sk8r.core.errors import UnsafePathError
 from sk8r.core.paths import assert_no_links_within, validate_relative_path
-from sk8r.trucks.claude.config import MANAGED_FILES
+from sk8r.trucks._guard_files import GUARD_FILES, is_same_file
 
 
 @dataclass(frozen=True)
@@ -89,7 +89,7 @@ def resolve_write_target(raw: str, session_root: Path | None) -> WriteTarget | N
     else:
         root = _governing_root(resolved, session_root)
     if session_root is not None and (root is None or not _same_dir(root, session_root)):
-        for name in ("sk8r.toml", *MANAGED_FILES):
+        for name in ("sk8r.toml", *GUARD_FILES):
             if is_same_file(resolved, session_root, name):
                 raise UnsafePathError(f"The target path `{raw}` is a link to this project's {name}.")
     if root is None:
@@ -100,10 +100,3 @@ def resolve_write_target(raw: str, session_root: Path | None) -> WriteTarget | N
     except ValueError as exc:
         raise UnsafePathError(f"The target path `{raw}` leaves the project.") from exc
     return WriteTarget(resolved_root, validate_relative_path(relative), resolved)
-
-
-def is_same_file(path: Path, root: Path, relative_path: str) -> bool:
-    try:
-        return os.path.samefile(path, root.joinpath(*relative_path.split("/")))
-    except FileNotFoundError:
-        return False

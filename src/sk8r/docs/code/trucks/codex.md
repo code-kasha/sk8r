@@ -46,7 +46,7 @@ session's folder isn't a link. An absolute path may spell the project folder dif
 with a Windows short name. `..` anywhere else is denied. It checks containment, link and regular-file state, and then loads the committed
 policy once for the whole patch. The active model must be an exact active teammate match.
 The project `.codex/` directory, sk8r skill directory, policy, agreement, and
-`never_create` paths are protected. A denial uses Codex's `permissionDecision` output.
+`never_create` paths are protected, and so are the guard files of the other tools (GUARD-D7 in [guard.md](../guard.md)). A denial uses Codex's `permissionDecision` output.
 A successful check leaves Codex's normal approval flow in place. Malformed input or an
 unexpected runner exception returns the documented blocking exit code 2.
 

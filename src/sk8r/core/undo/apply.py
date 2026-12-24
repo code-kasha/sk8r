@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/core/undo.md
 """
 
@@ -19,6 +19,7 @@ from sk8r.core.paths import (
 )
 from sk8r.core.safewrite.file_ops import ensure_parents_safe
 from sk8r.core.safewrite.snapshot import snapshot_file
+from sk8r.core.undo.line_endings import file_matches
 from sk8r.core.undo.models import UndoOutcome, UndoRecord, is_valid_sha256
 from sk8r.core.undo.restore import (
     apply_bounded_append_undo,
@@ -73,7 +74,11 @@ def apply_single_record(
             snap = snapshot_file(target, include_hash=True)
         except Sk8rError:
             return fail_outcome(rec, "it changed while sk8r was working", backup_path)
-        if not snap.exists or not is_valid_sha256(rec.after_sha256) or snap.sha256 != rec.after_sha256:
+        if (
+            not snap.exists
+            or not is_valid_sha256(rec.after_sha256)
+            or not file_matches(target, snap.sha256, rec.after_sha256)
+        ):
             return fail_outcome(rec, "it has changed since", backup_path)
         return atomic_restore_bytes(
             project_root, rec, target, backup_bytes, backup_path,

@@ -1,6 +1,6 @@
 """
-Written by: Claude Opus 5.6
-Reviewed by: GPT-6.3 Astra, Gemini Helium (High)
+Written by: Claude Opus 5.6, Gemini 4 Neon
+Reviewed by: GPT-6.3 Astra, Gemini Helium (High), Claude Sonnet 5.6
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
@@ -22,20 +22,58 @@ SKILL_PATH = f"{SKILL_DIR}/SKILL.md"
 MANAGED_FILES = (SETTINGS_PATH, LOCAL_SETTINGS_PATH, SKILL_PATH)
 HOOK_COMMAND = "sk8r-claude-hook"
 WRITE_TOOL_MATCHER = "Write|Edit|NotebookEdit"
-SHELL_TOOLS = ("Bash", "PowerShell")
-AFTER_TOOL_EVENTS = ("PostToolUse", "PostToolUseFailure")
+SHELL_TOOL_MATCHER = "Bash|PowerShell"
+BASH_COMMAND_FILTERS = (
+    "Bash(rm *)",
+    "Bash(*/rm *)",
+    "Bash(mv *)",
+    "Bash(*/mv *)",
+    "Bash(rmdir *)",
+    "Bash(unlink *)",
+    "Bash(shred *)",
+    "Bash(cmd *)",
+    "Bash(bash -*c *)",
+    "Bash(sh -*c *)",
+    "Bash(eval *)",
+    "Bash(pwsh *)",
+    "Bash(powershell *)",
+    "Bash(find *-delete*)",
+    "Bash(find *-exec*)",
+)
+POWERSHELL_COMMAND_FILTERS = (
+    "PowerShell(Remove-Item *)",
+    "PowerShell(Move-Item *)",
+    "PowerShell(Rename-Item *)",
+    "PowerShell(Invoke-Expression *)",
+    "PowerShell(pwsh *)",
+    "PowerShell(powershell *)",
+    "PowerShell(cmd *)",
+)
+GUARD_PROMISE_LINES = (
+    (
+        "What the guard does: It checks file edits before they happen. It stops the usual commands "
+        "that would delete or move your project or its Git history. If another command changes your "
+        "project's rules, your AI is told to let you know."
+    ),
+    (
+        "What stays your responsibility: The guard can be bypassed. A script or an unusual command "
+        "can still change or delete your files, and the guard may not notice. Watch what your AI "
+        "runs, and keep a backup outside the project. It's a helmet, not a wall."
+    ),
+)
 HOOK_TIMEOUT_SECONDS = 15
 SKILL_CONTENT = b"""---
 name: sk8r
-description: Use when picking up, recording or handing off work in a project configured with sk8r, or when a file edit was denied by the sk8r guard.
+description: Use when picking up, recording or handing off work in a project configured with sk8r, or when a file edit or command was denied by the sk8r guard.
 ---
 
 # sk8r workflow
 
 - Start with `sk8r status` and `sk8r handoff list`. Read the relevant handoff with
   `sk8r handoff read <id>` and confirm its next action against the workspace.
-- If the guard denies an edit, stop. Send a read-only proposal to the project lead
-  named in the message. Do not make the same change through a shell command.
+- If the guard denies an edit or command, stop. Send a read-only proposal to the project lead
+  named in the message, or ask the user to run the command. Do not bypass the guard.
+- If sk8r reports that project rule files changed after a command, tell the user right away.
 - Record the decision and next action with
   `sk8r handoff write --from <actor> --summary "<summary>" --next "<step>"`.
 - Use `sk8r --ext claude doctor` to check setup, and `sk8r undo preview` for
@@ -47,19 +85,41 @@ _PLAIN_COMMAND_RE = re.compile(r"[\w.:\\/~-]+")
 _INDENT_RE = re.compile(r"^\{\r?\n([ \t]+)\S")
 
 
-def expected_groups() -> dict[str, dict[str, Any]]:
-    handler = {
+def _base_handler() -> dict[str, Any]:
+    return {
         "type": "command",
         "command": HOOK_COMMAND,
         "args": [],
         "timeout": HOOK_TIMEOUT_SECONDS,
     }
+
+
+def expected_groups() -> dict[str, list[dict[str, Any]]]:
+    handler = _base_handler()
+    post_group = {
+        "matcher": SHELL_TOOL_MATCHER,
+        "hooks": [{**handler, "asyncRewake": True}],
+    }
     return {
-        "PreToolUse": {
-            "matcher": WRITE_TOOL_MATCHER,
-            "hooks": [{**handler, "onFailure": "block"}],
-        },
-        "SessionStart": {"hooks": [dict(handler)]},
+        "PreToolUse": [
+            {
+                "matcher": WRITE_TOOL_MATCHER,
+                "hooks": [{**handler, "onFailure": "block"}],
+            },
+            {
+                "matcher": "Bash",
+                "hooks": [{**handler, "if": pattern, "onFailure": "block"} for pattern in BASH_COMMAND_FILTERS],
+            },
+            {
+                "matcher": "PowerShell",
+                "hooks": [
+                    {**handler, "if": pattern, "onFailure": "block"} for pattern in POWERSHELL_COMMAND_FILTERS
+                ],
+            },
+        ],
+        "PostToolUse": [dict(post_group)],
+        "PostToolUseFailure": [dict(post_group)],
+        "SessionStart": [{"hooks": [dict(handler)]}],
     }
 
 
@@ -112,19 +172,11 @@ def _is_own_handler(handler: dict[str, Any]) -> bool:
     return (name.lower() if os.name == "nt" else name) in _HOOK_NAMES
 
 
-def _is_newer_group(event: str, group: dict[str, Any]) -> bool:
-    if event in AFTER_TOOL_EVENTS:
-        return True
-    matcher = group.get("matcher")
-    return event == "PreToolUse" and isinstance(matcher, str) and set(matcher.split("|")) <= set(SHELL_TOOLS)
-
-
-def _split_groups(event: str, groups: Any) -> tuple[list[Any], list[Any], list[Any]]:
+def _split_groups(event: str, groups: Any) -> tuple[list[Any], list[Any]]:
     if not isinstance(groups, list):
         raise SetupError(f"{SETTINGS_PATH} must contain an array for hooks.{event}.")
     kept: list[Any] = []
     owned: list[Any] = []
-    newer: list[Any] = []
     for group in groups:
         handlers = group.get("hooks") if isinstance(group, dict) else None
         if not isinstance(handlers, list) or not all(isinstance(h, dict) for h in handlers):
@@ -133,22 +185,35 @@ def _split_groups(event: str, groups: Any) -> tuple[list[Any], list[Any], list[A
         if len(others) == len(handlers):
             kept.append(group)
             continue
-        own_group = {**group, "hooks": [h for h in handlers if _is_own_handler(h)]}
-        (newer if _is_newer_group(event, group) else owned).append(own_group)
+        owned.append({**group, "hooks": [h for h in handlers if _is_own_handler(h)]})
         if others:
             kept.append({**group, "hooks": others})
-    return kept, owned, newer
+    return kept, owned
 
 
 def guard_state(settings: bytes | None) -> str:
     hooks = parse_settings(settings).get("hooks", {}) if settings is not None else {}
     if not isinstance(hooks, dict):
         raise SetupError(f"{SETTINGS_PATH} must contain an object for hooks.")
-    split = {event: _split_groups(event, groups) for event, groups in hooks.items()}
-    if not any(owned or newer for _, owned, newer in split.values()):
+    owned = {event: _split_groups(event, groups)[1] for event, groups in hooks.items()}
+    if not any(owned.values()):
         return "missing"
-    _, owned, _ = split.get("PreToolUse", ([], [], []))
-    return "ready" if owned == [expected_groups()["PreToolUse"]] else "weakened"
+    expected = expected_groups()
+    if (
+        owned.get("PreToolUse") == expected["PreToolUse"]
+        and owned.get("PostToolUse") == expected["PostToolUse"]
+        and owned.get("PostToolUseFailure") == expected["PostToolUseFailure"]
+        and owned.get("SessionStart") == expected["SessionStart"]
+    ):
+        return "ready"
+    legacy_pre = [expected["PreToolUse"][0]]
+    if (
+        owned.get("PreToolUse") == legacy_pre
+        and not owned.get("PostToolUse")
+        and not owned.get("PostToolUseFailure")
+    ):
+        return "outdated"
+    return "weakened"
 
 
 def _render(document: dict[str, Any], existing: bytes | None) -> bytes:
@@ -172,13 +237,13 @@ def merge_settings(existing: bytes | None) -> bytes:
     expected = expected_groups()
     changed = False
     for event in list(dict.fromkeys((*hooks, *expected))):
-        kept, owned, newer = _split_groups(event, hooks.get(event, []))
-        wanted = [expected[event]] if event in expected else []
+        kept, owned = _split_groups(event, hooks.get(event, []))
+        wanted = expected.get(event, [])
         if owned == wanted:
             continue
         changed = True
-        if kept or wanted or newer:
-            hooks[event] = kept + wanted + newer
+        if kept or wanted:
+            hooks[event] = kept + wanted
         else:
             del hooks[event]
     if existing is not None and not changed:
