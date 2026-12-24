@@ -14,16 +14,16 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from sk8r.guard.commands import targets as targets_mod
 from sk8r.guard.commands.context import ProtectedContext, normalize_shell_path, same_path
-from sk8r.guard.commands.targets import GLOB_CHARS, MAX_WILDCARD_ENTRIES, evaluate_command_target
+from sk8r.guard.commands.targets import GLOB_CHARS, evaluate_command_target
 from sk8r.guard.commands.tokens import UNKNOWN
 from sk8r.guard.models import GuardDecision
 
 ASSIGN_RE = re.compile(r"^([A-Za-z_]\w*)=(.*)$")
 COMPOUND_ASSIGN_RE = re.compile(r"^([A-Za-z_]\w*)(?:\[[^\]]*\])?\+?=.*$")
 MAX_TARGET_CHECKS = 1_000
-MAX_CWDS = 8
-MAX_DIR_STACK = 32
+MAX_CWDS = 16
 BASH_DELETE = frozenset({"rm", "rmdir", "unlink", "shred"})
 BASH_MOVE = frozenset({"mv"})
 CMD_DELETE = frozenset({"del", "erase", "rd", "rmdir"})
@@ -37,11 +37,19 @@ class CommandState:
     ctx: ProtectedContext
     cwds: list[Path | None]
     env: dict[str, tuple[str, ...]]
-    old_cwds: list[Path | None] = field(default_factory=lambda: [None])
-    dir_stack: list[list[Path | None]] = field(default_factory=list)
     depth: int = 0
     budget: list[int] = field(default_factory=lambda: [0])
-    created_dirs: set[Path] = field(default_factory=set)
+
+
+def clone_state(state: CommandState, shell: str | None = None, *, cwds: list[Path | None] | None = None) -> CommandState:
+    return CommandState(
+        shell=state.shell if shell is None else shell,
+        ctx=state.ctx,
+        cwds=list(state.cwds if cwds is None else cwds),
+        env=dict(state.env),
+        depth=state.depth + 1,
+        budget=state.budget,
+    )
 
 
 def cmd_name(raw: str, *, powershell: bool) -> str:
@@ -65,13 +73,26 @@ def unclear_decision(reason: str) -> GuardDecision:
     )
 
 
+def unclear_folder_decision(target: str) -> GuardDecision:
+    return GuardDecision(
+        allowed=False,
+        code="unclear_command_target",
+        reason=f"The working folder is not certain for `{target}`.",
+        next_step="Use `cd build && rm -rf *`, or name the folder: `rm -rf build/*`.",
+        target_path=target,
+    )
+
+
 def check_targets(
     raw_targets: Iterable[str],
     state: CommandState,
     *,
     is_destination: bool = False,
 ) -> GuardDecision | None:
+    multi_cwd = len(state.cwds) > 1
     for raw in raw_targets:
+        first_issue: GuardDecision | None = None
+        any_safe = False
         for cwd in state.cwds:
             state.budget[0] += 1
             if state.budget[0] > MAX_TARGET_CHECKS:
@@ -79,8 +100,16 @@ def check_targets(
             issue = evaluate_command_target(
                 raw, cwd=cwd, shell=state.shell, ctx=state.ctx, is_destination=is_destination
             )
-            if issue is not None:
-                return issue
+            if issue is None:
+                any_safe = True
+            elif first_issue is None:
+                first_issue = issue
+            if first_issue is not None and not multi_cwd:
+                return first_issue
+        if first_issue is not None:
+            if multi_cwd and any_safe:
+                return unclear_folder_decision(raw)
+            return first_issue
     return None
 
 
@@ -88,6 +117,32 @@ def _is_protected_holder(dst_path: Path, state: CommandState) -> bool:
     return any(same_path(dst_path, holder) for holder in state.ctx.protected_holders) or any(
         same_path(dst_path, gd) for gd in state.ctx.git_dirs
     )
+
+
+def _check_move_glob_into_dir(src: str, src_name: str, src_parent: str, dst_path: Path, cwd: Path | None, state: CommandState) -> GuardDecision | None:
+    src_dir = normalize_shell_path(src_parent, shell=state.shell, cwd=cwd)
+    if src_dir is None or not src_dir.is_dir():
+        return None
+    dst_is_holder = _is_protected_holder(dst_path, state)
+    pat = src_name.casefold() if os.name == "nt" else src_name
+    try:
+        with os.scandir(src_dir) as it:
+            for count, entry in enumerate(it):
+                if count >= targets_mod.MAX_WILDCARD_ENTRIES:
+                    return unclear_decision(f"The wildcard source `{src}` matched too many entries to check safely.")
+                match_name = entry.name.casefold() if os.name == "nt" else entry.name
+                if not fnmatch.fnmatchcase(match_name, pat):
+                    continue
+                if not dst_is_holder and not entry.is_dir(follow_symlinks=True) and entry.name.casefold() != "sk8r.toml":
+                    continue
+                issue = evaluate_command_target(
+                    str(dst_path / entry.name), cwd=cwd, shell=state.shell, ctx=state.ctx, is_destination=True
+                )
+                if issue is not None:
+                    return issue
+    except OSError:
+        pass
+    return None
 
 
 def check_move(sources: list[str], destination: str | None, state: CommandState) -> GuardDecision | None:
@@ -99,9 +154,7 @@ def check_move(sources: list[str], destination: str | None, state: CommandState)
     for cwd in state.cwds:
         dst_path = normalize_shell_path(destination, shell=state.shell, cwd=cwd)
         if dst_path is not None and (destination.endswith(("/", "\\")) or dst_path.is_dir()):
-            issue = evaluate_command_target(
-                destination, cwd=cwd, shell=state.shell, ctx=state.ctx, is_destination=True
-            )
+            issue = evaluate_command_target(destination, cwd=cwd, shell=state.shell, ctx=state.ctx, is_destination=True)
             if issue is not None:
                 return issue
             for src in sources:
@@ -116,41 +169,47 @@ def check_move(sources: list[str], destination: str | None, state: CommandState)
                         return unclear_decision(f"The wildcard source `{src}` into `{destination}` is not clear.")
                     continue
                 if any(ch in src_name for ch in GLOB_CHARS):
-                    src_dir = normalize_shell_path(src_parent, shell=state.shell, cwd=cwd)
-                    if src_dir is not None and src_dir.is_dir():
-                        try:
-                            for count, entry in enumerate(src_dir.iterdir()):
-                                if count >= MAX_WILDCARD_ENTRIES:
-                                    return unclear_decision(
-                                        f"The wildcard source `{src}` matched too many entries to check safely."
-                                    )
-                                match_name = entry.name.casefold() if os.name == "nt" else entry.name
-                                pat = src_name.casefold() if os.name == "nt" else src_name
-                                if fnmatch.fnmatchcase(match_name, pat):
-                                    issue = evaluate_command_target(
-                                        str(dst_path / entry.name),
-                                        cwd=cwd,
-                                        shell=state.shell,
-                                        ctx=state.ctx,
-                                        is_destination=True,
-                                    )
-                                    if issue is not None:
-                                        return issue
-                        except OSError:
-                            pass
+                    issue = _check_move_glob_into_dir(src, src_name, src_parent, dst_path, cwd, state)
                 else:
                     issue = evaluate_command_target(
                         str(dst_path / src_name), cwd=cwd, shell=state.shell, ctx=state.ctx, is_destination=True
                     )
-                    if issue is not None:
-                        return issue
+                if issue is not None:
+                    return issue
         else:
-            issue = evaluate_command_target(
-                destination, cwd=cwd, shell=state.shell, ctx=state.ctx, is_destination=True
-            )
+            issue = evaluate_command_target(destination, cwd=cwd, shell=state.shell, ctx=state.ctx, is_destination=True)
             if issue is not None:
                 return issue
     return None
+
+
+_STACK_ROTATE_RE = re.compile(r"^[+-]\d+$")
+
+
+def extract_cd_target(args: list[str], *, shell: str, cmd_mode: bool = False) -> str | None:
+    if cmd_mode:
+        return next((a for a in args if not (a.startswith("/") and "/" not in a[1:])), None)
+    if shell != "powershell":
+        return next((a for a in args if a == "-" or _STACK_ROTATE_RE.match(a) or not a.startswith("-")), None)
+    for idx, arg in enumerate(args):
+        if arg == ",":
+            continue
+        if arg.startswith("-") and len(arg) > 1:
+            flag, has_colon, inline = arg.partition(":")
+            low = flag.lower()
+            if low == "-lp" or "-path".startswith(low) or "-literalpath".startswith(low):
+                return inline if has_colon else (args[idx + 1] if idx + 1 < len(args) else None)
+        else:
+            return arg
+    return None
+
+
+def apply_cd_target(target_raw: str | None, cwds: list[Path | None], *, shell: str, push: bool = False) -> list[Path | None] | None:
+    if target_raw is None:
+        return [Path.home()] if (shell == "bash" and not push) else None
+    if (push and _STACK_ROTATE_RE.match(target_raw)) or UNKNOWN in target_raw:
+        return [None]
+    return list(dict.fromkeys(normalize_shell_path(target_raw, shell=shell, cwd=c) for c in cwds))
 
 
 def check_bash_mv(args: list[str], state: CommandState) -> GuardDecision | None:
@@ -177,11 +236,9 @@ def check_bash_mv(args: list[str], state: CommandState) -> GuardDecision | None:
                 no_target_dir = True
             if "t" in flags:
                 rest = flags[flags.index("t") + 1 :]
-                if rest:
-                    target_dir = rest
-                else:
+                target_dir = rest if rest else (args[idx + 1] if idx + 1 < len(args) else UNKNOWN)
+                if not rest:
                     idx += 1
-                    target_dir = args[idx] if idx < len(args) else UNKNOWN
             elif flags.endswith("S"):
                 idx += 1
         elif not stop_flags and arg.startswith("--"):

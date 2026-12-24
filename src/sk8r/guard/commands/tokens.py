@@ -22,6 +22,7 @@ _BASH_OPERATOR = re.compile(r"[0-9]*[&]?>>?[|&]?|<<<|<<-?|[0-9]*<[>&]?|&&|\|\|?&
 _PS_OPERATOR = re.compile(r"[0-9*]?>>?(?:&[0-9])?|&&|\|\|?|[;&{}(),]")
 _NAME = re.compile(r"\{([A-Za-z_][\w:]*)\}|((?:[A-Za-z]+:)?[A-Za-z_]\w*)")
 _BRACE_DEFAULT = re.compile(r"\{([A-Za-z_]\w*):?-([^{}$`\\]*)\}")
+_BRACE_ASSIGN = re.compile(r"\{([A-Za-z_]\w*):?=[^}]*\}")
 _PS_TYPE_CAST = re.compile(r"\[[A-Za-z_][\w.\[\],]*\]")
 
 
@@ -133,6 +134,9 @@ class _TokenReader:
         if not self.powershell and (def_match := _BRACE_DEFAULT.match(self.text, self.at)):
             self.at = def_match.end()
             return f"{VARIABLE}{def_match[1]}{DEFAULT_SEP}{def_match[2]}{VARIABLE}"
+        if not self.powershell and (assign_match := _BRACE_ASSIGN.match(self.text, self.at)):
+            self.at = assign_match.end()
+            return f"{VARIABLE}{assign_match[1]}{DEFAULT_SEP}{UNKNOWN}{VARIABLE}"
         if match := _NAME.match(self.text, self.at):
             self.at = match.end()
             name = match[1] or match[2]

@@ -10,24 +10,27 @@ from __future__ import annotations
 from collections.abc import Iterable
 from pathlib import Path
 
-from sk8r.guard.commands.context import build_protected_context
-from sk8r.guard.commands.expand import expand_braces, expand_vars, find_matching_paren, initial_env
-from sk8r.guard.commands.find_handler import check_find
-from sk8r.guard.commands.flow import (
-    clone_state,
-    compute_next_cwds,
-    expand_stmt,
-    extract_cd_target,
-    extract_subshell_script,
-    handle_bash_assign_builtin,
+from sk8r.guard.commands.collect import (
+    BASH_ASSIGN_BUILTINS,
+    BASH_PREFIX_KEYWORDS,
+    BASH_STMT_SEPS,
+    CD_COMMANDS,
+    POPD_COMMANDS,
+    PS_COND_KEYWORDS,
+    PS_PREFIX_KEYWORDS,
+    PS_STMT_SEPS,
+    collect_env_and_cwds,
     is_safe_eval_nested,
-    merge_cwds,
-    merge_uncertain,
-    or_branch_exits,
-    record_created_dirs,
-    try_safe_mktemp_assign,
-    update_cwd,
+    is_safe_mktemp,
 )
+from sk8r.guard.commands.context import build_protected_context
+from sk8r.guard.commands.expand import (
+    expand_stmt_tokens,
+    find_matching_paren,
+    initial_env,
+    is_ps_literal_list,
+)
+from sk8r.guard.commands.find_handler import check_find
 from sk8r.guard.commands.handlers import (
     ASSIGN_RE,
     BASH_DELETE,
@@ -38,10 +41,13 @@ from sk8r.guard.commands.handlers import (
     MAX_CWDS,
     SHELLS,
     CommandState,
+    apply_cd_target,
     check_bash_mv,
     check_move,
     check_targets,
+    clone_state,
     cmd_name,
+    extract_cd_target,
     unclear_decision,
 )
 from sk8r.guard.commands.ps_handlers import (
@@ -49,33 +55,19 @@ from sk8r.guard.commands.ps_handlers import (
     PS_MOVE,
     PS_RENAME,
     check_ps_cmd,
-    eval_ps_assign,
+    eval_join_path,
     eval_ps_group,
+    split_ps_assign,
 )
-from sk8r.guard.commands.tokens import UNKNOWN, VARIABLE, Token, tokenize
-from sk8r.guard.commands.wrappers import unwrap_command
+from sk8r.guard.commands.tokens import UNKNOWN, Token, tokenize
+from sk8r.guard.commands.wrappers import (
+    check_unknown_command,
+    extract_subshell_script,
+    unwrap_command,
+)
 from sk8r.guard.models import GuardDecision
 
-_BASH_STMT_SEPS = frozenset({";", "\n", "&&", "||", "|", "|&", "&", "{", "}", "(", ")"})
-_PS_STMT_SEPS = frozenset({";", "\n", "&&", "||", "|", "&", "{", "}"})
-_BASH_PREFIX_KEYWORDS = frozenset({"if", "elif", "while", "until", "then", "else", "do", "done", "fi", "!", "coproc"})
-_PS_PREFIX_KEYWORDS = frozenset({"else", "try", "catch", "finally"})
-_PS_COND_KEYWORDS = frozenset({"if", "elseif", "while", "switch"})
-_CD_COMMANDS = frozenset({"cd", "chdir", "set-location", "sl", "pushd", "push-location"})
-_BASH_ASSIGN_BUILTINS = frozenset({"export", "readonly", "local", "typeset", "declare", "read", "mapfile", "readarray", "unset"})
 MAX_COMMAND_CHARS = 1_000_000
-
-
-def _check_subshell(name: str, args: list[str], state: CommandState, *, piped: bool, stdin_script: bool) -> GuardDecision | None:
-    if state.depth >= 4:
-        return unclear_decision("Nested shell command is too deep to verify.")
-    inner_shell, script = extract_subshell_script(name, args)
-    if script is None:
-        return unclear_decision(f"Commands passed on standard input to `{name}` are not clear.") if (piped or stdin_script) else None
-    if script == UNKNOWN:
-        return unclear_decision(f"The command passed to `{name}` is encoded or not clear.")
-    safe_script = script.replace(UNKNOWN, "$__sk8r_unknown__")
-    return _eval_script(safe_script, clone_state(state, "powershell" if inner_shell == "cmd" else inner_shell), inner_shell == "cmd")
 
 
 def _eval_nested(script: str, state: CommandState, *, same_shell: bool = False) -> GuardDecision | None:
@@ -90,29 +82,18 @@ def _eval_nested(script: str, state: CommandState, *, same_shell: bool = False) 
         state.depth -= 1
 
 
-def _dispatch(
-    name: str, args: list[str], sep: str, state: CommandState, piped: bool, cmd_mode: bool, stdin_script: bool
-) -> GuardDecision | None:
+def _dispatch(name: str, args: list[str], state: CommandState, piped: bool, cmd_mode: bool, stdin_script: bool) -> GuardDecision | None:
     powershell = state.shell == "powershell"
-    if name in _CD_COMMANDS:
-        update_cwd(extract_cd_target(args, shell=state.shell, cmd_mode=cmd_mode), sep, state, push=name in ("pushd", "push-location"))
-        return None
-    if name in ("popd", "pop-location"):
-        if state.dir_stack:
-            prev, popped = list(state.cwds), state.dir_stack.pop()
-            state.old_cwds, state.cwds = prev, merge_cwds(prev, popped, sep, max_cwds=MAX_CWDS, created_dirs=state.created_dirs)
-        else:
-            state.cwds = [None]
-        return None
-    if not powershell and name == "mkdir":
-        record_created_dirs(args, state)
-        return None
-    if not powershell and name in _BASH_ASSIGN_BUILTINS:
-        handle_bash_assign_builtin(name, args, state)
+    if name in CD_COMMANDS or name in POPD_COMMANDS or (not powershell and name in BASH_ASSIGN_BUILTINS):
         return None
     if not powershell and name == "eval":
         joined = " ".join(args[1:] if args and args[0] == "--" else args)
         return unclear_decision("The command passed to `eval` contains an unknown value.") if UNKNOWN in joined else (_eval_nested(joined, state, same_shell=True) if joined.strip() else None)
+    if not powershell and name == "trap":
+        pos = [] if any(a in ("-p", "-l") for a in args) else [a for a in args if not a.startswith("-")]
+        if not pos or pos[0] in ("", "-"):
+            return None
+        return unclear_decision("The command passed to `trap` contains an unknown value.") if UNKNOWN in pos[0] else _eval_nested(pos[0], state, same_shell=True)
     if powershell and name in ("iex", "invoke-expression"):
         ps_args = [a for a in args if a != "," and not a.startswith("-")]
         if not ps_args:
@@ -120,12 +101,20 @@ def _dispatch(
         joined = " ".join(ps_args)
         return unclear_decision("The command passed to `Invoke-Expression` contains an unknown value.") if UNKNOWN in joined else _eval_nested(joined, state, same_shell=True)
     if name in SHELLS:
-        return _check_subshell(name, args, state, piped=piped, stdin_script=stdin_script)
+        if state.depth >= 4:
+            return unclear_decision("Nested shell command is too deep to verify.")
+        inner_shell, script, chdir_seen = extract_subshell_script(name, args)
+        if script is None:
+            return unclear_decision(f"Commands passed on standard input to `{name}` are not clear.") if (piped or stdin_script) else None
+        if script == UNKNOWN:
+            return unclear_decision(f"The command passed to `{name}` is encoded or not clear.")
+        sub_state = clone_state(state, "powershell" if inner_shell == "cmd" else inner_shell, cwds=[None] if chdir_seen else state.cwds)
+        return _eval_script(script.replace(UNKNOWN, "$__sk8r_unknown__"), sub_state, inner_shell == "cmd")
     if cmd_mode:
         operands = [a for a in args if not (a.startswith("/") and "/" not in a[1:])]
         return check_targets(operands, state) if name in CMD_DELETE else (check_move(operands[:-1], operands[-1] if len(operands) >= 2 else None, state) if name in CMD_MOVE else None)
     if powershell:
-        return check_ps_cmd(name, args, state, piped=piped) if name in (PS_DELETE | PS_MOVE | PS_RENAME) else None
+        return check_ps_cmd(name, args, state, piped=piped) if name in (PS_DELETE | PS_MOVE | PS_RENAME) else check_unknown_command(name, args, powershell=True)
     if name in BASH_DELETE:
         operands, stop = [], False
         for arg in args:
@@ -136,104 +125,118 @@ def _dispatch(
         return check_targets(operands, state)
     if name in BASH_MOVE:
         return check_bash_mv(args, state)
-    return check_find(args, state, eval_script_fn=_eval_script, dispatch_fn=_dispatch) if name == "find" else None
+    if name == "find":
+        return check_find(args, state, eval_script_fn=_eval_script, dispatch_fn=lambda n, a, _s, st, p, cm, ss: _dispatch(n, a, st, p, cm, ss))
+    return check_unknown_command(name, args, powershell=False)
 
 
-def _eval_statement(tokens: list[Token], sep: str, state: CommandState, piped: bool, cmd_mode: bool) -> GuardDecision | None:
+def _eval_statement(tokens: list[Token], state: CommandState, piped: bool, cmd_mode: bool) -> tuple[GuardDecision | None, list[str]]:
     powershell = state.shell == "powershell"
     for tok in tokens:
         for nested in tok.nested:
             if (issue := _eval_nested(nested, state)) is not None:
-                return issue
-    if not powershell and try_safe_mktemp_assign(tokens, state):
-        return None
+                return issue, []
+    if (
+        not powershell
+        and len(tokens) == 1
+        and not tokens[0].operator
+        and (m := ASSIGN_RE.match(tokens[0].text))
+        and is_safe_mktemp([Token(m.group(2), nested=tokens[0].nested)])
+    ):
+        return None, []
     if not powershell and tokens and not tokens[0].operator and cmd_name(tokens[0].text, powershell=False) == "eval" and is_safe_eval_nested(tokens):
-        return None
-    if powershell and tokens and not tokens[0].operator and tokens[0].text.startswith(VARIABLE):
-        handled, issue = eval_ps_assign(tokens, sep, state, piped=piped, eval_stmt_fn=_eval_statement, eval_tokens_fn=_eval_tokens, clone_fn=clone_state)
-        if handled:
-            return issue
-    expanded_words, exp_issue, stdin_script = expand_stmt(tokens, state, cmd_mode=cmd_mode, eval_tokens_fn=_eval_tokens)
+        return None, []
+    if powershell and (parsed := split_ps_assign(tokens)) is not None:
+        _, op, rhs = parsed
+        if not rhs or is_ps_literal_list(rhs) or eval_join_path(rhs, state.env, state.cwds) is not None:
+            return None, []
+        if op == "=" and len(rhs) >= 2 and rhs[0].operator and rhs[0].text in ("(", "@(") and rhs[-1].operator and rhs[-1].text == ")":
+            return eval_ps_group(rhs[1:-1], state, _eval_tokens)[1], []
+        return _eval_statement(rhs, state, piped, False)
+    expanded_words, exp_issue, stdin_script = expand_stmt_tokens(
+        tokens, state.env, state.cwds, powershell=powershell, cmd_mode=cmd_mode,
+        eval_group_fn=lambda inner: eval_ps_group(inner, state, _eval_tokens),
+    )
     if exp_issue is not None or not expanded_words:
-        return exp_issue
-    if not powershell and len(expanded_words) == 1:
-        if match := ASSIGN_RE.match(expanded_words[0]):
-            state.env[match.group(1)] = (match.group(2),)
-            return None
-        if comp := COMPOUND_ASSIGN_RE.match(expanded_words[0]):
-            state.env[comp.group(1)] = (UNKNOWN,)
-            return None
-    cmd_words, wrap_issue = unwrap_command(expanded_words, state, eval_script_fn=_eval_script)
+        return (exp_issue if isinstance(exp_issue, GuardDecision) else None), []
+    if not powershell and len(expanded_words) == 1 and (ASSIGN_RE.match(expanded_words[0]) or COMPOUND_ASSIGN_RE.match(expanded_words[0])):
+        return None, []
+    cmd_words, wrap_issue, chdir_seen = unwrap_command(expanded_words, state, eval_script_fn=_eval_script)
     if wrap_issue is not None or not cmd_words:
-        return wrap_issue
+        return wrap_issue, []
     if state.depth > 0 and UNKNOWN in cmd_words[0]:
-        return unclear_decision("The nested command to execute contains an unknown value.")
-    return _dispatch(cmd_name(cmd_words[0], powershell=powershell or cmd_mode), cmd_words[1:], sep, state, piped, cmd_mode, stdin_script)
+        return unclear_decision("The nested command to execute contains an unknown value."), []
+    run_state = CommandState(state.shell, state.ctx, [None], state.env, state.depth, state.budget) if chdir_seen else state
+    return _dispatch(cmd_name(cmd_words[0], powershell=powershell or cmd_mode), cmd_words[1:], run_state, piped, cmd_mode, stdin_script), cmd_words
+
+
+def _step_and_chain(
+    cmd_words: list[str], base_cwds: list[Path | None], chain_cwds: list[Path | None] | None,
+    chain_old: list[Path | None], chain_stack: list[list[Path | None]], *, shell: str, cmd_mode: bool,
+) -> tuple[list[Path | None] | None, list[Path | None]]:
+    if not cmd_words:
+        return chain_cwds, chain_old
+    name = cmd_name(cmd_words[0], powershell=(shell == "powershell") or cmd_mode)
+    cur = base_cwds if chain_cwds is None else chain_cwds
+    if name in POPD_COMMANDS:
+        return (chain_stack.pop() if chain_stack else [None]), cur
+    if name not in CD_COMMANDS:
+        return chain_cwds, chain_old
+    push = name in ("pushd", "push-location")
+    target = extract_cd_target(cmd_words[1:], shell=shell, cmd_mode=cmd_mode)
+    if target == "-":
+        return list(chain_old), cur
+    nxt = apply_cd_target(target, cur, shell=shell, push=push)
+    if nxt is None:
+        return chain_cwds, chain_old
+    if push:
+        chain_stack.append(list(cur))
+    return (nxt if len(nxt) <= MAX_CWDS else [None]), cur
 
 
 def _eval_tokens(tokens: list[Token], state: CommandState, cmd_mode: bool) -> GuardDecision | None:
     powershell = state.shell == "powershell"
-    seps, prefixes = (_PS_STMT_SEPS, _PS_PREFIX_KEYWORDS) if powershell else (_BASH_STMT_SEPS, _BASH_PREFIX_KEYWORDS)
-    idx, piped, ps_open_block = 0, False, False
-    and_entry: tuple[list[Path | None], dict[str, tuple[str, ...]]] | None = None
-    block_stack: list[tuple[list[Path | None], dict[str, tuple[str, ...]]]] = []
+    seps, prefixes = (PS_STMT_SEPS, PS_PREFIX_KEYWORDS) if powershell else (BASH_STMT_SEPS, BASH_PREFIX_KEYWORDS)
+    state.env, all_cwds = collect_env_and_cwds(tokens, state, cmd_mode=cmd_mode)
+    state.cwds = all_cwds
+    idx, piped = 0, False
+    chain_cwds: list[Path | None] | None = None
+    chain_old: list[Path | None] = [None]
+    chain_stack: list[list[Path | None]] = []
     while idx < len(tokens):
         if tokens[idx].operator:
-            op = tokens[idx].text
+            op, chain_cwds, chain_old, chain_stack = tokens[idx].text, None, list[Path | None]([None]), []
             if not powershell and op == "(":
                 end = find_matching_paren(tokens, idx)
-                if (issue := _eval_tokens(tokens[idx + 1 : end], clone_state(state), cmd_mode)) is not None:
+                if end > idx + 1 and (issue := _eval_tokens(tokens[idx + 1 : end], clone_state(state), cmd_mode)) is not None:
                     return issue
                 idx, piped = end + 1, False
                 continue
-            if powershell and op == "{" and ps_open_block:
-                block_stack.append((list(state.cwds), dict(state.env)))
-                ps_open_block = False
-            elif powershell and op == "}" and block_stack:
-                merge_uncertain(state, *block_stack.pop())
             piped, idx = op in ("|", "|&"), idx + 1
             continue
         while idx < len(tokens) and not tokens[idx].operator and (tokens[idx].text.lower() if powershell else tokens[idx].text) in prefixes:
-            kw = tokens[idx].text.lower() if powershell else tokens[idx].text
-            if not powershell and kw in ("if", "while", "until"):
-                block_stack.append((list(state.cwds), dict(state.env)))
-            elif not powershell and kw in ("fi", "done") and block_stack:
-                merge_uncertain(state, *block_stack.pop())
-            elif powershell and kw in ("else", "try", "catch", "finally"):
-                ps_open_block = True
-            idx += 1
+            kw, chain_cwds, chain_old, chain_stack = (tokens[idx].text.lower() if powershell else tokens[idx].text), None, list[Path | None]([None]), []
+            idx += 2 if kw in ("function", "filter") else 1
         if idx >= len(tokens) or tokens[idx].operator:
             continue
-        if not powershell and tokens[idx].text == "case":
-            block_stack.append((list(state.cwds), dict(state.env)))
-        elif not powershell and tokens[idx].text == "esac" and block_stack:
-            merge_uncertain(state, *block_stack.pop())
+        head = tokens[idx].text.lower() if powershell else tokens[idx].text
+        if not powershell and head in ("for", "case"):
+            chain_cwds, chain_old, chain_stack = None, [None], []
+            while idx < len(tokens) and not (tokens[idx].operator and tokens[idx].text in seps):
+                for nested in tokens[idx].nested:
+                    if (issue := _eval_nested(nested, state)) is not None:
+                        return issue
+                idx += 1
             idx += 1
             continue
-        if not powershell and tokens[idx].text == "for" and idx + 3 < len(tokens) and tokens[idx + 2].text == "in":
-            block_stack.append((list(state.cwds), dict(state.env)))
-            var_name, idx, vals = tokens[idx + 1].text, idx + 3, []
-            while idx < len(tokens) and not tokens[idx].operator:
-                for item in expand_vars(tokens[idx].text, state.env, state.cwds, powershell=False):
-                    vals.extend(expand_braces(item) if tokens[idx].has_brace else (item,))
-                idx += 1
-            state.env[var_name] = tuple(vals) or (UNKNOWN,)
-            continue
-        if powershell and tokens[idx].text.lower() == "foreach" and idx + 1 < len(tokens) and tokens[idx + 1].text == "(":
-            ps_open_block, end = True, find_matching_paren(tokens, idx + 1)
+        if powershell and head in (PS_COND_KEYWORDS | {"foreach"}) and idx + 1 < len(tokens) and tokens[idx + 1].text == "(":
+            chain_cwds, chain_old, chain_stack = None, [None], []
+            end = find_matching_paren(tokens, idx + 1)
             inner = tokens[idx + 2 : end]
-            var_name = inner[0].text.strip(VARIABLE).lower() if inner else ""
-            in_idx = next((i for i, t in enumerate(inner) if not t.operator and t.text.lower() == "in"), -1)
-            vals, issue = eval_ps_group(inner[in_idx + 1 :] if in_idx >= 0 else [], state, _eval_tokens, clone_state)
-            if issue is not None:
-                return issue
-            if var_name:
-                state.env[var_name] = tuple(vals) or (UNKNOWN,)
-            idx = end + 1
-            continue
-        if powershell and tokens[idx].text.lower() in _PS_COND_KEYWORDS and idx + 1 < len(tokens) and tokens[idx + 1].text == "(":
-            ps_open_block, end = True, find_matching_paren(tokens, idx + 1)
-            if (issue := eval_ps_group(tokens[idx + 2 : end], state, _eval_tokens, clone_state)[1]) is not None:
+            if head == "foreach":
+                in_idx = next((i for i, t in enumerate(inner) if not t.operator and t.text.lower() == "in"), -1)
+                inner = inner[in_idx + 1 :] if in_idx >= 0 else []
+            if (issue := eval_ps_group(inner, state, _eval_tokens)[1]) is not None:
                 return issue
             idx = end + 1
             continue
@@ -250,28 +253,15 @@ def _eval_tokens(tokens: list[Token], state: CommandState, cmd_mode: bool) -> Gu
             idx += 1
         sep = tokens[idx].text if idx < len(tokens) else ""
         if stmt:
-            if sep == "&&" and and_entry is None:
-                and_entry = (list(state.cwds), dict(state.env))
-            sub_target = clone_state(state) if sep in ("|", "|&", "&") else state
-            pending_or: list[Path | None] | None = None
-            if sep == "||" and not stmt[0].operator and cmd_name(stmt[0].text, powershell=powershell) in _CD_COMMANDS:
-                preview, _, _ = expand_stmt(stmt, state, cmd_mode=cmd_mode, eval_tokens_fn=_eval_tokens)
-                target = extract_cd_target(preview[1:], shell=state.shell, cmd_mode=cmd_mode)
-                pending_or = compute_next_cwds(target, shell=state.shell, cwds=state.cwds, old_cwds=state.old_cwds, push=cmd_name(stmt[0].text, powershell=powershell) in ("pushd", "push-location"))
-            if (issue := _eval_statement(stmt, sep, sub_target, piped, cmd_mode)) is not None:
+            stmt_state = CommandState(state.shell, state.ctx, all_cwds if chain_cwds is None else chain_cwds, state.env, state.depth, state.budget)
+            issue, cmd_words = _eval_statement(stmt, stmt_state, piped, cmd_mode)
+            if issue is not None:
                 return issue
-            if pending_or is not None and or_branch_exits(tokens, idx + 1, powershell=powershell):
-                state.old_cwds, state.cwds = list(state.cwds), (pending_or if len(pending_or) <= MAX_CWDS else [None])
-            if sep != "&&" and and_entry is not None:
-                merge_uncertain(state, *and_entry)
-                and_entry = None
-        if powershell and sep == "}" and block_stack:
-            merge_uncertain(state, *block_stack.pop())
+            if sep == "&&":
+                chain_cwds, chain_old = _step_and_chain(cmd_words, all_cwds, chain_cwds, chain_old, chain_stack, shell=state.shell, cmd_mode=cmd_mode)
+            else:
+                chain_cwds, chain_old, chain_stack = None, [None], []
         piped, idx = sep in ("|", "|&"), idx + (1 if idx < len(tokens) else 0)
-    if and_entry is not None:
-        merge_uncertain(state, *and_entry)
-    while block_stack:
-        merge_uncertain(state, *block_stack.pop())
     return None
 
 

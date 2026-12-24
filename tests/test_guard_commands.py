@@ -121,7 +121,7 @@ class GuardCommandsTests(unittest.TestCase):
             ("sh -c 'rm -rf sk8r.toml'", "protected_command_target"),
             ("find . -delete", "protected_command_target"),
             ("find . -name '*.md' -exec rm -f {} +", "protected_command_target"),
-            ("cd missing; rm -rf *", "protected_command_target"),
+            ("cd missing; rm -rf *", "unclear_command_target"),
             ("for f in a.log sk8r.toml; do rm \"$f\"; done", "protected_command_target"),
             ("rm \"$UNKNOWN\"", "unclear_command_target"),
             ("rm \"$name/build\"", "unclear_command_target"),

@@ -29,7 +29,7 @@ class ProtectedContext:
     temp_root: Path
     project_in_temp: bool
     home_dir: Path = field(default_factory=lambda: Path.home().resolve(strict=False))
-    dir_cache: dict[str, tuple[Path, ...] | None] = field(default_factory=dict, compare=False, hash=False)
+    dir_cache: dict[str, tuple[tuple[str, bool, bool], ...] | None] = field(default_factory=dict, compare=False, hash=False)
     resolve_cache: dict[str, Path] = field(default_factory=dict, compare=False, hash=False)
 
 
@@ -49,24 +49,18 @@ def same_path(left: Path, right: Path) -> bool:
 
 def is_ancestor(ancestor: Path, descendant: Path) -> bool:
     anc_key = _norm_key(ancestor)
-    if anc_key == _norm_key(descendant):
+    if anc_key == _norm_key(descendant) or any(_norm_key(p) == anc_key for p in descendant.parents):
         return True
-    if any(_norm_key(parent) == anc_key for parent in descendant.parents):
-        return True
-    if same_path(ancestor, descendant):
-        return True
-    return any(same_path(ancestor, parent) for parent in descendant.parents)
+    return same_path(ancestor, descendant) or any(same_path(ancestor, p) for p in descendant.parents)
 
 
 def strip_extended_prefix(raw: str) -> str:
     if os.name != "nt":
         return raw
-    normalized = raw.replace("/", "\\")
-    if normalized[:8].upper() == "\\\\?\\UNC\\":
-        return "\\\\" + normalized[8:]
-    if normalized.startswith("\\\\?\\"):
-        return normalized[4:]
-    return raw
+    norm = raw.replace("/", "\\")
+    if norm[:8].upper() == "\\\\?\\UNC\\":
+        return "\\\\" + norm[8:]
+    return norm[4:] if norm.startswith("\\\\?\\") else raw
 
 
 def _strip_fs_provider(raw: str) -> tuple[str, bool]:
@@ -86,32 +80,27 @@ def is_non_fs_provider(raw: str) -> bool:
     return match is not None and len(match.group(1)) >= 2
 
 
+def _read_text_quiet(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
 def _collect_git_dirs(root: Path) -> tuple[Path, ...]:
     dot_git = root / ".git"
     found: list[Path] = [dot_git]
     if dot_git.is_file() and not dot_git.is_symlink():
-        try:
-            text = dot_git.read_text(encoding="utf-8").strip()
-        except OSError:
-            text = ""
+        text = _read_text_quiet(dot_git)
         if text.lower().startswith("gitdir:"):
             raw_dir = text.split(":", 1)[1].strip()
             gitdir = Path(raw_dir)
-            if not gitdir.is_absolute():
-                gitdir = root / gitdir
-            gitdir_resolved = gitdir.resolve(strict=False)
+            gitdir_resolved = (gitdir if gitdir.is_absolute() else root / gitdir).resolve(strict=False)
             found.append(gitdir_resolved)
             commondir_file = gitdir_resolved / "commondir"
-            if commondir_file.is_file():
-                try:
-                    raw_common = commondir_file.read_text(encoding="utf-8").strip()
-                except OSError:
-                    raw_common = ""
-                if raw_common:
-                    common = Path(raw_common)
-                    if not common.is_absolute():
-                        common = gitdir_resolved / common
-                    found.append(common.resolve(strict=False))
+            if commondir_file.is_file() and (raw_common := _read_text_quiet(commondir_file)):
+                common = Path(raw_common)
+                found.append((common if common.is_absolute() else gitdir_resolved / common).resolve(strict=False))
     deduped: list[Path] = []
     for item in found:
         if not any(same_path(item, existing) for existing in deduped):
@@ -121,17 +110,11 @@ def _collect_git_dirs(root: Path) -> tuple[Path, ...]:
 
 def _find_project_root(start: Path) -> Path | None:
     resolved = start.resolve(strict=False)
-    for folder in (resolved, *resolved.parents):
-        if os.path.lexists(folder / "sk8r.toml") or os.path.lexists(folder / ".git"):
-            return folder
-    return None
+    return next((f for f in (resolved, *resolved.parents) if os.path.lexists(f / "sk8r.toml") or os.path.lexists(f / ".git")), None)
 
 
 def build_protected_context(
-    cwd: Path,
-    *,
-    project_root: Path | None = None,
-    protected_files: Iterable[str] = (),
+    cwd: Path, *, project_root: Path | None = None, protected_files: Iterable[str] = ()
 ) -> ProtectedContext:
     root = (
         Path(strip_extended_prefix(str(project_root))).resolve(strict=False)
@@ -141,10 +124,7 @@ def build_protected_context(
     temp_root = Path(tempfile.gettempdir()).resolve(strict=False)
     if root is None:
         return ProtectedContext(None, (), (), (), temp_root, False)
-
-    git_dirs = _collect_git_dirs(root)
-    agreement = read_agreement_name(root)
-    names = dict.fromkeys(("sk8r.toml", agreement, *protected_files))
+    names = dict.fromkeys(("sk8r.toml", read_agreement_name(root), *protected_files))
     files: list[Path] = []
     holders: list[Path] = [root]
     for name in names:
@@ -158,14 +138,7 @@ def build_protected_context(
             if not any(same_path(current, item) for item in holders):
                 holders.append(current)
             current = current.parent
-    return ProtectedContext(
-        project_root=root,
-        git_dirs=git_dirs,
-        protected_files=tuple(files),
-        protected_holders=tuple(holders),
-        temp_root=temp_root,
-        project_in_temp=is_ancestor(temp_root, root),
-    )
+    return ProtectedContext(root, _collect_git_dirs(root), tuple(files), tuple(holders), temp_root, is_ancestor(temp_root, root))
 
 
 def normalize_shell_path(raw: str, *, shell: str, cwd: Path | None) -> Path | None:
@@ -179,20 +152,15 @@ def normalize_shell_path(raw: str, *, shell: str, cwd: Path | None) -> Path | No
     text = strip_extended_prefix(text)
     if text == "~" or text.startswith(("~/", "~\\")):
         rest = text[2:] if len(text) > 2 else ""
-        base = Path.home()
-        return base / rest if rest else base
+        return (Path.home() / rest) if rest else Path.home()
     if os.name == "nt" and shell == "bash":
         if text == "/tmp" or text.startswith("/tmp/"):
             rest = text[5:] if len(text) > 5 else ""
-            base = Path(tempfile.gettempdir())
-            return base / rest if rest else base
+            return (Path(tempfile.gettempdir()) / rest) if rest else Path(tempfile.gettempdir())
         if match := _BASH_DRIVE_RE.match(text):
-            drive = match.group(1).upper()
             rest = (match.group(2) or "").replace("/", "\\")
-            return Path(f"{drive}:\\{rest}")
+            return Path(f"{match.group(1).upper()}:\\{rest}")
     candidate = Path(text)
     if candidate.is_absolute():
         return Path(os.path.normpath(str(candidate)))
-    if cwd is None:
-        return None
-    return Path(os.path.normpath(str(cwd / candidate)))
+    return None if cwd is None else Path(os.path.normpath(str(cwd / candidate)))

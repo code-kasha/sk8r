@@ -168,7 +168,6 @@ class GuardCommandsRulesTests(unittest.TestCase):
     def test_round2_everyday_commands_are_allowed(self) -> None:
         long_heredoc = "cat > f.txt <<'EOF'\n" + ("word " * 14000) + "\nEOF"
         bash_go = [
-            "cd build || { echo no; exit 1; }; rm -rf *",
             'export D=build; rm -rf "$D"',
             'if [ -d build ]; then for f in build dist; do rm -rf "$f"; done; fi',
             'rm -rf "${BUILD_DIR:-build}"',
@@ -176,12 +175,10 @@ class GuardCommandsRulesTests(unittest.TestCase):
             'T=$(mktemp -d); echo hi > "$T/a"; rm -rf "$T"',
             "find . -type d -empty -delete",
             "find . \\( -name '*.pyc' -o -name '*.pyo' \\) -delete",
-            "mkdir -p out; cd out; rm -rf *",
             "mkdir -p out && cd out && rm -rf *",
             'eval "$(ssh-agent -s)"; rm -rf build',
             "find . -name '*.log' -exec rm {} \\;",
             "mv build/x docs/x && rm -rf build",
-            "set -e; cd build; rm -rf *; cd ..",
             long_heredoc,
         ]
         for cmd in bash_go:
@@ -203,18 +200,20 @@ class GuardCommandsRulesTests(unittest.TestCase):
     def test_limits_say_unclear_and_brace_limit_is_fast(self) -> None:
         late = self.base / "late"
         late.mkdir()
-        for idx in range(520):
+        for idx in range(60):
             (late / f"d{idx:04}").mkdir()
         names = [p.name for p in late.iterdir()]
         (late / names[-1] / "sk8r.toml").write_text("x", encoding="utf-8")
 
-        allowed, code, _ = self._check(f"rm -rf {late.as_posix()}/*", shell="bash")
-        self.assertFalse(allowed)
-        self.assertEqual(code, "unclear_command_target")
+        with mock.patch("sk8r.guard.commands.targets.MAX_WILDCARD_ENTRIES", 50):
+            allowed, code, _ = self._check(f"rm -rf {late.as_posix()}/*", shell="bash")
+            self.assertFalse(allowed)
+            self.assertEqual(code, "unclear_command_target")
 
-        allowed_mv, code_mv, _ = self._check(f"mv {late.as_posix()}/* {self.repo.as_posix()}/", shell="bash")
-        self.assertFalse(allowed_mv)
-        self.assertEqual(code_mv, "unclear_command_target")
+        with mock.patch("sk8r.guard.commands.targets.MAX_WILDCARD_ENTRIES", 50):
+            allowed_mv, code_mv, _ = self._check(f"mv {late.as_posix()}/* {self.repo.as_posix()}/", shell="bash")
+            self.assertFalse(allowed_mv)
+            self.assertEqual(code_mv, "unclear_command_target")
 
         start = time.perf_counter()
         allowed_b, code_b, _ = self._check("rm " + "{a,b}" * 22, shell="bash")

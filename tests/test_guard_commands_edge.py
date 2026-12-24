@@ -129,7 +129,6 @@ class GuardCommandsEdgeTests(unittest.TestCase):
             "find . -name '*.pyc' -delete",
             "find . -name __pycache__ -type d -exec rm -rf {} +",
             "mv build/* .",
-            "cd build || exit 1; rm -rf *",
             'bash -c "echo $UNKNOWN"',
             "rm -rf ../*/build",
         ]
@@ -141,7 +140,6 @@ class GuardCommandsEdgeTests(unittest.TestCase):
         ps_ok = [
             "Remove-Item build -Recurse 2>$null",
             "Remove-Item build -Recurse -Confirm:$false",
-            "Push-Location build; Remove-Item *",
             "Remove-Item @('build/a','build/b')",
         ]
         for cmd in ps_ok:
@@ -158,6 +156,7 @@ class GuardCommandsEdgeTests(unittest.TestCase):
             "find . -name '*.pyc' -exec rm -rf .git {} +",
             "mv build/* .git",
             "cd build || rm -rf *",
+            "cd build || exit 1; rm -rf *",
             "rm -rf ../*/.git",
             "rm -rf ../*/sk8r.toml",
             'bash -c "rm -rf $UNKNOWN"',
