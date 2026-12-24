@@ -22,7 +22,7 @@ your decisions in your project, so a fresh chat, a teammate or a different model
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Git](https://git-scm.com/downloads). Then, in a
 practice project, ask your AI:
 
-> Run `uvx --from git+https://github.com/code-kasha/sk8r@v0.4.1 sk8r docs read using/setup.md`, follow it, and show me
+> Run `uvx --from git+https://github.com/code-kasha/sk8r@v0.5.0 sk8r docs read using/setup.md`, follow it, and show me
 > the plan before you change anything.
 
 This runs sk8r 2.0 without replacing an installed 1.x. Setup shows a plan first and changes nothing until you apply it.
@@ -34,10 +34,8 @@ This runs sk8r 2.0 without replacing an installed 1.x. Setup shows a plan first 
 - **Local.** There's no account or server. Your chat's AI does see the files it reads, so keep passwords out of your notes.
 - **Reversible.** sk8r backs up a file before changing it, and `sk8r undo` can bring the earlier version back.
 - **AI tools.** sk8r works with Claude Code, Codex, Google Antigravity and OpenCode.
-- **Guard (a helmet, not a wall).** In Claude Code, the guard checks file edits before they happen, stops usual
-  delete/move commands aimed at your project or its Git history, and tells your AI to alert you if a command changes
-  project rules. Codex, Antigravity and OpenCode currently check file edits only. Scripts or unusual commands can still
-  bypass the guard, so watch what your AI runs and keep backups outside the project.
+- **Guard: a helmet, not a wall.** It checks file edits in all four AI tools. In Claude Code, it also stops common
+  commands that would delete or move your project. A script can still get past it, so keep a backup outside the project.
 - **Private files.** sk8r's checks help keep your private notes out of shared repositories.
 
 ## Learn more
