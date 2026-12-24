@@ -33,8 +33,8 @@ This runs sk8r 2.0 without replacing an installed 1.x. Setup shows a plan first 
   the settings.
 - **Local.** There's no account or server. Your chat's AI does see the files it reads, so keep passwords out of your notes.
 - **Reversible.** sk8r backs up a file before changing it, and `sk8r undo` can bring the earlier version back.
-- **AI tools.** Release 0.4.0 works with Google Antigravity. Claude Code and Codex support is built and comes with the
-  next release, along with checks that keep private files out of shared repositories.
+- **AI tools.** Release 0.4.0 works with Google Antigravity. Claude Code, Codex and OpenCode support is built and comes
+  with the next release, along with checks that keep private files out of shared repositories.
 
 ## Learn more
 
