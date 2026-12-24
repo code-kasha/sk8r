@@ -36,7 +36,7 @@ Before Claude uses `Write`, `Edit` or `NotebookEdit`, the hook checks:
 
 - the model is an active teammate in the committed `sk8r.toml`
 - the file isn't `sk8r.toml`, the agreement file, or a `never_create` match
-- the file isn't Claude Code's project settings or the sk8r skill, because changing those could switch the check off
+- the file isn't a guard file: the project settings, hooks, plugins or sk8r skills of Claude Code, Codex, Antigravity or OpenCode. Changing those could switch a check off
 
 A denied edit tells Claude why, and usually what to do next. When an edit passes, Claude Code's normal permission prompts still apply.
 

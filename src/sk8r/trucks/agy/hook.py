@@ -15,7 +15,7 @@ from typing import Any, TextIO
 
 from sk8r.core.errors import UnsafePathError
 from sk8r.guard import GuardDecision, check_guard
-from sk8r.trucks._guard_files import is_same_file
+from sk8r.trucks._guard_files import is_guard_file, is_same_file
 from sk8r.trucks._session_context import session_summary
 from sk8r.trucks.agy.assets import PLUGIN_REL_DIR
 from sk8r.trucks.agy.hook_paths import (
@@ -96,6 +96,11 @@ def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
     for protected in filter(None, ("sk8r.toml", decision.agreement_path)):
         if is_same_file(project_root / target_path, project_root, protected):
             return {"decision": "deny", "reason": f"sk8r: {target_path} is the owner-managed {protected}."}
+    if is_guard_file(project_root, target_path):
+        return {
+            "decision": "deny",
+            "reason": f"sk8r: {target_path} can switch off a sk8r guard. Ask the user to make this change.",
+        }
     if is_auto:
         return {
             "decision": "ask",

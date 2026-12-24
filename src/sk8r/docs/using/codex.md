@@ -37,6 +37,9 @@ configuration, then review and trust the two hook definitions in Codex. Use `/ho
 the CLI or **Settings > Hooks** in the desktop app.
 [Codex hook trust](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks)
 
+Before a patch, the hook also refuses changes to the guard files of Codex, Claude Code, Antigravity
+and OpenCode. Make those changes yourself.
+
 ## Work across sessions
 
 When a supported session opens, the hook surfaces the current Pulse and how many

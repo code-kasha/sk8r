@@ -38,6 +38,7 @@ Local setup (`--mode local`) writes no OpenCode project files.
   - the active model matches an active teammate's `model` value in the committed `sk8r.toml`
   - the target is not `sk8r.toml`, the agreement file, a `never_create` match, or a hard-linked / non-regular file
   - the target is not under `.opencode/plugin/`, `.opencode/plugins/`, `.opencode/skills/sk8r/`, or any `opencode.json` / `opencode.jsonc` file at any depth
+  - the target is not a guard file of Claude Code, Codex or Antigravity
 - When an edit passes, OpenCode's own permission prompts still apply.
 
 ## What it doesn't cover

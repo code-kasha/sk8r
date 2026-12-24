@@ -36,7 +36,8 @@ run its hook in the client’s environment before relying on it.
 ## What to expect in a session
 
 For covered file-edit tools, the hook denies writes when it cannot determine a single safe target or the client
-omits the model identity. It also denies writes to the installed plugin directory and checks
+omits the model identity. It also denies writes to the installed plugin directory and to the guard files
+of Claude Code, Codex and OpenCode, and checks
 named models against the project’s active teammates. When the client explicitly reports
 `auto`, a write that passes the path and policy checks still needs approval.
 

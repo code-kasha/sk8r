@@ -41,7 +41,6 @@ print(connection.run_command("claude-info", ()))
 | `WriteTarget` | `targets.py` | CLAUDE-D4 |
 | `find_session_root` | `targets.py` | CLAUDE-D4 |
 | `resolve_write_target` | `targets.py` | CLAUDE-D4 |
-| `is_same_file` | `targets.py` | CLAUDE-D3 |
 | `handle_pre_tool_use` | `hook.py` | CLAUDE-D3, Q1, Q2 |
 | `handle_session_start` | `hook.py` | CLAUDE-D5 |
 | `main` | `hook.py` | CLAUDE-D2, Q3 |
@@ -70,8 +69,8 @@ print(connection.run_command("claude-info", ()))
 
 ### CLAUDE-D3: Deny through the guard, and never approve on the user's behalf
 
-- **Where:** `hook.py` (`handle_pre_tool_use`), `targets.py` (`is_same_file`).
-- **Chosen design:** The hook covers `Write`, `Edit` and `NotebookEdit`. It denies a write when the target or model is missing, when the model isn't an active teammate, or when the path is protected by policy. It also protects both project settings files and the sk8r skill, because an agent could use them to switch the guard off. Hard links to any of these files count as the files themselves. When the check passes, the hook returns `{}`, so the user's normal permission prompts still apply. `[Tested: test_claude_hook_checks_model_and_protected_paths]` `[Tested: test_claude_hook_protects_guard_files_behind_links]` `[Tested: test_claude_hook_denies_unverifiable_targets]`
+- **Where:** `hook.py` (`handle_pre_tool_use`), `trucks/_guard_files.py` (`is_guard_file`, `is_same_file`).
+- **Chosen design:** The hook covers `Write`, `Edit` and `NotebookEdit`. It denies a write when the target or model is missing, when the model isn't an active teammate, or when the path is protected by policy. It also protects the guard files of every tool (GUARD-D7 in [guard.md](../guard.md)), because an agent could use them to switch a guard off. Hard links to any of these files count as the files themselves. When the check passes, the hook returns `{}`, so the user's normal permission prompts still apply. `[Tested: test_claude_hook_checks_model_and_protected_paths]` `[Tested: test_claude_hook_protects_guard_files_behind_links]` `[Tested: test_claude_hook_denies_unverifiable_targets]`
 - **Ruled out:** Returning `permissionDecision: "allow"`, which would skip the user's prompts. Parsing shell commands, which can't be done reliably.
 - **Limits & failure modes:** Shell commands and MCP tools can still write files. Hard links to `never_create` files aren't detected, and neither is a hard link outside the project to its agreement file.
 

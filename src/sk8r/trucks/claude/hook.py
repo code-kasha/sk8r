@@ -17,19 +17,14 @@ from sk8r.core.records.models import sanitize_display_text
 from sk8r.guard.baseline import format_leads
 from sk8r.guard.policy.loader import is_active_member, load_agent_policy
 from sk8r.guard.policy.paths import evaluate_target_path
+from sk8r.trucks._guard_files import is_guard_file, is_same_file
 from sk8r.trucks.agy.hook import handle_session_start as shared_session_start
 from sk8r.trucks.claude.config import (
     AFTER_TOOL_EVENTS,
-    LOCAL_SETTINGS_PATH,
-    MANAGED_FILES,
-    SETTINGS_PATH,
     SHELL_TOOLS,
-    SKILL_DIR,
 )
 from sk8r.trucks.claude.targets import (
-    WriteTarget,
     find_session_root,
-    is_same_file,
     resolve_write_target,
 )
 
@@ -47,16 +42,6 @@ def _deny(*parts: str | None) -> dict[str, Any]:
             "permissionDecisionReason": f"sk8r: {sanitize_display_text(reason)[:_MAX_REASON_CHARS]}",
         }
     }
-
-
-def _is_managed_config(target: WriteTarget) -> bool:
-    key = target.relative_path.casefold()
-    skill_dir = SKILL_DIR.casefold()
-    return (
-        key in (SETTINGS_PATH, LOCAL_SETTINGS_PATH, skill_dir)
-        or key.startswith(f"{skill_dir}/")
-        or any(is_same_file(target.path, target.root, name) for name in MANAGED_FILES)
-    )
 
 
 def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
@@ -106,7 +91,7 @@ def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
     for protected in ("sk8r.toml", policy.agreement):
         if is_same_file(target.path, target.root, protected):
             return _deny(f"{target.relative_path} is the owner-managed {protected}.")
-    if _is_managed_config(target):
+    if is_guard_file(target.root, target.relative_path):
         return _deny(
             f"{target.relative_path} can switch off the sk8r guard, so agents cannot edit it.",
             "Show the user the change and ask them to make it.",
