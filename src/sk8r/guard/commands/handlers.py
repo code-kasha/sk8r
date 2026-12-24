@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -47,6 +47,8 @@ class CommandState:
     depth: int = 0
     budget: list[int] = field(default_factory=lambda: [0])
     chain_is_certain: bool = True
+    exported: dict[str, bool] = field(default_factory=dict)
+    prefix: tuple[str, ...] = ()
 
 
 def clone_state(
@@ -55,6 +57,7 @@ def clone_state(
     return replace(
         state, shell=state.shell if shell is None else shell,
         cwds=list(state.cwds if cwds is None else cwds), env=dict(state.env), depth=state.depth + 1,
+        exported=dict(state.exported), prefix=(),
     )
 
 

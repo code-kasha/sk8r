@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -173,6 +173,7 @@ def normalize_shell_path(raw: str, *, shell: str, cwd: Path | None) -> Path | No
         text, is_fs = _strip_fs_provider(text)
         if not is_fs and (m := _PS_PROVIDER_RE.match(text)) and len(m.group(1)) >= 2:
             return None
+        text = text if os.name == "nt" else text.replace("\\", "/")
     text = strip_extended_prefix(text)
     if text == "~" or text.startswith(("~/", "~\\")):
         return (Path.home() / text[2:]) if len(text) > 2 else Path.home()

@@ -1,12 +1,17 @@
 """
 Written by: Claude Opus 5.6, Gemini 4 Neon
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
 """
 
 from __future__ import annotations
 
+import re
+
+_ANSI_CODE_RE = re.compile(r"([0-7]{1,3})|x([0-9A-Fa-f]{1,2})|[uU]([0-9A-Fa-f]{1,8})")
+_MEMBER_RE = re.compile(r"(?:\.[A-Za-z_]\w*)+|(?=\[)")
+_FOLDER_MEMBERS = frozenset({".path", ".providerpath"})
 _ANSI_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", "'": "'"}
 
 
@@ -17,12 +22,25 @@ def read_ansi_c_quoted(text: str, at: int) -> tuple[str, int]:
         if ch == "'":
             return "".join(parts), at + 1
         if ch == "\\" and at + 1 < len(text):
+            if code := _ANSI_CODE_RE.match(text, at + 1):
+                digits, base = (code[1], 8) if code[1] else (code[2] or code[3], 16)
+                parts.append(chr(min(int(digits, base), 0x10FFFF)))
+                at = code.end()
+                continue
             parts.append(_ANSI_ESCAPES.get(text[at + 1], text[at + 1]))
             at += 2
         else:
             parts.append(ch)
             at += 1
     return "".join(parts), at
+
+
+def read_member(variable: str, text: str, at: int, *, unknown: str) -> tuple[str, int]:
+    if not (match := _MEMBER_RE.match(text, at)):
+        return variable, at
+    if variable.strip(variable[:1]) == "pwd" and match[0].lower() in _FOLDER_MEMBERS:
+        return variable, match.end()
+    return unknown, match.end()
 
 
 def scan_nested_in_body(body: str, *, powershell: bool) -> list[str]:

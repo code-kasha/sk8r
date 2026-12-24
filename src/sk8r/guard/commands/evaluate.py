@@ -12,6 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from sk8r.guard.commands import (
+    child_env,
     collect,
     context,
     expand,
@@ -66,7 +67,7 @@ def _dispatch(
             return unclear_decision("Nested shell command is too deep to verify.")
         inner_shell, script, chdir_seen = wrappers.extract_subshell_script(name, args)
         if script is None:
-            if piped or stdin_script:
+            if piped or stdin_script or wrappers.STDIN_FILES & set(args):
                 return unclear_decision(
                     f"Commands passed on standard input to `{name}` are not clear."
                 )
@@ -78,10 +79,16 @@ def _dispatch(
             "powershell" if inner_shell == "cmd" else inner_shell,
             cwds=[None] if chdir_seen else state.cwds,
         )
+        sub.env = child_env.child_env(state, inner_shell)
+        sub.exported = dict.fromkeys(sub.env, True)
         return _eval_script(script.replace(UNKNOWN, "$__sk8r_unknown__"), sub, inner_shell == "cmd")
+    if name in ("source", ".") and not powershell and wrappers.STDIN_FILES & set(args[:1]):
+        return unclear_decision(f"Commands passed on standard input to `{name}` are not clear.")
     if cmd_mode:
-        operands = [a for a in args if not (a.startswith("/") and "/" not in a[1:])]
-        if name in handlers.CMD_DELETE | handlers.BASH_DELETE:
+        if name in handlers.BASH_DELETE - handlers.CMD_DELETE:
+            return handlers.check_targets([a for a in args if not a.startswith("-")], state)
+        operands = [a for a in args if a == "/" or not (a.startswith("/") and "/" not in a[1:])]
+        if name in handlers.CMD_DELETE:
             return handlers.check_targets([a for a in operands if not a.startswith("-")], state)
         if name in handlers.BASH_MOVE:
             return handlers.check_bash_mv(args, state)
@@ -157,7 +164,9 @@ def _eval_statement(
         return None, []
     if state.depth > 0 and UNKNOWN in cmd_words[0]:
         return unclear_decision("The nested command to execute contains an unknown value."), []
-    run_state = replace(state, cwds=[None]) if chdir_seen else state
+    run_state = replace(
+        state, cwds=[None] if chdir_seen else state.cwds, prefix=wrappers.words_before(expanded, cmd_words)
+    )
     name = handlers.cmd_name(cmd_words[0], powershell=powershell or cmd_mode)
     return _dispatch(name, cmd_words[1:], run_state, piped, cmd_mode, stdin_script), cmd_words
 
@@ -270,7 +279,10 @@ def check_command(
         )
         resolved = cwd_path.resolve(strict=False)
         env = expand.initial_env(resolved, ctx.project_root, powershell=norm_shell == "powershell")
-        issue = _eval_script(command, handlers.CommandState(norm_shell, ctx, [resolved], env), False)
+        exported = dict.fromkeys(env, True)
+        issue = _eval_script(
+            command, handlers.CommandState(norm_shell, ctx, [resolved], env, exported=exported), False
+        )
     except (OSError, ValueError, TypeError, RuntimeError, RecursionError):
         return unclear_decision("Could not safely read this command.")
     return issue if issue is not None else GuardDecision(allowed=True, code="ok", reason="Command check passed.")

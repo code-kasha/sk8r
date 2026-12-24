@@ -19,7 +19,7 @@ _WRAPPER_ARG_FLAGS: dict[str, frozenset[str]] = {
     "command": frozenset(),
     "nohup": frozenset(),
     "time": frozenset(),
-    "exec": frozenset(),
+    "exec": frozenset({"-a"}),
     "builtin": frozenset(),
     "sudo": frozenset({
         "-u", "--user", "-g", "--group", "-C", "--close-from", "-h", "--host",
@@ -31,6 +31,8 @@ _WRAPPER_ARG_FLAGS: dict[str, frozenset[str]] = {
     "ionice": frozenset({"-c", "--class", "-n", "--classdata", "-p", "-P", "-u"}),
     "stdbuf": frozenset({"-i", "--input", "-o", "--output", "-e", "--error"}),
 }
+STDIN_FILES = frozenset({"/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"})
+ENV_TEXT_RE = re.compile(r"-[i0v]*S|--split-string(?:=|$)")
 _CHDIR_FLAGS = {"sudo": ("-D", "--chdir"), "env": ("-C", "--chdir")}
 _CMD_RUN_RE = re.compile(r"//?[ck]")
 _TIMEOUT_ARG_FLAGS = frozenset({"-s", "--signal", "-k", "--kill-after"})
@@ -90,6 +92,19 @@ def extract_inline_script(name: str, args: list[str], *, powershell: bool) -> st
     return None
 
 
+def words_before(words: list[str], command: list[str]) -> tuple[str, ...]:
+    return tuple(words[: max(0, len(words) - len(command))])
+
+
+def _skip_shell_options(rest: list[str]) -> list[str]:
+    while rest and rest[0].startswith(("-", "+")):
+        option, *rest = rest
+        if option == "--":
+            break
+        rest = rest if option.startswith("--") else rest[option.lower().count("o") :]
+    return rest
+
+
 def extract_subshell_script(name: str, args: list[str]) -> tuple[str, str | None, bool]:
     inner = "powershell" if name in ("pwsh", "powershell") else ("cmd" if name == "cmd" else "bash")
     idx, chdir_seen = 0, False
@@ -100,12 +115,7 @@ def extract_subshell_script(name: str, args: list[str]) -> tuple[str, str | None
                 idx += 2
                 continue
             if low.startswith("-") and not low.startswith("--") and "c" in low[1:]:
-                rest = args[idx + 1 + low.count("o") :]
-                while rest and rest[0].startswith(("-", "+")):
-                    option, *rest = rest
-                    if option == "--":
-                        break
-                    rest = rest if option.startswith("--") else rest[option.lower().count("o") :]
+                rest = _skip_shell_options(args[idx:])
                 return inner, (rest[0] if rest else ""), chdir_seen
         elif inner == "cmd":
             if flag := _CMD_RUN_RE.match(low):
@@ -146,7 +156,7 @@ def check_process_input(
     if not words:
         return None
     name = handlers.cmd_name(words[0], powershell=False)
-    if name in handlers.SHELLS and all(word.startswith("-") for word in words[1:]):
+    if name in handlers.SHELLS and not _skip_shell_options(words[1:]):
         return unclear_decision(f"The commands that `{name}` reads from another command are not clear.")
     if name in ("source", "."):
         return check_unknown_command(name, [tok.text for tok in source], powershell=False)
@@ -200,13 +210,10 @@ def unwrap_command(
                 if cur == "--":
                     idx += 1
                     break
-                if low == "env" and cur.startswith(("-S", "--split-string=")):
-                    if cur == "-S":
-                        raw_split = words[idx + 1] if idx + 1 < len(words) else ""
-                        rest = words[idx + 2 :]
-                    else:
-                        raw_split = cur.split("=", 1)[1] if cur.startswith("--split-string=") else cur[2:]
-                        rest = words[idx + 1 :]
+                if low == "env" and (flag := ENV_TEXT_RE.match(cur)):
+                    raw_split, rest = cur[flag.end() :], words[idx + 1 :]
+                    if flag.end() == len(cur) and not cur.endswith("="):
+                        raw_split, rest = (rest[0] if rest else ""), rest[1:]
                     w, i, ch = _split_env_string(raw_split, rest, state, eval_script_fn)
                     return w, i, chdir_seen or ch
                 chdir_seen |= any(

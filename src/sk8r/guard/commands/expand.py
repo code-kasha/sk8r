@@ -23,7 +23,7 @@ from sk8r.guard.commands.tokens import (
 )
 
 _VAR_RE = re.compile(rf"{VARIABLE}([^{VARIABLE}]+){VARIABLE}")
-_CMD_VAR_RE = re.compile(r"%([A-Za-z_][A-Za-z0-9_]*)%")
+_CMD_VAR_RE = re.compile(r"[%!]([A-Za-z_][A-Za-z0-9_]*)[%!]")
 MAX_EXPANSIONS = 64
 
 
@@ -69,7 +69,7 @@ def expand_vars(
     text: str, env: dict[str, tuple[str, ...]], cwds: list[Path | None],
     *, powershell: bool, cmd_mode: bool = False,
 ) -> tuple[str, ...]:
-    if cmd_mode and "%" in text:
+    if cmd_mode and ("%" in text or "!" in text):
         temp, home = tempfile.gettempdir(), str(Path.home())
 
         def _cmd_val(name: str) -> tuple[str, ...]:

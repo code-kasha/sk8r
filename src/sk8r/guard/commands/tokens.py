@@ -14,6 +14,7 @@ from sk8r.guard.commands.token_helpers import (
     read_ansi_c_quoted,
     read_group,
     read_heredoc_body,
+    read_member,
     scan_nested_in_body,
 )
 
@@ -247,6 +248,9 @@ class _TokenReader:
             self._add(self._double_quoted(), quoted=True)
         elif char == "$":
             val = self._dollar()
+            if self.powershell and val.startswith(VARIABLE):
+                unknown = f"{val[:-1]}{DEFAULT_SEP}{UNKNOWN}{VARIABLE}"
+                val, self.at = read_member(val, self.text, self.at, unknown=unknown)
             self._add(val, unquoted_var=(not self.powershell and VARIABLE in val))
         elif char == "`" and not self.powershell:
             self._add(self._backquoted())

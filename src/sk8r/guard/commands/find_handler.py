@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -24,7 +24,7 @@ from sk8r.guard.commands.handlers import (
     check_targets,
     cmd_name,
 )
-from sk8r.guard.commands.wrappers import unwrap_command
+from sk8r.guard.commands.wrappers import unwrap_command, words_before
 from sk8r.guard.models import GuardDecision
 
 _NARROW_SEARCH = (
@@ -152,7 +152,9 @@ def check_find(
             )
             if wrap_issue is not None:
                 return wrap_issue
-            exec_state = replace(state, cwds=[None]) if chdir_seen or token in ("-execdir", "-okdir") else state
+            prefix = words_before(expr[pos + 1 : end], cmd_words)
+            folders = [None] if chdir_seen or token in ("-execdir", "-okdir") else state.cwds
+            exec_state = replace(state, cwds=folders, prefix=prefix)
             if cmd_words:
                 inner = cmd_name(cmd_words[0], powershell=False)
                 deletes = inner in BASH_DELETE or inner in BASH_MOVE

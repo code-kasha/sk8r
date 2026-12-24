@@ -1,0 +1,140 @@
+"""
+Written by: Claude Opus 5.6
+Reviewed by: pending
+Date: 2026-12-25
+Docs: src/sk8r/docs/code/guard.md
+"""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from sk8r.guard.commands import check_command
+
+_CHILD = {
+    ("bash", False): (
+        "d=build; bash -c 'rm -rf \"$d\"/*'",
+        "d=build; sh -c 'rm -rf $d/*'",
+        "d=build; bash -c 'rm -rf \"${d:-/}\"'",
+        "d=build; env d=.git bash -c 'rm -rf \"$d\"'",
+        "export d=build; env d=.git bash -c 'rm -rf \"$d\"'",
+        "export d=build; env -u d bash -c 'rm -rf \"$d\"/*'",
+        "export d=build; env --unset=d bash -c 'rm -rf \"$d\"/*'",
+        "export d=build; env -i bash -c 'rm -rf \"$d\"/*'",
+        "export d=build; sudo bash -c 'rm -rf \"$d\"/*'",
+        "d=.git bash -c 'rm -rf \"$d\"'",
+        "d=build; if a; then export d; fi; bash -c 'rm -rf \"$d\"/*'",
+        "export d=build; export -n d; bash -c 'rm -rf \"$d\"/*'",
+        "export d=build; if a; then d=.git; fi; bash -c 'rm -rf \"$d\"'",
+        "bash -c 'rm -rf \"$HOME\"'",
+        "d=build; pwsh -c 'Remove-Item \"$d/*\" -Recurse'",
+        "d=build; find src -exec env d=.git sh -c 'rm -rf \"$d\"' \\;",
+    ),
+    ("bash", True): (
+        "export d=build; bash -c 'rm -rf \"$d\"/*'",
+        "d=build; export d; bash -c 'rm -rf \"$d\"/*'",
+        "declare -x d=build; bash -c 'rm -rf \"$d\"/*'",
+        "set -a; d=build; bash -c 'rm -rf \"$d\"/*'",
+        "d=build bash -c 'rm -rf \"$d\"/*'",
+        "env d=build bash -c 'rm -rf \"$d\"/*'",
+        "export d=build; sudo -E bash -c 'rm -rf \"$d\"/*'",
+        "export d=build; bash -c \"sh -c 'rm -rf \\$d/*'\"",
+        "d=build; bash -c \"rm -rf $d/*\"",
+        "d=build; (rm -rf \"$d\"/*)",
+        "bash -c 'd=build; rm -rf \"$d\"/*'",
+        "bash -c 'rm -rf \"$PWD/build\"'",
+    ),
+    ("powershell", False): (
+        "$d = 'build'; pwsh -c 'Remove-Item \"$d/*\" -Recurse'",
+        "$d = 'build'; bash -c 'rm -rf \"$d\"/*'",
+        "$env:d = '.git'; bash -c 'rm -rf \"$d\"'",
+        "$env:d = '.git'; pwsh -c 'Remove-Item $env:d -Recurse'",
+    ),
+    ("powershell", True): (
+        "$env:d = 'build'; bash -c 'rm -rf \"$d\"/*'",
+        "$env:d = 'build'; pwsh -c 'Remove-Item \"$env:d/*\" -Recurse'",
+        "$d = 'build'; & { Remove-Item \"$d/*\" -Recurse }",
+        "$d = 'build'; pwsh -c \"Remove-Item $d/* -Recurse\"",
+    ),
+}
+_MEMBERS = {
+    ("powershell", False): (
+        "Remove-Item $PWD.Path -Recurse",
+        "Remove-Item $pwd.ProviderPath -Recurse",
+        "Remove-Item ${PWD}.Path -Recurse",
+        "Remove-Item (Join-Path $PWD.Path '.git') -Recurse",
+        "$p = $PWD.Path; Remove-Item \"$p\\.git\" -Recurse",
+        "Move-Item $PWD.Path old",
+        "Remove-Item (Get-Location).Path -Recurse",
+        "Remove-Item (Get-Item .git).FullName -Recurse",
+        "$d = '.git'; Remove-Item $d.ToLower() -Recurse",
+        "$d = '.GIT'; Remove-Item $d.Trim().ToLower() -Recurse",
+        "$d = 'build', '.git'; Remove-Item $d[1] -Recurse",
+    ),
+    ("powershell", True): (
+        "$d = 'build'; Write-Host $d.Length; Remove-Item $d -Recurse",
+        "$p = Join-Path $PWD.Path 'build'; Remove-Item $p -Recurse",
+        "$d = 'build'; Remove-Item \"$d.log\"",
+        "$o.Name = 'x'; Remove-Item build -Recurse",
+    ),
+}
+_FORMS = {
+    ("bash", False): (
+        'env --split-string "rm -rf .git"',
+        'env -u FOO --split-string "rm -rf .git"',
+        'env -iS "rm -rf .git"',
+        'env -vS"rm -rf .git"',
+        'd=build; if a; then d=.git; fi; env --split-string "rm -rf $d"',
+        'bash -o pipefail <(echo "rm -rf .git")',
+        'bash +e <(echo "rm -rf .git")',
+        'env FOO=1 bash <(echo "rm -rf .git")',
+        'bash -c "source /dev/stdin" < <(echo "rm -rf .git")',
+        'echo "rm -rf .git" | bash /dev/stdin',
+        "exec -a git rm -rf .git",
+        'cmd /c "rm -rf /"',
+        'cmd /v:on /c "set d=.git & rd /s /q !d!"',
+        "rm -rf $'\\x2egit'",
+        "rm -rf $'\\056git'",
+        "rm -rf $'\\u002egit'",
+    ),
+    ("bash", True): (
+        'env -i PATH=/bin ls build',
+        'env -u FOO rm -rf build',
+        'cmd /c "rd /s /q build"',
+        "bash -o pipefail -c 'rm -rf build'",
+        "rm -rf $'build\\x2ftmp'",
+        "source ./env.sh",
+    ),
+}
+
+
+class GuardCommandsChildTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve() / "proj"
+        for name in (".git", "build", "src"):
+            (self.root / name).mkdir(parents=True)
+        (self.root / "sk8r.toml").write_text("[agents]\n", encoding="utf-8")
+
+    def _compare(self, table: dict[tuple[str, bool], tuple[str, ...]]) -> None:
+        for (shell, expected), commands in table.items():
+            for command in commands:
+                with self.subTest(shell=shell, command=command):
+                    decision = check_command(command, shell=shell, cwd=self.root, project_root=self.root)
+                    self.assertEqual(decision.allowed, expected, decision.reason)
+
+    def test_an_inner_shell_only_knows_exported_values(self) -> None:
+        self._compare(_CHILD)
+
+    def test_powershell_members_are_not_part_of_the_path(self) -> None:
+        self._compare(_MEMBERS)
+
+    def test_less_common_spellings_do_not_hide_a_command(self) -> None:
+        self._compare(_FORMS)
+
+
+if __name__ == "__main__":
+    unittest.main()

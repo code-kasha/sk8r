@@ -13,13 +13,22 @@ from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
 
-from sk8r.guard.commands import blocks, expand, handlers, ps_handlers, statements, wrappers
+from sk8r.guard.commands import (
+    blocks,
+    child_env,
+    expand,
+    handlers,
+    ps_handlers,
+    statements,
+    wrappers,
+)
 from sk8r.guard.commands.resolve import POPD_COMMANDS, expand_cwds, resolve_env
 from sk8r.guard.commands.tokens import DEFAULT_SEP, UNKNOWN, VARIABLE, Token, tokenize
 
 CD_COMMANDS = frozenset({"cd", "chdir", "set-location", "sl", "pushd", "push-location"})
 _TAINT_BUILTINS = frozenset({"read", "mapfile", "readarray", "unset", "getopts"})
 _DECL_BUILTINS = frozenset({"export", "readonly", "local", "typeset", "declare"})
+EXPORTING_COMMANDS = frozenset({"export", "declare", "typeset", "local", "set"})
 BASH_ASSIGN_BUILTINS = _TAINT_BUILTINS | _DECL_BUILTINS
 _SAME_SHELL_WRAPPERS = frozenset({"command", "builtin", "time", "exec"})
 _PS_REASSIGN_RE = re.compile(rf"^[-+*/%]?=|{VARIABLE}[-+*/%]?=")
@@ -111,7 +120,7 @@ def collect_env_and_cwds(
             return True
         rep = _has_repeatable(cur_tokens, powershell=powershell)
         for tok in cur_tokens:
-            if not tok.operator and DEFAULT_SEP in tok.text:
+            if not powershell and not tok.operator and DEFAULT_SEP in tok.text:
                 tainted.update(m.group(1) for m in _BRACE_TAINT_RE.finditer(tok.text))
         prev_sep = ""
         is_top = cur_tokens is tokens
@@ -200,6 +209,8 @@ def collect_env_and_cwds(
                 t.text for prev, t in pairwise(stmt)
                 if not t.operator and not (prev.operator and prev.text.endswith(("<", ">")))
             ]
+            if not powershell and name in EXPORTING_COMMANDS:
+                state.exported.update(child_env.exported_names(name, args, certain=not maybe))
             if name in CD_COMMANDS or name in POPD_COMMANDS:
                 cd_stmts.append((name, stmt[1:]))
                 emptied = [replace(t, text=loop_values.without_values(t.text, position)) for t in stmt[1:]]
