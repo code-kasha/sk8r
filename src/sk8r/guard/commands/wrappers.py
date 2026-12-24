@@ -100,12 +100,12 @@ def extract_subshell_script(name: str, args: list[str]) -> tuple[str, str | None
                 idx += 2
                 continue
             if low.startswith("-") and not low.startswith("--") and "c" in low[1:]:
-                rest = args[idx + 1 :]
+                rest = args[idx + 1 + low.count("o") :]
                 while rest and rest[0].startswith(("-", "+")):
                     option, *rest = rest
                     if option == "--":
                         break
-                    rest = rest[1:] if option in ("-o", "+o", "-O", "+O") else rest
+                    rest = rest if option.startswith("--") else rest[option.lower().count("o") :]
                 return inner, (rest[0] if rest else ""), chdir_seen
         elif inner == "cmd":
             if flag := _CMD_RUN_RE.match(low):
@@ -133,8 +133,16 @@ def check_process_input(
     if not reader or not reader[-1].operator or not reader[-1].text.endswith("<"):
         return None
     words = [tok.text for tok in reader if not tok.operator]
-    while words and (handlers.cmd_name(words[0], powershell=False) in _WRAPPER_ARG_FLAGS or words[0].startswith("-")):
-        words = words[1:]
+    while words:
+        wrapper = handlers.cmd_name(words[0], powershell=False)
+        if handlers.ASSIGN_RE.match(words[0]):
+            words = words[1:]
+        elif wrapper == "timeout":
+            words = words[_skip_flags(words, 1, _TIMEOUT_ARG_FLAGS) + 1 :]
+        elif wrapper in _WRAPPER_ARG_FLAGS:
+            words = words[_skip_flags(words, 1, _WRAPPER_ARG_FLAGS[wrapper]) :]
+        else:
+            break
     if not words:
         return None
     name = handlers.cmd_name(words[0], powershell=False)

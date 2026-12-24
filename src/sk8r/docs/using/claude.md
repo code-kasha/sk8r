@@ -56,7 +56,7 @@ To change `.claude/settings.json` yourself, edit it in your own editor.
 ## What it doesn't cover
 
 - **Start Claude Code in the repository's root folder.** Claude Code only loads the shared project settings from the folder it starts in, so a session started in a subfolder runs without the check.
-- The check starts for the usual delete and move commands, also behind `sudo`, `timeout` or `xargs` and inside loops. It also starts for `bash -c`, `eval`, `pwsh`, `cmd` and `find` with `-delete` or `-exec`. Other commands run without it, for example `git clean`, `git rm`, `ssh host "rm ..."` or `python -c "..."`.
+- The check starts for the usual delete and move commands, also behind `sudo`, `timeout` or `xargs` and inside loops. It also starts for `bash -c`, `eval`, `pwsh`, `cmd` and `find` with `-delete` or `-exec`. Other commands run without it, for example `git clean`, `git rm`, `robocopy /MIR`, `rsync --delete`, `[IO.File]::Delete(...)`, `ssh host "rm ..."` or `python -c "..."`.
 - A script, an interpreter call that deletes files directly (such as Python's `shutil.rmtree`), a custom tool, or an MCP tool can still change or delete files without triggering the pre-command stop.
 - Files that don't belong to a sk8r project, such as Claude's own plans and memory, aren't checked.
 - Doctor reads the settings files in the project's root folder. It can't see `disableAllHooks` in your user settings, on the command line, or in the main checkout when you work in a worktree.

@@ -1,7 +1,7 @@
 """
 Written by: Claude Opus 5.6, Gemini 4 Neon
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -20,6 +20,7 @@ from sk8r.guard.commands.token_helpers import (
 UNKNOWN = "\x00"
 VARIABLE = "\x01"
 DEFAULT_SEP = "\x02"
+REQUIRED = "\x03"
 MAX_TOKENS = 4_000
 MAX_TOKEN_CHARS = 16_384
 
@@ -27,6 +28,7 @@ _BASH_OPERATOR = re.compile(r"[0-9]{0,4}[&]?>>?[|&]?|<<<|<<-?|[0-9]{0,4}<[>&]?|&
 _PS_OPERATOR = re.compile(r"[0-9*]?>>?(?:&[0-9])?|&&|\|\|?|[;&{}(),]")
 _NAME = re.compile(r"\{([A-Za-z_][\w:]*)\}|((?:[A-Za-z]+:)?[A-Za-z_]\w*)")
 _BRACE_DEFAULT = re.compile(r"\{([A-Za-z_]\w*):?-([^{}$`\\]*)\}")
+_BRACE_REQUIRED = re.compile(r"\{([A-Za-z_]\w*):\?[^{}$`\\]*\}")
 _BRACE_ASSIGN = re.compile(r"\{([A-Za-z_]\w*):?=[^}]*\}")
 _PS_SCOPE = re.compile(r"^(?:global|script|local|private|variable):")
 _PS_TYPE_CAST = re.compile(r"\[[A-Za-z_][\w.\[\],]*\]")
@@ -44,7 +46,7 @@ class Token:
 
 class _TokenReader:
     def __init__(self, text: str, *, powershell: bool) -> None:
-        cleaned = text.replace(UNKNOWN, "").replace(VARIABLE, "").replace(DEFAULT_SEP, "")
+        cleaned = text.replace(UNKNOWN, "").replace(VARIABLE, "").replace(DEFAULT_SEP, "").replace(REQUIRED, "")
         self.text = cleaned.replace("\r\n", "\n")
         self.powershell = powershell
         self.escape = "`" if powershell else "\\"
@@ -128,6 +130,9 @@ class _TokenReader:
         if not self.powershell and (m := _BRACE_DEFAULT.match(self.text, self.at)):
             self.at = m.end()
             return f"{VARIABLE}{m[1]}{DEFAULT_SEP}{m[2]}{VARIABLE}"
+        if not self.powershell and (m := _BRACE_REQUIRED.match(self.text, self.at)):
+            self.at = m.end()
+            return f"{VARIABLE}{m[1]}{DEFAULT_SEP}{REQUIRED}{VARIABLE}"
         if not self.powershell and (m := _BRACE_ASSIGN.match(self.text, self.at)):
             self.at = m.end()
             return f"{VARIABLE}{m[1]}{DEFAULT_SEP}{UNKNOWN}{VARIABLE}"

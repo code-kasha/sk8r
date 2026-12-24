@@ -13,7 +13,14 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
-from sk8r.guard.commands.tokens import DEFAULT_SEP, MAX_TOKEN_CHARS, UNKNOWN, VARIABLE, Token
+from sk8r.guard.commands.tokens import (
+    DEFAULT_SEP,
+    MAX_TOKEN_CHARS,
+    REQUIRED,
+    UNKNOWN,
+    VARIABLE,
+    Token,
+)
 
 _VAR_RE = re.compile(rf"{VARIABLE}([^{VARIABLE}]+){VARIABLE}")
 _CMD_VAR_RE = re.compile(r"%([A-Za-z_][A-Za-z0-9_]*)%")
@@ -81,6 +88,8 @@ def expand_vars(
             if default == UNKNOWN:
                 return (UNKNOWN,)
             key = name.lower() if powershell else name
+            if default == REQUIRED:
+                return tuple(v for v in env.get(key, ()) if v) or (UNKNOWN,)
             if key in env:
                 return tuple(default if v == "" else v for v in env[key])
             env_val = os.environ.get(name, "")
