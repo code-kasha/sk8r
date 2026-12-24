@@ -10,7 +10,8 @@ from __future__ import annotations
 import json
 import os
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from sk8r.core.errors import Sk8rError
@@ -30,11 +31,23 @@ from sk8r.guard.baseline import (
 )
 
 WATCH_STATE_FILE = "guard-watch.json"
+_WATCH_LOCK_FILE = "guard-watch.lock"
 _MAX_STATE_BYTES = 262_144
+_STALE_LOCK_SECONDS = 5.0
+
+
+def _resolve_agreement_name(root: Path) -> str:
+    policy_path = root / "sk8r.toml"
+    if not policy_path.is_symlink() and policy_path.is_file():
+        return read_agreement_name(root)
+    committed = read_committed_files(root, ("sk8r.toml",))
+    if committed is not None and committed["sk8r.toml"].head is not None:
+        return parse_agreement_name(committed["sk8r.toml"].head)
+    return "AGENTS.md"
 
 
 def _watched_names(root: Path, managed_files: Iterable[str]) -> tuple[str, ...]:
-    names = ["sk8r.toml", read_agreement_name(root), *managed_files]
+    names = ["sk8r.toml", _resolve_agreement_name(root), *managed_files]
     return tuple(dict.fromkeys(name.replace("\\", "/").strip("/") for name in names if name.strip()))
 
 
@@ -69,6 +82,40 @@ def _state_file(project_root: Path) -> Path | None:
         return target
     except (Sk8rError, OSError):
         return None
+
+
+@contextmanager
+def _watch_lock(state_path: Path | None) -> Iterator[None]:
+    if state_path is None:
+        yield
+        return
+    lock_path = state_path.parent / _WATCH_LOCK_FILE
+    acquired = False
+    deadline = time.monotonic() + 1.0
+    while time.monotonic() < deadline:
+        try:
+            fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            os.close(fd)
+            acquired = True
+            break
+        except FileExistsError:
+            try:
+                if time.time() - lock_path.stat().st_mtime > _STALE_LOCK_SECONDS:
+                    lock_path.unlink(missing_ok=True)
+                    continue
+            except OSError:
+                pass
+            time.sleep(0.01)
+        except OSError:
+            break
+    try:
+        yield
+    finally:
+        if acquired:
+            try:
+                lock_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def _write_state(path: Path, snapshot: dict[str, str | None]) -> bool:
@@ -126,19 +173,21 @@ def record_rule_state(project_root: Path, managed_files: Iterable[str] = ()) -> 
     state_path = _state_file(project_root)
     if state_path is None:
         return False
-    return _write_state(state_path, snapshot_rule_files(project_root, managed_files))
+    with _watch_lock(state_path):
+        return _write_state(state_path, snapshot_rule_files(project_root, managed_files))
 
 
 def check_rule_changes(project_root: Path, managed_files: Iterable[str] = ()) -> tuple[str, ...]:
     root = Path(project_root).resolve(strict=False)
-    current = snapshot_rule_files(root, managed_files)
     state_path = _state_file(root)
-    previous = _read_state(state_path) if state_path is not None else None
-    from_commit = previous is None
-    if from_commit:
-        previous = _commit_baseline(root, current.keys())
-    if state_path is not None:
-        _write_state(state_path, current)
+    with _watch_lock(state_path):
+        current = snapshot_rule_files(root, managed_files)
+        previous = _read_state(state_path) if state_path is not None else None
+        from_commit = previous is None
+        if from_commit:
+            previous = _commit_baseline(root, current.keys())
+        if state_path is not None:
+            _write_state(state_path, current)
     if previous is None:
         return ()
     all_keys = dict.fromkeys((*previous.keys(), *current.keys()))

@@ -116,6 +116,41 @@ class GuardWatchTests(unittest.TestCase):
         (custom / "sk8r.toml").unlink()
         self.assertEqual(check_session_rules(custom), ("sk8r.toml",))
 
+    def test_deleted_policy_with_custom_agreement_rule_changes_only_names_policy(self) -> None:
+        custom = self.base / "custom_watch"
+        custom.mkdir()
+        _git(custom, "init", "-q")
+        (custom / "docs").mkdir()
+        (custom / "docs" / "RULES.md").write_text("# Custom\n", encoding="utf-8")
+        (custom / "sk8r.toml").write_text(_POLICY.replace("AGENTS.md", "docs/RULES.md"), encoding="utf-8")
+        _git(custom, "add", "sk8r.toml", "docs/RULES.md")
+        _git(custom, "commit", "-q", "-m", "init")
+        self.assertTrue(record_rule_state(custom, _MANAGED))
+        (custom / "sk8r.toml").unlink()
+        self.assertEqual(check_rule_changes(custom, _MANAGED), ("sk8r.toml",))
+        self.assertEqual(check_rule_changes(custom, _MANAGED), ())
+
+    def test_concurrent_rule_change_reports_once(self) -> None:
+        record_rule_state(self.repo, _MANAGED)
+        (self.repo / "AGENTS.md").write_text("# Concurrent edit\n", encoding="utf-8")
+        barrier = threading.Barrier(6)
+        results: list[tuple[str, ...]] = []
+        lock = threading.Lock()
+
+        def worker() -> None:
+            barrier.wait()
+            changed = check_rule_changes(self.repo, _MANAGED)
+            with lock:
+                results.append(changed)
+
+        threads = [threading.Thread(target=worker) for _ in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        non_empty = [r for r in results if r]
+        self.assertEqual(non_empty, [("AGENTS.md",)])
+
     def test_deeply_nested_state_file_falls_back_cleanly(self) -> None:
         state_file = resolve_state_dir(self.repo) / WATCH_STATE_FILE
         state_file.parent.mkdir(parents=True, exist_ok=True)
