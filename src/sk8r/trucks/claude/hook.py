@@ -1,7 +1,7 @@
 """
 Written by: Claude Opus 5.6
 Reviewed by: GPT-6.3 Astra, Gemini Helium (High)
-Date: 2026-12-23
+Date: 2026-12-24
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
 
@@ -27,6 +27,8 @@ from sk8r.trucks.claude.targets import (
 )
 
 _PATH_KEYS = {"Write": "file_path", "Edit": "file_path", "NotebookEdit": "notebook_path"}
+_SHELL_TOOLS = ("Bash", "PowerShell")
+_AFTER_TOOL_EVENTS = ("PostToolUse", "PostToolUseFailure")
 _LONG_CONTEXT_SUFFIX = "[1m]"
 _MAX_REASON_CHARS = 600
 
@@ -54,6 +56,8 @@ def _is_managed_config(target: WriteTarget) -> bool:
 
 def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
     tool_name = payload.get("tool_name")
+    if tool_name in _SHELL_TOOLS:
+        return {}
     path_key = _PATH_KEYS.get(tool_name) if isinstance(tool_name, str) else None
     tool_input = payload.get("tool_input")
     raw_path = tool_input.get(path_key) if path_key and isinstance(tool_input, dict) else None
@@ -137,6 +141,8 @@ def main(
             response = handle_pre_tool_use(payload)
         elif event == "SessionStart":
             response = handle_session_start(payload)
+        elif event in _AFTER_TOOL_EVENTS:
+            response = {}
         else:
             raise Sk8rError(f"unexpected hook event {event!r}")
     except Exception as exc:

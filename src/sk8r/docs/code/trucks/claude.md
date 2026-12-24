@@ -62,6 +62,7 @@ print(connection.run_command("claude-info", ()))
 - **Where:** `config.py` (`expected_groups`), `hook.py` (`main`), `setup.py`.
 - **Problem:** By default, Claude Code lets a tool call continue when its hook is missing, crashes or times out.
 - **Chosen design:** The `PreToolUse` handler sets `onFailure: "block"`, and `main()` exits `2` on any unexpected error. An empty `args` list makes Claude Code start the executable directly, without a shell. `SessionStart` only adds context, so its failures are silent. Doctor reports `broken` when the installed guard was weakened or disabled, when `sk8r-claude-hook` isn't on `PATH` outside the project ([`PROG-D1`](../core/programs.md)) or its `--check` fails, or when the policy isn't ready. It reports those before a missing skill or other tidy-up. `[Tested: test_claude_setup_applies_and_doctor_reports_disabled_guard]` `[Tested: test_claude_hook_failures_block_writes_but_not_sessions]`
+- **Shared settings:** The settings are committed, so a teammate may run an older sk8r than the one that wrote them. Shell tools, `PostToolUse` and `PostToolUseFailure` therefore get no decision instead of an error. This version doesn't install hooks for them. Other unknown tools and events are still blocked. `[Tested: test_claude_hook_failures_block_writes_but_not_sessions]`
 - **Ruled out:** Failing open with a warning.
 - **Limits & failure modes:** Contributors without sk8r can't edit files through Claude Code in that repository. Claude Code older than 2.1.295 ignores `onFailure`, so there a missing hook lets the write through.
 

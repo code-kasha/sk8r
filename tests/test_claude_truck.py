@@ -184,6 +184,10 @@ class ClaudeTruckTests(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIn("blocked", error)
         root = _policy_repo(self.base / "repo")
+        for event in ("PreToolUse", "PostToolUse", "PostToolUseFailure"):
+            for tool in ("Bash", "PowerShell"):
+                shell = {"hook_event_name": event, "tool_name": tool, "tool_input": {"command": "rm a"}}
+                self.assertEqual(_run_hook(shell, root), (0, {}, ""))
         with mock.patch("sk8r.trucks.claude.hook.load_agent_policy", side_effect=RuntimeError("boom")):
             self.assertEqual(_run_hook(_write(root / "a.py"))[0], 2)
 
