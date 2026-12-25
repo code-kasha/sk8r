@@ -32,5 +32,10 @@ def __getattr__(name: str) -> object:
     if name == "RecordsStore":
         from sk8r.core.records.store import RecordsStore
 
+        globals()[name] = RecordsStore
         return RecordsStore
     raise AttributeError(f"module 'sk8r.core.records' has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted({*globals(), *__all__})

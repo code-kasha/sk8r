@@ -27,5 +27,10 @@ def __getattr__(name: str) -> object:
     if name == "has_risky_command":
         from sk8r.guard.commands.risk import has_risky_command
 
+        globals()[name] = has_risky_command
         return has_risky_command
     raise AttributeError(f"module 'sk8r.guard.commands' has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted({*globals(), *__all__})
