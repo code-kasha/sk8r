@@ -159,7 +159,7 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 ### TRUCK-D10: Block when the check goes wrong
 
 - **Where:** `base.py` (`BaseTruck.main`, `BaseTruck.failed`).
-- **Chosen design:** Any error before a tool runs, or before the event is known, blocks the action. Errors at the start of a chat or after a tool stay silent. The usual way to block is exit code 2. A tool that lets edits through on an error code replaces `failed()` and answers with a denial instead. `[Tested: test_anything_that_goes_wrong_blocks_the_action_but_not_the_chat]`
+- **Chosen design:** Any error before a tool runs, or before the event is known, blocks the action. Errors at the start of a chat or after a tool stay silent. The usual way to block is exit code 2. A tool that lets edits through on an error code replaces `failed()` and answers with a denial instead. `[Tested: test_anything_that_goes_wrong_blocks_the_action_but_not_the_chat]` `[Tested: test_every_truck_blocks_an_edit_when_its_check_crashes]`
 
 ### TRUCK-D11: One setup and one Doctor check for every truck
 

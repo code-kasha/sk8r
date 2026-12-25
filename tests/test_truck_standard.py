@@ -182,6 +182,11 @@ class TruckStandardTests(unittest.TestCase):
         self.assert_every_truck("deny", other / "sk8r.toml")
         self.assert_every_truck("deny", self.root / "a.py", event="SomethingNew")
 
+    def test_every_truck_blocks_an_edit_when_its_check_crashes(self) -> None:
+        for error in (OSError("boom"), RuntimeError("boom")):
+            with mock.patch("sk8r.trucks.shared.edit_guard.refuse_writes", side_effect=error):
+                self.assert_every_truck("deny", self.root / "a.py")
+
     def test_every_setup_preview_tells_the_person_what_to_expect(self) -> None:
         for truck, build in _BUILDERS.items():
             project = Project(self.root, user_data={})
