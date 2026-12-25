@@ -1,6 +1,6 @@
 """
 Written by: GPT-6.2 Sol, Claude Opus 5.6, DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon
-Reviewed by: pending
+Reviewed by: Gemini Helium (High)
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/shared.md
 """

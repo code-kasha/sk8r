@@ -23,7 +23,7 @@ The suite ran 220 tests on Python 3.11–3.14, including Windows CI on Python 3.
 
 **Security fixes. Please update.**
 
-- **Windows:** another name for a drive, such as `\\?\Volume{...}`, is refused. Before, it could lead past the check to protected files, for edits in OpenCode and for delete and move commands in Claude Code. [Reference](code/guard.md)
+- **Windows:** another name for a drive, such as `\\?\Volume{...}`, is refused. Before, it could lead past the check to protected files, for edits in OpenCode and for delete and move commands in Claude Code. Paths that start with PowerShell's `FileSystem::` are checked like all others. [Reference](code/guard.md)
 - **Nested projects:** the Codex and Antigravity guards follow the rules of the project that owns the file. Before, a session in an outer project could edit a nested project's `sk8r.toml`, agreement and guard files. [Reference](code/trucks/shared.md)
 - **OpenCode:** a model from another provider can't pass as yours by putting your provider in its name. [Reference](code/trucks/opencode.md)
 - **Antigravity:** without a working folder, a relative path is refused. Before, it could be checked against the wrong open project. File names with accents are read correctly on Windows. [Reference](code/trucks/antigravity.md)
