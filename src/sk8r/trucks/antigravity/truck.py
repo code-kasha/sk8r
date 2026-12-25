@@ -63,14 +63,13 @@ class AntigravityTruck(EditGuard, SessionNotes, ProjectFiles):
     }
 
     def read_event(self, payload: dict[str, Any]) -> Event:
-        """Antigravity lists the open workspaces next to the working folder."""
+        """The working folder as Antigravity reports it. Without one, a relative path is refused."""
         moment = find_moment(_MOMENTS, payload.get("hookEventName"))
         if moment is Moment.CHAT_START:
             return Event(moment, payload)
         call = payload.get("toolCall")
         name = call.get("name") if isinstance(call, dict) else None
-        cwd = find_hook_cwd(payload) or resolve_hook_project_root(payload)
-        return Event(moment, payload, tool=name if isinstance(name, str) else "", cwd=cwd)
+        return Event(moment, payload, tool=name if isinstance(name, str) else "", cwd=find_hook_cwd(payload))
 
     def session_root(self, event: Event) -> Path | None:
         """The project in the workspace that holds the working folder."""
@@ -78,7 +77,7 @@ class AntigravityTruck(EditGuard, SessionNotes, ProjectFiles):
 
     def edited_files(self, event: Event) -> tuple[str, ...]:
         """The path arguments. They all have to name the same file."""
-        if event.cwd is None:
+        if self.session_root(event) is None:
             raise Blocked("could not resolve a workspace directory from the hook payload.")
         call = event.payload.get("toolCall")
         arguments = call.get("args") if isinstance(call, dict) else None

@@ -35,10 +35,10 @@ print(connection.run_command("antigravity-info", ()))
 | `render_plugin_manifest` | `config.py` | AGY-D1 |
 | `render_hooks_config` | `config.py` | AGY-D1, AGY-D3, AGY-D4, Q1 |
 | `resolve_hook_project_root` | `payload.py` | AGY-D4 |
-| `find_hook_cwd` | `payload.py` | AGY-D4 |
+| `find_hook_cwd` | `payload.py` | AGY-D4, AGY-D6 |
 | `extract_target_paths` | `payload.py` | AGY-D2, AGY-D3 |
 | `AntigravityTruck` | `truck.py` | AGY-D1, AGY-D2, AGY-D3 |
-| `AntigravityTruck.read_event` | `truck.py` | AGY-D3, AGY-D4 |
+| `AntigravityTruck.read_event` | `truck.py` | AGY-D3, AGY-D4, AGY-D6 |
 | `AntigravityTruck.session_root` | `truck.py` | AGY-D4 |
 | `AntigravityTruck.edited_files` | `truck.py` | AGY-D2 |
 | `AntigravityTruck.model_names` | `truck.py` | AGY-D2 |
@@ -68,7 +68,7 @@ print(connection.run_command("antigravity-info", ()))
 
 - **Where:** `truck.py`, `payload.py` (`extract_target_paths`), and the shared check in `trucks/shared/` ([shared.md](shared.md)).
 - **Decision (2026-12-23):**
-  - Always hard-`deny` missing/ambiguous write targets, conflicting multi-key path arguments, missing/`null`/empty/non-string `modelName`, relative targets when `cwd` is outside the project root, symlink/junction components or escapes outside the project root, writes inside `.agents/plugins/sk8r/` (preventing self-disabling), the guard files of the other tools (GUARD-D7 in [guard.md](../guard.md)), protected files (`sk8r.toml`, `AGENTS.md`), files with hard links (TRUCK-D3), `never_create` patterns, and missing/tampered policies.
+  - Always hard-`deny` missing/ambiguous write targets, conflicting multi-key path arguments, missing/`null`/empty/non-string `modelName`, relative targets when `cwd` is outside the project root or can't be used (AGY-D6), symlink/junction components or escapes outside the project root, writes inside `.agents/plugins/sk8r/` (preventing self-disabling), the guard files of the other tools (GUARD-D7 in [guard.md](../guard.md)), protected files (`sk8r.toml`, `AGENTS.md`), files with hard links (TRUCK-D3), `never_create` patterns, and missing/tampered policies.
   - When Antigravity explicitly reports `modelName: "auto"` on a clean, verified path, return `decision: "ask"` so Antigravity prompts the user instead of silently allowing or hard-blocking auto-routed sessions.
   - Concrete model names are checked against `[teammates]` and hard-denied if unlisted.
 - **Why:** Antigravity's hook stdin sends `modelName: "auto"` whenever auto-routing is enabled. Hard-denying every auto-routed write would break normal workflows, while allowing unverified targets or self-modification would weaken the agreement boundary. `[Intent]` `[Tested: test_antigravity_pre_tool_use_auto_model_asks_on_normal_and_denies_protected]` `[Tested: test_antigravity_pre_tool_use_enforces_listed_unlisted_and_forbidden_paths]` `[Tested: test_antigravity_pre_tool_use_denies_unknown_ambiguous_symlink_and_self_writes]` `[Tested: test_antigravity_denies_hard_links_to_protected_files]`
@@ -97,6 +97,14 @@ print(connection.run_command("antigravity-info", ()))
 - **Decision (Akash, 2026-12-25):** sk8r answers its own errors with a clear denial, not with an error code. If the first way to deny breaks, it uses the truck's ordinary denial. `[Tested: test_the_last_resort_still_blocks]`
 - **Who decides what:** sk8r decides while it can answer. When the hook can't start or can't answer at all, Antigravity decides, and it lets the edit through. sk8r can't change that. So Doctor starts the hook program, and setup asks the person to run Doctor after every change.
 - **Ruled out:** Exit code 2, which blocks in the other tools.
+
+### AGY-D6: Never guess which folder a relative path belongs to
+
+- **Where:** `truck.py` (`AntigravityTruck.read_event`), `payload.py` (`find_hook_cwd`).
+- **Problem:** When the working folder was missing, empty or no longer there, sk8r used the first open workspace instead. With two projects open, a relative path could then be checked against the wrong project's rules.
+- **Decision (2026-12-25):** A relative path needs the working folder that Antigravity reports. Without one, sk8r refuses the edit and says that the path isn't absolute, so the AI can try again with the full path. This also holds when only one workspace is open, because the folder could be anywhere inside it. Full paths work as before: the project that owns the file decides. `[Tested: test_antigravity_never_guesses_the_folder_of_a_relative_path]`
+- **Why it costs nothing:** Antigravity's docs say `cwd` is empty when a conversation has no workspace, and don't say whether paths can be relative. In 166 real chats on one PC (1.6.4 and older), all 1,479 file edits used a full path.
+- **Ruled out:** Guessing only when one workspace is open, or trying each workspace in turn.
 
 ## Subtle invariants & quirks
 

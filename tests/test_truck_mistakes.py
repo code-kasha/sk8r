@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import json
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -69,6 +70,12 @@ def _run(truck: EditGuard, payload: dict[str, Any], errors: io.TextIOBase | None
     return code, json.loads(out.getvalue() or "{}")
 
 
+def _commit(root: Path) -> None:
+    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
+    for args in (("init",), ("add", "."), ("commit", "-m", "policy")):
+        subprocess.run(["git", *identity, *args], cwd=root, check=True, capture_output=True)
+
+
 class TruckMistakeTests(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -76,9 +83,7 @@ class TruckMistakeTests(unittest.TestCase):
         self.root = Path(tmp.name).resolve()
         (self.root / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
         (self.root / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
-        identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
-        for args in (("init",), ("add", "."), ("commit", "-m", "policy")):
-            subprocess.run(["git", *identity, *args], cwd=self.root, check=True, capture_output=True)
+        _commit(self.root)
         self.payload = {"cwd": str(self.root)}
 
     def test_a_forgotten_comma_in_an_answer_blocks_the_edit(self) -> None:
@@ -137,6 +142,29 @@ class TruckMistakeTests(unittest.TestCase):
                 answer = _run(AntigravityTruck(), {**event, **folders})[1]
                 self.assertEqual(answer["decision"], "deny")
                 self.assertIn("absolute", answer["reason"])
+
+    def test_antigravity_never_guesses_the_folder_of_a_relative_path(self) -> None:
+        other = self.root.parent / f"{self.root.name}-other"
+        shutil.copytree(self.root, other)
+        self.addCleanup(shutil.rmtree, other, ignore_errors=True)
+        (other / "sk8r.toml").write_text(_POLICY.replace('"Makefile"', '"else.txt"'), encoding="utf-8")
+        _commit(other)
+        both, gone = [str(other), str(self.root)], str(self.root / "gone")
+
+        def decide(path: str, **folders: object) -> str:
+            call = {"name": "write_file", "args": {"Path": path}}
+            event = {"hookEventName": "PreToolUse", "modelName": "good", "toolCall": call, **folders}
+            return _run(AntigravityTruck(), event)[1]["decision"]
+
+        for folders in ({}, {"cwd": None}, {"cwd": ""}, {"cwd": 5}, {"cwd": gone}):
+            for workspaces in (both, [str(self.root)]):
+                with self.subTest(folders=folders, workspaces=len(workspaces)):
+                    self.assertEqual(decide("Makefile", workspacePaths=workspaces, **folders), "deny")
+                    self.assertEqual(decide("a.py", workspacePaths=workspaces, **folders), "deny")
+            self.assertEqual(decide(str(self.root / "a.py"), workspacePaths=[str(self.root)], **folders), "allow")
+            self.assertEqual(decide(str(self.root / "Makefile"), workspacePaths=both, **folders), "deny")
+        self.assertEqual(decide("a.py", workspacePaths=both, cwd=str(self.root)), "allow")
+        self.assertEqual(decide("Makefile", workspacePaths=both, cwd=str(self.root)), "deny")
 
     def test_setup_says_what_is_blocked_when_the_guard_cannot_start(self) -> None:
         topic = ClaudeTruck().extension().guide_topic
