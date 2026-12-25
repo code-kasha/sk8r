@@ -26,6 +26,7 @@ from sk8r.trucks.opencode import OpenCodeTruck, build_opencode_extension
 from sk8r.trucks.opencode.config import PLUGIN_CONTENT, PLUGIN_PATH
 from sk8r.trucks.opencode.hook import main as hook_main
 
+_NODE = shutil.which("node") or ""
 _MODEL_SLUG = "opencode/deepseek-v4.1-flash-free"
 _POLICY = f"""schema_version = 1
 
@@ -208,7 +209,7 @@ class OpenCodeCommandsTests(unittest.TestCase):
         with mock.patch.object(OpenCodeTruck, "_check_program", return_value=None):
             self.assertEqual([f for f in project.doctor.run(quick=False).findings if f.code == "opencode.plugin"], [])
 
-    @unittest.skipUnless(shutil.which("node"), "Node.js is not available on PATH")
+    @unittest.skipUnless(_NODE, "Node.js is not available on PATH")
     def test_opencode_js_filter_never_skips_anything_check_command_refuses(self) -> None:
         commands = [
             "rm -rf .git", r"r\m -rf .git", "'r'm -rf .git", '"r"m -rf .git', "r`m -rf .git", "r\\\nm -rf .git",
@@ -231,7 +232,7 @@ class OpenCodeCommandsTests(unittest.TestCase):
         )
         script = self.base / "filter_check.mjs"
         script.write_text(runner, encoding="utf-8")
-        res = subprocess.run(["node", str(script)], input=json.dumps(commands), capture_output=True, text=True, check=True)
+        res = subprocess.run([_NODE, str(script)], input=json.dumps(commands), capture_output=True, text=True, check=True)
         checked = json.loads(res.stdout)
         for cmd, sent_to_hook in zip(commands, checked, strict=True):
             bash_ok = check_command(cmd, shell="bash", cwd=self.repo, project_root=self.repo).allowed
@@ -242,7 +243,7 @@ class OpenCodeCommandsTests(unittest.TestCase):
         for harmless in ("git status", "git diff --stat", "uvx ruff check src tests", "npm test"):
             self.assertFalse(checked[commands.index(harmless)], f"Expected fast skip for {harmless!r}")
 
-    @unittest.skipUnless(shutil.which("node"), "Node.js is not available on PATH")
+    @unittest.skipUnless(_NODE, "Node.js is not available on PATH")
     def test_opencode_js_shell_and_after_hooks_under_node(self) -> None:
         plugin_file = self.base / "sk8r-test.mjs"
         src_dir = str(Path(__file__).resolve().parents[1] / "src")
@@ -257,7 +258,7 @@ class OpenCodeCommandsTests(unittest.TestCase):
         env["SK8R_TEST_PYTHON"] = sys.executable
         harness = self.base / "cmd_harness.mjs"
         harness.write_text(_NODE_COMMAND_HARNESS, encoding="utf-8")
-        run = subprocess.run(["node", str(harness), str(plugin_file), str(self.repo)], check=False, env=env, capture_output=True, text=True)
+        run = subprocess.run([_NODE, str(harness), str(plugin_file), str(self.repo)], check=False, env=env, capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stderr or run.stdout)
 
         bad_env = {**os.environ, "PATH": str(self.base / "empty-bin")}
@@ -266,7 +267,7 @@ class OpenCodeCommandsTests(unittest.TestCase):
         real_plugin.write_bytes(PLUGIN_CONTENT)
         missing = subprocess.run(
             [
-                "node", "--input-type=module", "-e",
+                _NODE, "--input-type=module", "-e",
                 (
                     "import { pathToFileURL } from 'node:url';"
                     "const p = (await import(pathToFileURL(process.argv[1]).href)).default;"

@@ -203,7 +203,7 @@ class TruckCommandsStandardTests(unittest.TestCase):
             "Rename-Item AGENTS.md backup.md",
             "Remove-Item FileSystem::sk8r.toml",
             r"Remove-Item Microsoft.PowerShell.Core\FileSystem::.git",
-            r"Remove-Item '\\?\Volume{00000000-0000-0000-0000-000000000000}\sk8r.toml'",
+            *((r"Remove-Item '\\?\Volume{00000000-0000-0000-0000-000000000000}\sk8r.toml'",) if os.name == "nt" else ()),
             "cd build; rm -rf *",
             "Set-Location build; Remove-Item -Recurse *",
             *(f"Remove-Item '{path}'" for path in GUARD_FILES),
