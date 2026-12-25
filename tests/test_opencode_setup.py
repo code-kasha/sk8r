@@ -250,7 +250,7 @@ class OpenCodeSetupTests(unittest.TestCase):
                     "await p.setup({"
                     "  location: { directory: process.argv[2] },"
                     "  session: { hook: async () => {} },"
-                    "  tool: { hook: async (_n, fn) => { before = fn } },"
+                    "  tool: { hook: async (n, fn) => { if (n === 'execute.before') before = fn } },"
                     "});"
                     "try { await before({ tool: 'write', input: { path: 'a.py' } }); process.exit(1) }"
                     "catch (e) { if (!String(e.message).includes('could not run')) process.exit(2) }"

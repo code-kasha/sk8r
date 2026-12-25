@@ -7,28 +7,52 @@ Docs: src/sk8r/docs/code/trucks/opencode.md
 
 from __future__ import annotations
 
+import re
+import sys
 from pathlib import Path
 from typing import Any, ClassVar
 
 from sk8r.core.errors import UnsafePathError
 from sk8r.trucks.opencode.config import (
+    LEGACY_PLUGIN_HASHES,
     PLUGIN_CONTENT,
     PLUGIN_PATH,
+    SHELL_TOOLS,
     SKILL_CONTENT,
     SKILL_PATH,
     WRITE_TOOLS,
 )
 from sk8r.trucks.opencode.doctor import find_disabled_plugin
-from sk8r.trucks.shared.edit_guard import EditGuard
 from sk8r.trucks.shared.events import Blocked, Event, Moment, Reply, find_moment
 from sk8r.trucks.shared.installed_files import HookFile, SkillFile
 from sk8r.trucks.shared.patches import extract_patch_paths
-from sk8r.trucks.shared.project_files import ProjectFiles
-from sk8r.trucks.shared.session_notes import SessionNotes
+from sk8r.trucks.shared.standard import StandardTruck
 
 _PATH_KEYS = ("path", "filePath", "file_path")
 _PATCH_KEYS = ("patchText", "patch", "command", "input")
-_MOMENTS = {"tool.execute.before": Moment.BEFORE_TOOL, "session.context": Moment.CHAT_START}
+_POWERSHELL_SHELLS = frozenset({"pwsh", "powershell", "cmd"})
+_BASH_SHELLS = frozenset({"bash", "sh", "zsh", "dash", "fish", "ash", "ksh", "mksh"})
+_MOMENTS = {
+    "tool.execute.before": Moment.BEFORE_TOOL,
+    "shell.create.before": Moment.BEFORE_TOOL,
+    "tool.execute.after": Moment.AFTER_TOOL,
+    "session.context": Moment.CHAT_START,
+}
+
+
+def _existing_abs_dir(raw: Any) -> Path | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    folder = Path(raw)
+    return folder if folder.is_absolute() and folder.is_dir() else None
+
+
+def _command_cwd(payload: dict[str, Any], event_name: Any) -> Path | None:
+    if event_name == "tool.execute.before":
+        data = payload.get("input")
+        if isinstance(data, dict) and "workdir" in data and data["workdir"] is not None:
+            return _existing_abs_dir(data["workdir"])
+    return _existing_abs_dir(payload.get("cwd"))
 
 
 def _all_strs(data: Any, keys: tuple[str, ...]) -> tuple[str, ...]:
@@ -66,8 +90,8 @@ def _patch_paths(data: Any) -> tuple[str, ...]:
     return tuple(dict.fromkeys(path for text in texts for path in extract_patch_paths(text)))
 
 
-class OpenCodeTruck(EditGuard, SessionNotes, ProjectFiles):
-    """OpenCode v2. A small plugin passes every tool call to the hook, and blocks if it can't."""
+class OpenCodeTruck(StandardTruck):
+    """OpenCode v2. A small plugin checks edits and shell commands, and blocks if the hook can't run."""
 
     name = "opencode"
     title = "OpenCode"
@@ -76,6 +100,7 @@ class OpenCodeTruck(EditGuard, SessionNotes, ProjectFiles):
     max_input_bytes = 1024 * 1024
     failure_note = "the write check failed, so this write is blocked ({kind}: {detail})."
     edit_tools = WRITE_TOOLS
+    command_tools = SHELL_TOOLS
     accepts_relative_paths = True
     stays_in_project = False
     missing_model = (
@@ -84,27 +109,66 @@ class OpenCodeTruck(EditGuard, SessionNotes, ProjectFiles):
     )
     setup_id = "plugin"
     files = (
-        HookFile(PLUGIN_PATH, PLUGIN_CONTENT, "Write the sk8r write-guard and session-context plugin"),
+        HookFile(
+            PLUGIN_PATH,
+            PLUGIN_CONTENT,
+            "Write the sk8r guard and session-context plugin",
+            previous_hashes=LEGACY_PLUGIN_HASHES,
+        ),
         SkillFile(SKILL_PATH, SKILL_CONTENT),
     )
     info: ClassVar[dict[str, object]] = {
-        "hooks": ["session.context", "session.compaction", "tool.execute.before"],
+        "hooks": [
+            "session.context",
+            "session.compaction",
+            "shell.create.before",
+            "tool.execute.before",
+            "tool.execute.after",
+        ],
         "write_tools": list(WRITE_TOOLS),
+        "shell_tools": list(SHELL_TOOLS),
     }
 
     def read_event(self, payload: dict[str, Any]) -> Event:
-        """The plugin's own format. The project folder is the worktree, if OpenCode has one."""
-        moment = find_moment(_MOMENTS, payload.get("event"))
-        cwd, tool = payload.get("cwd"), payload.get("tool")
-        folder = cwd if moment is Moment.CHAT_START else payload.get("worktree") or cwd
+        """The plugin's own format. Uses the shell's own folder when OpenCode reports one."""
+        event_name = payload.get("event")
+        moment = find_moment(_MOMENTS, event_name)
+        raw_cwd, tool = payload.get("cwd"), payload.get("tool")
+        tool_name = "shell" if event_name == "shell.create.before" else (tool.lower() if isinstance(tool, str) else "")
+        folder = raw_cwd if moment is Moment.CHAT_START else payload.get("worktree") or raw_cwd
+        is_cmd = moment is Moment.BEFORE_TOOL and (
+            tool_name in self.command_tools or payload.get("permission") == "shell"
+        )
+        cwd = (
+            _command_cwd(payload, event_name)
+            if is_cmd
+            else (Path(raw_cwd) if isinstance(raw_cwd, str) and raw_cwd.strip() else None)
+        )
         return Event(
             moment,
             payload,
-            tool=tool.lower() if isinstance(tool, str) else "",
+            tool=tool_name or ("shell" if payload.get("permission") == "shell" else ""),
             folder=folder if isinstance(folder, str) else "",
-            cwd=Path(cwd) if isinstance(cwd, str) and cwd.strip() else None,
+            cwd=cwd,
             edits_files=payload.get("permission") == "edit",
         )
+
+    def command_text(self, event: Event) -> str | None:
+        """The command string from OpenCode's shell hook or tool input."""
+        data = event.payload.get("input")
+        value = data.get("command") if isinstance(data, dict) else event.payload.get("command")
+        return value if isinstance(value, str) else None
+
+    def command_shells(self, event: Event) -> tuple[str, ...]:
+        """Use the shell executable OpenCode reports; fall back strictly when it isn't known."""
+        raw_shell = event.payload.get("shell")
+        if isinstance(raw_shell, str) and raw_shell.strip():
+            base = re.split(r"[\\/]", raw_shell.strip())[-1].lower().removesuffix(".exe")
+            if base in _POWERSHELL_SHELLS:
+                return ("powershell",)
+            if base in _BASH_SHELLS:
+                return ("bash",)
+        return ("powershell", "bash") if sys.platform == "win32" else ("bash",)
 
     def edited_files(self, event: Event) -> tuple[str, ...]:
         """Paths from a patch, from each entry of a multiedit, or from the path field."""
