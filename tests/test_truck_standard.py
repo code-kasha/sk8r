@@ -265,10 +265,13 @@ class TruckStandardTests(unittest.TestCase):
                 with self.subTest(truck=truck, line=line):
                     self.assertEqual(preview.count(line), 1)
             with self.subTest(truck=truck, limit="commands"):
-                self.assertEqual("doesn't check commands" in preview, truck != "claude")
+                self.assertNotIn("doesn't check commands", preview)
+                self.assertIn("stops the usual commands", preview)
+                self.assertIn("If another command changes your project's rules", preview)
             with self.subTest(truck=truck, limit="start"):
                 lets_through = truck in ("antigravity", "codex")
-                self.assertEqual("lets file edits through" in preview, lets_through)
+                self.assertEqual("lets file edits and delete or move commands through" in preview, lets_through)
+                self.assertEqual("blocks file edits and delete or move commands" in preview, not lets_through)
 
     def test_trucks_share_code_only_through_the_shared_package(self) -> None:
         folder = Path(__file__).resolve().parents[1] / "src" / "sk8r" / "trucks"
