@@ -18,7 +18,7 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 | `ProjectFiles` | `files` | Setup, updates, repair and Doctor |
 | `StandardTruck` | All of the above | Everything put together |
 
-**Layout:** `targets.py` (which project and path a write belongs to), `patches.py` (file paths in a patch), `protected_files.py` (the guard files of every tool), `writes.py` (the decision), `session_summary.py` (the note at the start of a chat), `promise.py` and `coverage.py` (what sk8r tells the person about the guard).
+**Layout:** `targets.py` (which project and path a write belongs to), `patches.py` (file paths in a patch), `protected_files.py` (the guard files of every tool), `writes.py` (the decision), `session_summary.py` (the note at the start of a chat), `coverage.py` (what sk8r tells the person about the guard).
 
 **Blueprint:** `events.py` (what a truck reads and answers), `base.py`, one file for each interface (`edit_guard.py`, `command_guard.py`, `rule_watch.py`, `session_notes.py`, `project_files.py`), `installed_files.py` (the files setup writes), `standard.py`.
 
@@ -39,7 +39,6 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 | `is_guard_path` | `protected_files.py` | TRUCK-D5 |
 | `is_guard_file` | `protected_files.py` | TRUCK-D5 |
 | `session_summary` | `session_summary.py` | TRUCK-D6 |
-| `promise_lines` | `promise.py` | TRUCK-D7 |
 | `Moment` | `events.py` | TRUCK-D8 |
 | `Event` | `events.py` | TRUCK-D8 |
 | `Reply` | `events.py` | TRUCK-D8 |
@@ -136,9 +135,9 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 
 ### TRUCK-D7: Setup says what the guard does, and asks the person to try it first
 
-- **Where:** `promise.py` (`promise_lines`), shown in every truck's setup preview.
+- **Where:** `coverage.py` (`promise_lines`, `missing_checks`), shown in every truck's setup preview and guide. Doctor shows what isn't covered.
 - **Problem:** Only Claude Code's setup explained the guard. In the others, people had to find its limits in the docs.
-- **Chosen design:** Before anything is written, the preview says what the guard checks in this tool, what happens if it can't start, and what stays the person's responsibility. It ends with a suggestion to try sk8r in a practice project first. The words follow from what the truck can do, so a truck can't promise more than it checks. `[Tested: test_every_setup_preview_tells_the_person_what_to_expect]`
+- **Chosen design:** Before anything is written, the preview says what the guard checks in this tool, what happens if it can't start, and what stays the person's responsibility. It ends with a suggestion to try sk8r in a practice project first. The words follow from the interfaces in the truck's class, so a truck can't promise more than it checks. `[Tested: test_every_setup_preview_tells_the_person_what_to_expect]`
 
 ### TRUCK-D8: Trucks are classes, built from interfaces you pick
 

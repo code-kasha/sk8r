@@ -60,7 +60,6 @@ target-version = "py311"
 "src/sk8r/core/connection/registry.py" = ["BLE001"]
 "src/sk8r/core/doctor/engine.py" = ["BLE001"]
 "src/sk8r/core/setup/engine.py" = ["BLE001"]
-"src/sk8r/trucks/antigravity/hook.py" = ["BLE001"]
 "src/sk8r/trucks/shared/base.py" = ["BLE001"]
 
 [tool.pyright]

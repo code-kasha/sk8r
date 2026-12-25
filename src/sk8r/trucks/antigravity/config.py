@@ -1,6 +1,6 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Carbon (High)
+Written by: Gemini 4 Neon, Claude Opus 5.6
+Reviewed by: pending
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/antigravity.md
 """
@@ -86,27 +86,3 @@ def render_hooks_config() -> str:
         }
     }
     return json.dumps(payload, indent=2) + "\n"
-
-
-def render_skill_markdown() -> str:
-    return SKILL_MARKDOWN
-
-
-def expected_plugin_files() -> tuple[tuple[str, bytes, str], ...]:
-    return (
-        (
-            PLUGIN_MANIFEST_REL,
-            render_plugin_manifest().encode("utf-8"),
-            "Write Antigravity sk8r plugin manifest",
-        ),
-        (
-            PLUGIN_HOOKS_REL,
-            render_hooks_config().encode("utf-8"),
-            "Write Antigravity sk8r lifecycle hooks",
-        ),
-        (
-            PLUGIN_SKILL_REL,
-            render_skill_markdown().encode("utf-8"),
-            "Write Antigravity sk8r workflow skill",
-        ),
-    )

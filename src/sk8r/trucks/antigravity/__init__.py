@@ -1,26 +1,12 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: GPT-6.3 Astra, Claude Opus 5.5
+Written by: Gemini 4 Neon, Claude Opus 5.6
+Reviewed by: pending
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/antigravity.md
 """
 
-from sk8r.trucks.antigravity.config import (
-    HOOK_COMMAND,
-    PLUGIN_HOOKS_REL,
-    PLUGIN_MANIFEST_REL,
-    PLUGIN_REL_DIR,
-    PLUGIN_SKILL_REL,
-    WRITE_TOOL_MATCHER,
-)
-from sk8r.trucks.antigravity.extension import build_antigravity_extension
+from sk8r.trucks.antigravity.truck import AntigravityTruck
 
-__all__ = [
-    "HOOK_COMMAND",
-    "PLUGIN_HOOKS_REL",
-    "PLUGIN_MANIFEST_REL",
-    "PLUGIN_REL_DIR",
-    "PLUGIN_SKILL_REL",
-    "WRITE_TOOL_MATCHER",
-    "build_antigravity_extension",
-]
+build_antigravity_extension = AntigravityTruck().extension
+
+__all__ = ["AntigravityTruck", "build_antigravity_extension"]

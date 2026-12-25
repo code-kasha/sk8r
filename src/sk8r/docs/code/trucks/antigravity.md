@@ -6,7 +6,7 @@
 
 **Compliance boundary:** Official documented Antigravity plugin, hook, and skill surfaces only (per Antigravity's documented plugin and lifecycle hooks schemas: top-level named hook entry in root `hooks.json`, grouped `PreToolUse` with `matcher` + `hooks`, flat `SessionStart` handler list, camelCase protojson payloads, and `injectSteps[].systemMessage.systemMessage`). Local-only, zero runtime dependencies, zero credential access, and zero quota or limit workarounds. `sk8r.core` remains strictly acyclic and unaware of `sk8r.trucks`.
 
-**Layout:** Package (`trucks/antigravity/`) split into plugin asset templates (`config.py`), the lifecycle hook runner (`hook.py`), payload reading (`payload.py`), setup planning and Doctor health checks (`setup.py`), extension registration (`extension.py`), and curated re-exports (`__init__.py`).
+**Layout:** Package (`trucks/antigravity/`) split into `truck.py` (`AntigravityTruck`, everything that differs from other tools), `config.py` (plugin files), `payload.py` (reading the input) and `hook.py` (starts the hook program). The rest is shared by all trucks: [shared.md](shared.md).
 
 ## Minimal runnable example
 
@@ -34,38 +34,39 @@ print(connection.run_command("antigravity-info", ()))
 | `SKILL_MARKDOWN` | `config.py` | AGY-D1 |
 | `render_plugin_manifest` | `config.py` | AGY-D1 |
 | `render_hooks_config` | `config.py` | AGY-D1, AGY-D3, AGY-D4, Q1 |
-| `render_skill_markdown` | `config.py` | AGY-D1 |
-| `expected_plugin_files` | `config.py` | AGY-D1 |
 | `resolve_hook_project_root` | `payload.py` | AGY-D4 |
 | `find_hook_cwd` | `payload.py` | AGY-D4 |
 | `extract_target_paths` | `payload.py` | AGY-D2, AGY-D3 |
-| `handle_pre_tool_use` | `hook.py` | AGY-D2, AGY-D3, Q2 |
-| `handle_session_start` | `hook.py` | AGY-D3, Q3 |
-| `dispatch_hook_payload` | `hook.py` | AGY-D3, AGY-D4 |
+| `AntigravityTruck` | `truck.py` | AGY-D1, AGY-D2, AGY-D3 |
+| `AntigravityTruck.read_event` | `truck.py` | AGY-D3, AGY-D4 |
+| `AntigravityTruck.session_root` | `truck.py` | AGY-D4 |
+| `AntigravityTruck.edited_files` | `truck.py` | AGY-D2 |
+| `AntigravityTruck.model_names` | `truck.py` | AGY-D2 |
+| `AntigravityTruck.is_auto_model` | `truck.py` | AGY-D2 |
+| `AntigravityTruck.allow` | `truck.py` | AGY-D2 |
+| `AntigravityTruck.deny` | `truck.py` | AGY-D2 |
+| `AntigravityTruck.ask` | `truck.py` | AGY-D2 |
+| `AntigravityTruck.failed` | `truck.py` | AGY-D4, Q2 |
+| `AntigravityTruck.add_note` | `truck.py` | AGY-D3, Q3 |
 | `main` | `hook.py` | AGY-D4, Q2 |
-| `plan_antigravity_setup` | `setup.py` | AGY-D1 |
-| `check_antigravity_plugin` | `setup.py` | AGY-D1 |
-| `antigravity_info_command` | `setup.py` | AGY-D1 |
-| `ANTIGRAVITY_GUIDE_CONTENT` | `extension.py` | AGY-D1 |
-| `build_antigravity_extension` | `extension.py` | AGY-D1 |
 
 ## Conscious decisions (Akash's design log for Bucket 2)
 
 ### AGY-D1: In-repo truck under `src/sk8r/trucks/antigravity/` installing a native `.agents/plugins/sk8r/` plugin
 
-- **Where:** `config.py`, `setup.py`, `extension.py`, `pyproject.toml`.
+- **Where:** `config.py`, `truck.py`, `pyproject.toml`.
 - **Decision (2026-12-23):** Ship Bucket 2 client trucks in-repo under `src/sk8r/trucks/<client>/` registered via `[project.entry-points."sk8r.extensions"]`, and install Antigravity files into a self-contained native plugin directory `.agents/plugins/sk8r/` (`plugin.json`, root `hooks.json`, `skills/sk8r/SKILL.md`).
 - **Why:**
   - Keeps `2.0-rc` packaging simple (zero extra repos/packages or third-party deps) while `test_core_does_not_import_sibling_application_packages` enforces that `sk8r.core` never imports `sk8r.trucks`.
   - `.agents/plugins/sk8r/` is non-destructive: it never overwrites a user's root `.agents/hooks.json` or `AGENTS.md`, and users can disable or re-enable it via `agy plugin disable sk8r` or `config.json` without losing their preference on reinstall.
-  - `plan_antigravity_setup()` skips plugin writes when `ctx.mode == "local"` so local-only setups never write tracked files into the repository.
-  - `check_antigravity_plugin()` validates symlink/reparse safety (using `inspect_link_state()` and `assert_no_links_within()`) and compares installed files with `expected_plugin_files()`, catching disabled hooks or replaced commands. Windows line endings count as the same, because Git can check the files out that way. `[Intent]` `[Tested: test_antigravity_setup_installs_native_plugin_and_doctor_verifies]`
+  - Setup skips the plugin files in local mode so local-only setups never write tracked files into the repository.
+  - Doctor refuses links and compares the installed files with the ones sk8r writes, catching disabled hooks or replaced commands. Windows line endings count as the same, because Git can check the files out that way. `[Intent]` `[Tested: test_antigravity_setup_installs_native_plugin_and_doctor_verifies]`
 - **Ruled out:** Separate `sk8r-antigravity` package before `2.0-rc`, mutating root `.agents/hooks.json`, or loose structural Doctor checks that miss disabled/replaced hooks.
 - **Limits & failure modes:** If a truck later needs an independent release cadence or third-party dependencies, it can be extracted to a standalone package keeping the exact same `sk8r.extensions` entry-point name `antigravity`.
 
 ### AGY-D2: `PreToolUse` hard-denies protected/forbidden/unverified paths and asks on `modelName: "auto"`
 
-- **Where:** `hook.py`, `payload.py` (`handle_pre_tool_use`, `extract_target_paths`), and the shared check in `trucks/shared/` ([shared.md](shared.md)).
+- **Where:** `truck.py`, `payload.py` (`extract_target_paths`), and the shared check in `trucks/shared/` ([shared.md](shared.md)).
 - **Decision (2026-12-23):**
   - Always hard-`deny` missing/ambiguous write targets, conflicting multi-key path arguments, missing/`null`/empty/non-string `modelName`, relative targets when `cwd` is outside the project root, symlink/junction components or escapes outside the project root, writes inside `.agents/plugins/sk8r/` (preventing self-disabling), the guard files of the other tools (GUARD-D7 in [guard.md](../guard.md)), protected files (`sk8r.toml`, `AGENTS.md`), files with hard links (TRUCK-D3), `never_create` patterns, and missing/tampered policies.
   - When Antigravity explicitly reports `modelName: "auto"` on a clean, verified path, return `decision: "ask"` so Antigravity prompts the user instead of silently allowing or hard-blocking auto-routed sessions.
@@ -76,7 +77,7 @@ print(connection.run_command("antigravity-info", ()))
 
 ### AGY-D3: v1 hooks cover `PreToolUse` (write/edit tools) and lightweight read-only `SessionStart`
 
-- **Where:** `config.py` (`WRITE_TOOL_MATCHER`, `render_hooks_config`), `hook.py` (`handle_pre_tool_use`, `handle_session_start`, `dispatch_hook_payload`).
+- **Where:** `config.py` (`WRITE_TOOL_MATCHER`, `render_hooks_config`), `truck.py` (`AntigravityTruck`).
 - **Decision (2026-12-23):** Register both `PreToolUse` (matched to file-write/edit tools) and `SessionStart` (injects a compact, length-capped `systemMessage` with current `TODO.md` Pulse and open handoff count when present).
 - **Why:** `PreToolUse` enforces `sk8r.guard` before edits, and `SessionStart` fires once per session to surface active Pulse and open handoffs without polling or mutating `state_dir`. `[Intent]` `[Tested: test_antigravity_session_start_injects_readonly_pulse_and_handoff_summary]`
 - **Ruled out:** `PreInvocation` (fires on every model call in a turn, adding latency and repeat-injection risk) and `PostToolUse`/`Stop` for v1.
@@ -95,5 +96,5 @@ print(connection.run_command("antigravity-info", ()))
 | ID | Symbol | Quirk | Why |
 | --- | --- | --- | --- |
 | Q1 | `PLUGIN_HOOKS_REL` | `hooks.json` lives at `.agents/plugins/sk8r/hooks.json`, never `hooks/hooks.json` | Antigravity's runtime plugin loader only stages `hooks/hooks.json` for imported Gemini/Claude extensions; native plugins containing `plugin.json` must place `hooks.json` at the plugin root |
-| Q2 | `main` | Always exits `0`, catches all errors, and emits strict camelCase protojson on `stdout` | Antigravity user/workspace `PreToolUse` hooks fail open on non-zero exit codes or malformed JSON; denials and errors must exit `0` with `{"decision": "deny", "reason": "..."}` |
-| Q3 | `handle_session_start` | Uses the shared truck summary in `shared/session_summary.py`, which reads Pulse with bounded `parse_pulse_block()` | `RecordsStore.read_pulse()` may persist `pulse_notices.json` in `state_dir`. `SessionStart` stays read-only. |
+| Q2 | `AntigravityTruck.failed`, `main` | Always exits `0`, catches all errors, and emits strict camelCase protojson on `stdout` | Antigravity user/workspace `PreToolUse` hooks fail open on non-zero exit codes or malformed JSON; denials and errors must exit `0` with `{"decision": "deny", "reason": "..."}` |
+| Q3 | `AntigravityTruck.add_note` | Uses the shared truck summary in `shared/session_summary.py`, which reads Pulse with bounded `parse_pulse_block()` | `RecordsStore.read_pulse()` may persist `pulse_notices.json` in `state_dir`. `SessionStart` stays read-only. |
