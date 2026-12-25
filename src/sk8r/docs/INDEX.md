@@ -41,7 +41,7 @@ print(sk8r.docs.read("code/core/git.md"))
 | Module | Code | Companion doc | Decision IDs | Status |
 | --- | --- | --- | --- | --- |
 | Shared file-edit check | `src/sk8r/trucks/shared/` | [`code/trucks/shared.md`](code/trucks/shared.md) | `TRUCK-D#` | Ready |
-| Google Antigravity (`agy`) | `src/sk8r/trucks/agy/` | [`code/trucks/agy.md`](code/trucks/agy.md) | `AGY-D#` | Ready |
+| Google Antigravity | `src/sk8r/trucks/antigravity/` | [`code/trucks/antigravity.md`](code/trucks/antigravity.md) | `ANTIGRAVITY-D#` | Ready |
 | Claude Code (`claude`) | `src/sk8r/trucks/claude/` | [`code/trucks/claude.md`](code/trucks/claude.md) | `CLAUDE-D#` | Ready |
 | Codex (`codex`) | `src/sk8r/trucks/codex/` | [`code/trucks/codex.md`](code/trucks/codex.md) | `CODEX-D#` | Ready |
 | OpenCode (`opencode`) | `src/sk8r/trucks/opencode/` | [`code/trucks/opencode.md`](code/trucks/opencode.md) | `OPENCODE-D#` | Ready |

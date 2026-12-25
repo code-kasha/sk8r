@@ -1,13 +1,13 @@
 # Set up sk8r for Antigravity
 
-Use the `agy` extension to add sk8r’s file-edit checks and session-start summary to a project.
+Use the `antigravity` extension to add sk8r’s file-edit checks and session-start summary to a project.
 Run these commands from the project directory with an installed sk8r build that includes the
-`agy` extension. The `sk8r-agy-hook` executable must be on Antigravity’s hook `PATH`, installed outside the project.
+`antigravity` extension. The `sk8r-antigravity-hook` executable must be on Antigravity’s hook `PATH`, installed outside the project.
 
 ## Preview and install
 
 ```sh
-sk8r --ext agy setup plan --mode project --json
+sk8r --ext antigravity setup plan --mode project --json
 ```
 
 Review the full plan, including any changes to existing plugin files. The extension manages
@@ -17,19 +17,19 @@ project files. Plugin installation requires project mode. Local setup skips the 
 Copy the `plan_digest` from the preview and use it in place of `PLAN_DIGEST`.
 
 ```sh
-sk8r --ext agy setup apply --mode project --yes --expect-digest PLAN_DIGEST
+sk8r --ext antigravity setup apply --mode project --yes --expect-digest PLAN_DIGEST
 ```
 
 Have the project owner commit a valid `sk8r.toml` policy and agreement file, usually
 `AGENTS.md`. If setup changed the policy, review and commit those changes before running Doctor.
 
 ```sh
-sk8r --ext agy doctor
-sk8r --ext agy ext run agy-info
+sk8r --ext antigravity doctor
+sk8r --ext antigravity ext run antigravity-info
 ```
 
 Doctor compares the installed files with the versions shipped in your sk8r build, runs
-`sk8r-agy-hook --check`, and checks the committed policy and agreement. If plugin files differ, review a fresh
+`sk8r-antigravity-hook --check`, and checks the committed policy and agreement. If plugin files differ, review a fresh
 setup plan before applying updates. Confirm that Antigravity has loaded the plugin and can
 run its hook in the client’s environment before relying on it.
 
@@ -46,4 +46,4 @@ can't be edited. When the client explicitly reports
 At session start, the plugin can surface the project’s Pulse and open handoff count.
 Use the [handoff guide](handoff.md) to read the next steps and references for a specific handoff.
 
-See the [Antigravity truck reference](../code/trucks/agy.md) for hook coverage and implementation details.
+See the [Antigravity truck reference](../code/trucks/antigravity.md) for hook coverage and implementation details.

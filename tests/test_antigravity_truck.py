@@ -2,7 +2,7 @@
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (Medium)
 Date: 2026-12-25
-Docs: src/sk8r/docs/code/trucks/agy.md
+Docs: src/sk8r/docs/code/trucks/antigravity.md
 """
 
 from __future__ import annotations
@@ -20,18 +20,18 @@ from unittest import mock
 
 from sk8r.core.project import Project
 from sk8r.handoff import open_handoff_service
-from sk8r.trucks.agy import (
+from sk8r.trucks.antigravity import (
     PLUGIN_HOOKS_REL,
     PLUGIN_MANIFEST_REL,
     PLUGIN_SKILL_REL,
-    build_agy_extension,
+    build_antigravity_extension,
 )
-from sk8r.trucks.agy.hook import (
+from sk8r.trucks.antigravity.hook import (
     dispatch_hook_payload,
     handle_pre_tool_use,
     handle_session_start,
 )
-from sk8r.trucks.agy.hook import main as hook_main
+from sk8r.trucks.antigravity.hook import main as hook_main
 
 _POLICY_TOML = """schema_version = 1
 
@@ -86,20 +86,20 @@ def _pre_tool(root: Path, model: Any, args: dict[str, Any] | None, *, cwd: Path 
     }
 
 
-class AgyTruckTests(unittest.TestCase):
-    def test_agy_setup_installs_native_plugin_and_doctor_verifies(self) -> None:
+class AntigravityTruckTests(unittest.TestCase):
+    def test_antigravity_setup_installs_native_plugin_and_doctor_verifies(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _init_policy_repo(root)
             project = Project(root)
-            self.assertTrue(project.connection.register(build_agy_extension()))
+            self.assertTrue(project.connection.register(build_antigravity_extension()))
 
-            info = project.connection.run_command("agy-info", ())
-            self.assertEqual(info["truck"], "agy")
+            info = project.connection.run_command("antigravity-info", ())
+            self.assertEqual(info["truck"], "antigravity")
             self.assertEqual(info["events"], ["PreToolUse", "SessionStart"])
 
             local_plan = project.setup.plan_setup(mode="local")
-            self.assertEqual([a for a in local_plan.actions if a.owner == "agy"], [])
+            self.assertEqual([a for a in local_plan.actions if a.owner == "antigravity"], [])
 
             plan = project.setup.plan_setup(mode="project")
             self.assertFalse(project.setup.apply_setup(plan, confirmed=True).cancelled)
@@ -115,45 +115,45 @@ class AgyTruckTests(unittest.TestCase):
             real_run = subprocess.run
 
             def _fake_probe(cmd: Any, *a: Any, **kw: Any) -> Any:
-                if isinstance(cmd, list) and cmd and cmd[0] == "sk8r-agy-hook":
+                if isinstance(cmd, list) and cmd and cmd[0] == "sk8r-antigravity-hook":
                     return subprocess.CompletedProcess(args=cmd, returncode=probe_rc, stdout="ok\n", stderr="")
                 return real_run(cmd, *a, **kw)
 
             probe_rc = 0
-            p_which = mock.patch("sk8r.trucks.agy.setup_and_checks.find_program", return_value="sk8r-agy-hook")
-            p_run = mock.patch("sk8r.trucks.agy.setup_and_checks.subprocess.run", side_effect=_fake_probe)
+            p_which = mock.patch("sk8r.trucks.antigravity.setup_and_checks.find_program", return_value="sk8r-antigravity-hook")
+            p_run = mock.patch("sk8r.trucks.antigravity.setup_and_checks.subprocess.run", side_effect=_fake_probe)
             with p_which, p_run:
-                uncommitted_agy = [f for f in project.doctor.run(quick=False).broken if f.code == "agy.plugin"]
-            self.assertEqual(len(uncommitted_agy), 1)
-            self.assertIn("policy", uncommitted_agy[0].summary.lower())
+                uncommitted_antigravity = [f for f in project.doctor.run(quick=False).broken if f.code == "antigravity.plugin"]
+            self.assertEqual(len(uncommitted_antigravity), 1)
+            self.assertIn("policy", uncommitted_antigravity[0].summary.lower())
 
             _git(root, "add", "sk8r.toml")
             _git(root, "commit", "-m", "commit updated sk8r.toml")
 
             second_plan = project.setup.plan_setup(mode="project")
-            self.assertEqual([a for a in second_plan.actions if a.owner == "agy"], [])
+            self.assertEqual([a for a in second_plan.actions if a.owner == "antigravity"], [])
             with p_which, p_run:
-                self.assertEqual([f for f in project.doctor.run(quick=False).findings if f.code == "agy.plugin"], [])
+                self.assertEqual([f for f in project.doctor.run(quick=False).findings if f.code == "antigravity.plugin"], [])
 
             hooks["sk8r"]["enabled"] = False
             hooks_file.write_text(json.dumps(hooks), encoding="utf-8")
-            broken_agy = [f for f in project.doctor.run(quick=False).broken if f.code == "agy.plugin"]
-            self.assertEqual(len(broken_agy), 1)
-            self.assertIn("setup plan", broken_agy[0].fix_hint or "")
+            broken_antigravity = [f for f in project.doctor.run(quick=False).broken if f.code == "antigravity.plugin"]
+            self.assertEqual(len(broken_antigravity), 1)
+            self.assertIn("setup plan", broken_antigravity[0].fix_hint or "")
 
-            with mock.patch("sk8r.trucks.agy.setup_and_checks.inspect_link_state", return_value=True):
-                link_agy = [f for f in project.doctor.run(quick=False).broken if f.code == "agy.plugin"]
-            self.assertEqual(len(link_agy), 1)
-            self.assertIn("symlink", link_agy[0].summary.lower())
+            with mock.patch("sk8r.trucks.antigravity.setup_and_checks.inspect_link_state", return_value=True):
+                link_antigravity = [f for f in project.doctor.run(quick=False).broken if f.code == "antigravity.plugin"]
+            self.assertEqual(len(link_antigravity), 1)
+            self.assertIn("symlink", link_antigravity[0].summary.lower())
 
             project.setup.apply_setup(project.setup.plan_setup(mode="project"), confirmed=True)
             probe_rc = 1
             with p_which, p_run:
-                py_agy = [f for f in project.doctor.run(quick=False).broken if f.code == "agy.plugin"]
-            self.assertEqual(len(py_agy), 1)
-            self.assertIn("--check", py_agy[0].summary)
+                py_antigravity = [f for f in project.doctor.run(quick=False).broken if f.code == "antigravity.plugin"]
+            self.assertEqual(len(py_antigravity), 1)
+            self.assertIn("--check", py_antigravity[0].summary)
 
-    def test_agy_pre_tool_use_enforces_listed_unlisted_and_forbidden_paths(self) -> None:
+    def test_antigravity_pre_tool_use_enforces_listed_unlisted_and_forbidden_paths(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _init_policy_repo(root)
@@ -177,7 +177,7 @@ class AgyTruckTests(unittest.TestCase):
                     res = handle_pre_tool_use(_pre_tool(root, "gemini-4-neon", {"Path": blocked}))
                     self.assertEqual(res["decision"], "deny")
 
-    def test_agy_pre_tool_use_denies_unknown_ambiguous_symlink_and_self_writes(self) -> None:
+    def test_antigravity_pre_tool_use_denies_unknown_ambiguous_symlink_and_self_writes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _init_policy_repo(root)
@@ -205,7 +205,7 @@ class AgyTruckTests(unittest.TestCase):
                 res = handle_pre_tool_use(_pre_tool(root, "gemini-4-neon", {"Path": "linkdir/x.py"}))
             self.assertEqual(res["decision"], "deny")
 
-    def test_agy_pre_tool_use_auto_model_asks_on_normal_and_denies_protected(self) -> None:
+    def test_antigravity_pre_tool_use_auto_model_asks_on_normal_and_denies_protected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _init_policy_repo(root)
@@ -219,25 +219,25 @@ class AgyTruckTests(unittest.TestCase):
                     res = handle_pre_tool_use(_pre_tool(root, "auto", {"Path": blocked}))
                     self.assertEqual(res["decision"], "deny")
 
-    def test_agy_session_start_injects_readonly_pulse_and_handoff_summary(self) -> None:
+    def test_antigravity_session_start_injects_readonly_pulse_and_handoff_summary(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _init_policy_repo(root)
             (root / "TODO.md").write_text(
-                "# Plan\n\n## Pulse\n- In progress: Build agy truck\n- Next: Run verification\n",
+                "# Plan\n\n## Pulse\n- In progress: Build antigravity truck\n- Next: Run verification\n",
                 encoding="utf-8",
             )
             project = Project(root)
             open_handoff_service(project).create(
                 from_actor="gemini-4-neon",
-                summary="Review agy truck PR",
+                summary="Review antigravity truck PR",
                 next_steps=("Run tests",),
             )
             state_before = sorted(p.relative_to(project.state_dir).as_posix() for p in project.state_dir.rglob("*"))
 
             result = handle_session_start({"hookEventName": "SessionStart", "cwd": str(root)})
             msg = result["injectSteps"][0]["systemMessage"]["systemMessage"]
-            self.assertIn("Build agy truck", msg)
+            self.assertIn("Build antigravity truck", msg)
             self.assertIn("1 open handoff", msg)
 
             state_after = sorted(p.relative_to(project.state_dir).as_posix() for p in project.state_dir.rglob("*"))
@@ -245,12 +245,12 @@ class AgyTruckTests(unittest.TestCase):
 
             with mock.patch("sk8r.trucks._session_context.open_handoff_service", side_effect=OSError("bad handoffs")):
                 partial = handle_session_start({"hookEventName": "SessionStart", "cwd": str(root)})
-            self.assertIn("Build agy truck", partial["injectSteps"][0]["systemMessage"]["systemMessage"])
+            self.assertIn("Build antigravity truck", partial["injectSteps"][0]["systemMessage"]["systemMessage"])
 
         with tempfile.TemporaryDirectory() as empty_tmp:
             self.assertEqual(handle_session_start({"hookEventName": "SessionStart", "cwd": empty_tmp}), {})
 
-    def test_agy_hook_cli_main_roundtrip_and_fail_closed_errors(self) -> None:
+    def test_antigravity_hook_cli_main_roundtrip_and_fail_closed_errors(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _init_policy_repo(root)
@@ -269,14 +269,14 @@ class AgyTruckTests(unittest.TestCase):
             self.assertEqual(json.loads(bad_out.getvalue())["decision"], "deny")
 
             crash_out = io.StringIO()
-            with mock.patch("sk8r.trucks.agy.hook.dispatch_hook_payload", side_effect=RuntimeError("boom")):
+            with mock.patch("sk8r.trucks.antigravity.hook.dispatch_hook_payload", side_effect=RuntimeError("boom")):
                 self.assertEqual(hook_main(stdin=io.StringIO(payload), stdout=crash_out), 0)
             self.assertEqual(json.loads(crash_out.getvalue())["decision"], "deny")
 
             env = dict(os.environ)
             env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
             proc = subprocess.run(
-                [sys.executable, "-P", "-B", "-m", "sk8r.trucks.agy.hook"],
+                [sys.executable, "-P", "-B", "-m", "sk8r.trucks.antigravity.hook"],
                 input=payload,
                 text=True,
                 env=env,

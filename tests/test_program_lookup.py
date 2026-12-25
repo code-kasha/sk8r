@@ -1,7 +1,7 @@
 """
 Written by: Claude Opus 5.6
 Reviewed by: GPT-6.3 Astra, Gemini Helium (Medium)
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/core/programs.md
 """
 
@@ -21,8 +21,8 @@ from sk8r.core.git import CoreGit
 from sk8r.core.programs import find_program
 from sk8r.core.project import Project
 from sk8r.guard import check_guard
-from sk8r.trucks.agy import build_agy_extension
-from sk8r.trucks.agy.setup_and_checks import check_agy_plugin
+from sk8r.trucks.antigravity import build_antigravity_extension
+from sk8r.trucks.antigravity.setup_and_checks import check_antigravity_plugin
 from sk8r.trucks.claude import build_claude_extension
 from sk8r.trucks.claude.setup import check_claude_setup
 from sk8r.trucks.codex import build_codex_extension
@@ -45,7 +45,7 @@ lead = "lead-model"
 model = "lead-model"
 """
 _TRUCKS: tuple[tuple[str, Callable[[], Any], Callable[[dict[str, Any]], dict[str, Any]]], ...] = (
-    ("sk8r-agy-hook", build_agy_extension, check_agy_plugin),
+    ("sk8r-antigravity-hook", build_antigravity_extension, check_antigravity_plugin),
     ("sk8r-claude-hook", build_claude_extension, check_claude_setup),
     ("sk8r-codex-hook", build_codex_extension, check_codex_setup),
     ("sk8r-opencode-hook", build_opencode_extension, check_opencode_setup),

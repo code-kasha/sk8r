@@ -1,8 +1,8 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Carbon (High), Gemini Helium (Medium)
-Date: 2026-12-24
-Docs: src/sk8r/docs/code/trucks/agy.md
+Date: 2026-12-25
+Docs: src/sk8r/docs/code/trucks/antigravity.md
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from sk8r.core.programs import find_program
 from sk8r.core.safewrite.snapshot import snapshot_file
 from sk8r.core.setup.models import PlannedAction, SetupContext
 from sk8r.guard import check_guard
-from sk8r.trucks.agy.assets import (
+from sk8r.trucks.antigravity.assets import (
     HOOK_COMMAND,
     PLUGIN_HOOKS_REL,
     PLUGIN_MANIFEST_REL,
@@ -27,10 +27,10 @@ from sk8r.trucks.agy.assets import (
     expected_plugin_files,
 )
 
-_FIX_SETUP_HINT = "Run `sk8r --ext agy setup plan` and `sk8r --ext agy setup apply`."
+_FIX_SETUP_HINT = "Run `sk8r --ext antigravity setup plan` and `sk8r --ext antigravity setup apply`."
 
 
-def plan_agy_setup(ctx: SetupContext) -> list[PlannedAction]:
+def plan_antigravity_setup(ctx: SetupContext) -> list[PlannedAction]:
     if ctx.mode == "local":
         return []
 
@@ -49,8 +49,8 @@ def plan_agy_setup(ctx: SetupContext) -> list[PlannedAction]:
         change_note = "Up to date" if already_done else ("Update file" if snap.exists else "Create file")
         actions.append(
             PlannedAction(
-                step_id=f"agy.{Path(rel_path).name}",
-                owner="agy",
+                step_id=f"antigravity.{Path(rel_path).name}",
+                owner="antigravity",
                 description=description,
                 kind="write_file",
                 relative_path=rel_path,
@@ -98,7 +98,7 @@ def _check_plugin_links(project_root: Path) -> dict[str, Any] | None:
     return None
 
 
-def check_agy_plugin(context: dict[str, Any]) -> dict[str, Any]:
+def check_antigravity_plugin(context: dict[str, Any]) -> dict[str, Any]:
     raw_root = context.get("project_root")
     if not isinstance(raw_root, (Path, str)):
         return {"status": "broken", "group": "broken", "summary": "Missing project_root in Doctor context."}
@@ -195,10 +195,10 @@ def check_agy_plugin(context: dict[str, Any]) -> dict[str, Any]:
     return {"status": "ok"}
 
 
-def agy_info_command(args: tuple[str, ...]) -> dict[str, Any]:
+def antigravity_info_command(args: tuple[str, ...]) -> dict[str, Any]:
     _ = args
     return {
-        "truck": "agy",
+        "truck": "antigravity",
         "plugin_dir": PLUGIN_REL_DIR,
         "files": [PLUGIN_MANIFEST_REL, PLUGIN_HOOKS_REL, PLUGIN_SKILL_REL],
         "hook_command": HOOK_COMMAND,

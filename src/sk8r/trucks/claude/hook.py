@@ -18,7 +18,7 @@ from sk8r.core.records.models import sanitize_display_text
 from sk8r.guard.commands import check_command
 from sk8r.guard.watch import check_rule_changes, check_session_rules, record_rule_state
 from sk8r.trucks._guard_files import GUARD_FILES, is_guard_path
-from sk8r.trucks.agy.hook import handle_session_start as shared_session_start
+from sk8r.trucks.antigravity.hook import handle_session_start as shared_session_start
 from sk8r.trucks.shared.targets import find_session_root, resolve_write_target
 from sk8r.trucks.shared.writes import ModelClaim, refuse_writes
 

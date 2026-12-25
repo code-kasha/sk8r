@@ -18,6 +18,7 @@ The suite ran 220 tests on Python 3.11–3.14, including Windows CI on Python 3.
 - **Security fix, nested projects:** the Codex and Antigravity guards now follow the rules of the project that owns the file. Before, a session in an outer project could edit a nested project's `sk8r.toml`, agreement and guard files. [Reference](code/trucks/shared.md)
 - **Security fix, Antigravity on Windows:** file names with accents are read correctly, so `never_create` covers them.
 - **Hard links and look-alikes:** every truck now refuses to edit a file that has another name through a hard link, and `agents.md` counts as `AGENTS.md` on every system. [Reference](code/trucks/shared.md)
+- **Antigravity's name:** the truck is now called `antigravity` everywhere. Use `--ext antigravity` instead of `--ext agy`, and `sk8r-antigravity-hook` instead of `sk8r-agy-hook`. **If you used it before, run setup again and commit the result.** The old hook program is gone, and Antigravity lets edits through when it can't start one. [Guide](using/antigravity.md)
 - **One shared check:** all four trucks use the same code and the same tests for file edits.
 
 ## v0.5.0
@@ -41,7 +42,7 @@ The suite ran 220 tests on Python 3.11–3.14, including Windows CI on Python 3.
 ## v0.4.0
 
 Added core safety hardening (committed-but-unrecorded undo recovery markers, centralized private-state symlink/reparse protection, lock diagnostics, acyclic `sk8r.core`), the first AI-client truck (`sk8r.trucks.agy`, opt-in via `--ext agy`, with the dedicated `sk8r-agy-hook` console script), Markdown handoff/Pulse/Doctor/Setup hardening, and Windows Python 3.12 CI coverage.
-[Antigravity truck reference](code/trucks/agy.md) · [Antigravity user guide](using/antigravity.md) · [Recovery guide](using/recovery.md)
+[Antigravity truck reference](code/trucks/antigravity.md) · [Antigravity user guide](using/antigravity.md) · [Recovery guide](using/recovery.md)
 
 ## v0.3.1
 

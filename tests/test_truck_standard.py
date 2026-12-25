@@ -19,7 +19,7 @@ from typing import Any
 from unittest import mock
 
 from sk8r.trucks._guard_files import GUARD_FILES
-from sk8r.trucks.agy.hook import main as agy_main
+from sk8r.trucks.antigravity.hook import main as antigravity_main
 from sk8r.trucks.claude.hook import main as claude_main
 from sk8r.trucks.codex.hook import main as codex_main
 from sk8r.trucks.opencode.hook import main as opencode_main
@@ -62,7 +62,7 @@ def _codex(root: Path, path: Path, model: str | None, event: str | None) -> dict
     }
 
 
-def _agy(root: Path, path: Path, model: str | None, event: str | None) -> dict[str, Any]:
+def _antigravity(root: Path, path: Path, model: str | None, event: str | None) -> dict[str, Any]:
     return {
         "hookEventName": event or "PreToolUse",
         "workspacePaths": [str(root)],
@@ -86,7 +86,7 @@ def _opencode(root: Path, path: Path, model: str | None, event: str | None) -> d
 
 _Payload = Callable[[Path, Path, "str | None", "str | None"], dict[str, Any]]
 _TRUCKS: dict[str, tuple[Callable[..., int], _Payload]] = {
-    "agy": (agy_main, _agy),
+    "antigravity": (antigravity_main, _antigravity),
     "claude": (claude_main, _claude),
     "codex": (codex_main, _codex),
     "opencode": (opencode_main, _opencode),

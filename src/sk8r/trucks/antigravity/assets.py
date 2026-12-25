@@ -1,8 +1,8 @@
 """
 Written by: Gemini 4 Neon
 Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Carbon (High)
-Date: 2026-12-23
-Docs: src/sk8r/docs/code/trucks/agy.md
+Date: 2026-12-25
+Docs: src/sk8r/docs/code/trucks/antigravity.md
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ PLUGIN_REL_DIR = ".agents/plugins/sk8r"
 PLUGIN_MANIFEST_REL = ".agents/plugins/sk8r/plugin.json"
 PLUGIN_HOOKS_REL = ".agents/plugins/sk8r/hooks.json"
 PLUGIN_SKILL_REL = ".agents/plugins/sk8r/skills/sk8r/SKILL.md"
-HOOK_COMMAND = "sk8r-agy-hook"
+HOOK_COMMAND = "sk8r-antigravity-hook"
 WRITE_TOOL_MATCHER = (
     "write_file|edit_file|replace_file_content|multi_replace_file_content|write_to_file"
 )

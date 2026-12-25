@@ -88,7 +88,7 @@ print(connection.run_command("claude-info", ()))
 ### CLAUDE-D5: Reuse the Antigravity truck's session summary
 
 - **Where:** `hook.py` (`handle_session_start`).
-- **Chosen design:** The bounded, read-only Pulse and handoff summary already exists in `sk8r.trucks.agy.hook`. This truck calls it and rewraps the text as `additionalContext`, so there is one implementation. `[Tested: test_claude_hook_failures_block_writes_but_not_sessions]`
+- **Chosen design:** The bounded, read-only Pulse and handoff summary already exists in `sk8r.trucks.antigravity.hook`. This truck calls it and rewraps the text as `additionalContext`, so there is one implementation. `[Tested: test_claude_hook_failures_block_writes_but_not_sessions]`
 - **Ruled out:** A second copy of the summary code.
 - **Limits & failure modes:** One truck now depends on another. When the summary moves to a shared trucks module, import it from there.
 

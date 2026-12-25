@@ -2,7 +2,7 @@
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Carbon (High), Gemini Helium (High)
 Date: 2026-12-25
-Docs: src/sk8r/docs/code/trucks/agy.md
+Docs: src/sk8r/docs/code/trucks/antigravity.md
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import Any, TextIO
 from sk8r.core.errors import UnsafePathError
 from sk8r.core.records.models import sanitize_display_text
 from sk8r.trucks._session_context import session_summary
-from sk8r.trucks.agy.hook_paths import (
+from sk8r.trucks.antigravity.hook_paths import (
     extract_target_paths,
     find_hook_cwd,
     resolve_hook_project_root,
