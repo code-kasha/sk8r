@@ -33,6 +33,9 @@ Doctor compares the installed files with the versions shipped in your sk8r build
 setup plan before applying updates. Confirm that Antigravity has loaded the plugin and can
 run its hook in the client’s environment before relying on it.
 
+**sk8r can only say no when Antigravity can hear it.** If the hook can't start, Antigravity lets edits through.
+Run Doctor after every change to your setup.
+
 ## What to expect in a session
 
 For covered file-edit tools, the hook denies writes when it cannot determine a single safe target or the client

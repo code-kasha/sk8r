@@ -174,3 +174,10 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 - **Where:** `hook_settings.py`, used by Claude Code and Codex, which share the same hook format.
 - **Chosen design:** Only handlers whose whole command is the truck's hook program belong to sk8r. They are replaced when they differ. Everything else stays, with its indentation, line endings and accents. Settings that already match are left byte for byte as they are. Repeated keys, malformed groups, numbers that can't be rewritten exactly, and a handler that starts both sk8r and another program stop the plan. `[Tested: test_claude_settings_merge_keeps_user_settings]` `[Tested: test_setup_updates_its_own_hooks_and_keeps_the_persons_formatting]`
 - **Limits & failure modes:** A merge rewrites the JSON, so a compact array becomes one item per line.
+
+### TRUCK-D13: Judge what the input says, not how it's packed
+
+- **Where:** `base.py` (`BaseTruck._read_payload`).
+- **Decision (Akash, 2026-12-25):** If sk8r can read the input, it runs the full check. If it can't, it blocks. A byte-order mark, an invisible marker that some programs put at the start of text, doesn't change the content, so every truck reads past it. `[Tested: test_every_truck_fully_checks_input_with_a_byte_order_mark]`
+- **Why:** Up to 0.5.0, the OpenCode truck refused such input, as a side effect of how it read text. The other trucks already read it. The rule for changes is that no edit may skip a check it had before.
+- **Ruled out:** Refusing the mark only in OpenCode, a special case that makes nothing safer. Refusing it everywhere, which could block good edits if a tool ever adds the mark.

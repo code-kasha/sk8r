@@ -46,7 +46,7 @@ print(connection.run_command("antigravity-info", ()))
 | `AntigravityTruck.allow` | `truck.py` | AGY-D2 |
 | `AntigravityTruck.deny` | `truck.py` | AGY-D2 |
 | `AntigravityTruck.ask` | `truck.py` | AGY-D2 |
-| `AntigravityTruck.failed` | `truck.py` | AGY-D4, Q2 |
+| `AntigravityTruck.failed` | `truck.py` | AGY-D4, AGY-D5, Q2 |
 | `AntigravityTruck.add_note` | `truck.py` | AGY-D3, Q3 |
 | `main` | `hook.py` | AGY-D4, Q2 |
 
@@ -90,6 +90,13 @@ print(connection.run_command("antigravity-info", ()))
 - **Why:** `PreToolUse` runs synchronously on the critical path of every file edit. A dedicated console script avoids full CLI parsing and `importlib.metadata` entry-point scanning on every edit, works cleanly under isolated tool installs (`uv tool install sk8r`, `pipx install sk8r`), `python3`-only POSIX systems, and Windows without colliding with the Windows Store `python` alias, and does not prepend the repository or `.agents/plugins/sk8r/` CWD to `sys.path`. `sk8r.trucks.antigravity.__init__` also avoids eagerly importing `hook` so `python -P -m sk8r.trucks.antigravity.hook` still runs without a `runpy` warning. `[Intent]` `[Tested: test_antigravity_hook_cli_main_roundtrip_and_fail_closed_errors]`
 - **Ruled out:** `sk8r --ext antigravity ext run antigravity-hook` on every tool call, bare `python -m` (which breaks under `uv tool`/`pipx`/`python3`-only systems), or OS-specific wrapper scripts.
 - **Limits & failure modes:** Because Antigravity user/workspace hooks fail open when a hook process cannot launch or exits non-zero, `sk8r-antigravity-hook` must be on Antigravity's `PATH`. Doctor looks for `sk8r-antigravity-hook` on `PATH` outside the project ([`PROG-D1`](../core/programs.md)), probes `sk8r-antigravity-hook --check`, and reports `broken` if the executable is missing or fails. `main()` reads stdin as bytes, because Windows would decode text with the system code page and corrupt non-ASCII paths. `[Tested: test_every_truck_gives_the_same_basic_answers]` Malformed JSON, unknown event names and unexpected exceptions are caught and converted into exit-`0` `{"decision": "deny", "reason": "..."}` responses for `PreToolUse` / unparseable inputs.
+
+### AGY-D5: Say no in words, because Antigravity takes an error as a yes
+
+- **Where:** `truck.py` (`AntigravityTruck.failed`), `trucks/shared/base.py` (TRUCK-D10 in [shared.md](shared.md)).
+- **Decision (Akash, 2026-12-25):** sk8r answers its own errors with a clear denial, not with an error code. If the first way to deny breaks, it uses the truck's ordinary denial. `[Tested: test_the_last_resort_still_blocks]`
+- **Who decides what:** sk8r decides while it can answer. When the hook can't start or can't answer at all, Antigravity decides, and it lets the edit through. sk8r can't change that. So Doctor starts the hook program, and setup asks the person to run Doctor after every change.
+- **Ruled out:** Exit code 2, which blocks in the other tools.
 
 ## Subtle invariants & quirks
 

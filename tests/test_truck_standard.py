@@ -132,9 +132,11 @@ class TruckStandardTests(unittest.TestCase):
         self.addCleanup(environment.stop)
         os.environ.pop("CLAUDE_PROJECT_DIR", None)
 
-    def _answer(self, truck: str, path: Path, model: str | None = _MODEL, event: str | None = None) -> str:
+    def _answer(
+        self, truck: str, path: Path, model: str | None = _MODEL, event: str | None = None, start: bytes = b""
+    ) -> str:
         main, build = _TRUCKS[truck]
-        raw = json.dumps(build(self.root, path, model, event), ensure_ascii=False).encode()
+        raw = start + json.dumps(build(self.root, path, model, event), ensure_ascii=False).encode()
         out = io.StringIO()
         with (
             mock.patch("sys.stdin", io.TextIOWrapper(io.BytesIO(raw), encoding="cp1252")),
@@ -158,6 +160,13 @@ class TruckStandardTests(unittest.TestCase):
         for name in ("sk8r.toml", "SK8R.TOML", "AGENTS.md", "agents.md", ".env", "sécret.txt", ".git/config"):
             with self.subTest(name=name):
                 self.assert_every_truck("deny", self.root / name)
+
+    def test_every_truck_fully_checks_input_with_a_byte_order_mark(self) -> None:
+        mark = b"\xef\xbb\xbf"
+        self.assert_every_truck("allow", self.root / "a.py", start=mark)
+        self.assert_every_truck("deny", self.root / "a.py", model="someone-else", start=mark)
+        for name in ("sk8r.toml", "sécret.txt"):
+            self.assert_every_truck("deny", self.root / name, start=mark)
 
     def test_every_truck_follows_the_rules_of_a_nested_project(self) -> None:
         inner = _project(self.root / "apps" / "inner", _POLICY.replace(".env", "locked.txt"))
