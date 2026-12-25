@@ -80,3 +80,4 @@ These walkthroughs cover the library and CLI workflows, and setting up each AI-c
 | [`using/claude.md`](using/claude.md) | Preview and install the Claude Code hooks and workflow skill |
 | [`using/codex.md`](using/codex.md) | Preview and install the Codex hooks and workflow skill |
 | [`using/opencode.md`](using/opencode.md) | Preview and install the OpenCode plugin and workflow skill |
+| [`using/new-truck.md`](using/new-truck.md) | Write a truck for another AI tool, with a complete example |

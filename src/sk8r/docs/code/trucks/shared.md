@@ -147,7 +147,8 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 - **Where:** `events.py`, `base.py`, the interface files, `standard.py`.
 - **Problem:** Each truck had its own copy of the same steps, and a new one started from a blank page.
 - **Chosen design:** The model is Django's user classes: `BaseTruck` is the bare minimum, the interfaces add one ability each, and `StandardTruck` has everything. A truck turns its tool's input into an `Event`, and an answer into a `Reply`. Required methods are abstract, so an editor shows what is missing, and Python names all of it in one message. Leaving out an interface is allowed. There is one level of inheritance below `StandardTruck`, and no truck inherits from another. `[Tested: test_an_unfinished_truck_names_everything_that_is_missing]` `[Tested: test_a_new_truck_gets_the_whole_check]`
-- **Ruled out:** Classes in the core. There, a path goes in and an answer comes out, so functions fit better.
+- **Functions or classes:** Start with the problem, then pick the tool that fits it. The core uses functions, because a path goes in and an answer comes out. Trucks use classes, because they are many things of the same kind.
+- **Guide:** [Write a truck](../../using/new-truck.md) has a complete example. `[Tested: test_the_example_in_the_guide_works]`
 
 ### TRUCK-D9: A truck can change how a tool talks, not the decision
 

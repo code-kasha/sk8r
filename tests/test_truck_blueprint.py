@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import json
+import runpy
 import subprocess
 import tempfile
 import unittest
@@ -16,6 +17,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from sk8r import docs
 from sk8r.core.project import Project
 from sk8r.trucks import (
     BaseTruck,
@@ -176,6 +178,35 @@ class TruckBlueprintTests(unittest.TestCase):
                 with self.subTest(place=place, truck=type(truck).__name__):
                     self.assertEqual("doesn't check commands" not in text, is_silent)
                     self.assertEqual("doesn't notice when a command" not in text, is_silent)
+
+
+    def test_the_example_in_the_guide_works(self) -> None:
+        page = docs.read("using/new-truck.md")
+        module = self.root.parent / "example_truck.py"
+        module.write_text(page.split("```python\n", 1)[1].split("```", 1)[0], encoding="utf-8")
+        example = runpy.run_path(str(module))
+
+        def ask(event: str = "before_tool", **payload: str) -> dict[str, Any]:
+            raw = json.dumps({"event": event, "folder": str(self.root), "model": "test-model", **payload})
+            out = io.StringIO()
+            self.assertEqual(example["main"](io.StringIO(raw), out, io.StringIO(), []), 0)
+            return json.loads(out.getvalue())
+
+        self.assertEqual(ask(tool="write", path=str(self.root / "a.py")), {"answer": "allow"})
+        for name in ("sk8r.toml", ".example/hooks.json"):
+            self.assertEqual(ask(tool="edit", path=str(self.root / name))["answer"], "deny")
+        self.assertEqual(ask(tool="terminal", command="rm -rf .git")["answer"], "deny")
+        self.assertEqual(ask("chat_start"), {})
+        (self.root / "AGENTS.md").write_text("# Changed\n", encoding="utf-8")
+        self.assertIn("AGENTS.md", ask("after_tool", tool="terminal")["note"])
+        (self.root / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
+
+        project = Project(self.root, user_data={})
+        self.assertTrue(project.connection.register(example["extension"]()))
+        project.setup.apply_setup(project.setup.plan_setup(mode="project"), confirmed=True)
+        self.assertTrue((self.root / ".example" / "skills" / "sk8r.md").is_file())
+        (finding,) = [item for item in project.doctor.run().findings if item.code == "example.setup"]
+        self.assertIn("`sk8r-example-hook` is not on PATH", finding.summary)
 
 
 if __name__ == "__main__":

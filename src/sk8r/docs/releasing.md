@@ -24,7 +24,7 @@ The suite ran 220 tests on Python 3.11–3.14, including Windows CI on Python 3.
 - **Antigravity on Windows:** Doctor accepts plugin files that Git checked out with Windows line endings.
 - **Doctor says what isn't covered:** short notes under the findings name the checks a truck doesn't have.
 - **One shared check:** all four trucks use the same code and the same tests for file edits.
-- **Truck blueprint:** classes to build a truck for another AI tool from. The names may change until 2.0.0. [Reference](code/trucks/shared.md)
+- **Truck blueprint:** classes to build a truck for another AI tool from. The names may change until 2.0.0. [Guide](using/new-truck.md) · [Reference](code/trucks/shared.md)
 
 ## v0.5.0
 
