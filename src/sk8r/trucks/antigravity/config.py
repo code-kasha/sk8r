@@ -42,7 +42,7 @@ Use `sk8r` CLI commands for safe, local-first project continuity:
 4. Leave a handoff before ending a session:
    `sk8r handoff write --from <actor> --summary "<summary>" --next "<step>"`
 5. Inspect project health or undo history when recovering from mistakes:
-   `sk8r doctor`
+   `sk8r --ext antigravity doctor`
    `sk8r undo preview`
 
 Never bypass `sk8r.toml`, `AGENTS.md`, or `never_create` rules. If a write is

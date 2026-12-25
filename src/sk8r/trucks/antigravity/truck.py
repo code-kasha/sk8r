@@ -23,13 +23,14 @@ from sk8r.trucks.antigravity.config import (
 from sk8r.trucks.antigravity.payload import (
     extract_target_paths,
     find_hook_cwd,
-    resolve_hook_project_root,
+    find_hook_folder,
 )
 from sk8r.trucks.shared.edit_guard import EditGuard
 from sk8r.trucks.shared.events import Blocked, Event, Moment, Reply, find_moment
 from sk8r.trucks.shared.installed_files import HookFile, SkillFile
 from sk8r.trucks.shared.project_files import ProjectFiles
 from sk8r.trucks.shared.session_notes import SessionNotes
+from sk8r.trucks.shared.targets import find_session_root
 
 _MOMENTS = {"PreToolUse": Moment.BEFORE_TOOL, "SessionStart": Moment.CHAT_START}
 
@@ -42,6 +43,7 @@ class AntigravityTruck(EditGuard, SessionNotes, ProjectFiles):
     blocks_without_hook = False
     edit_tools = tuple(WRITE_TOOL_MATCHER.split("|"))
     accepts_relative_paths = True
+    stays_in_project = False
     one_file_per_edit = True
     unsafe_target = "unsafe write target: {reason}"
     missing_model = (
@@ -72,8 +74,9 @@ class AntigravityTruck(EditGuard, SessionNotes, ProjectFiles):
         return Event(moment, payload, tool=name if isinstance(name, str) else "", cwd=find_hook_cwd(payload))
 
     def session_root(self, event: Event) -> Path | None:
-        """The project in the workspace that holds the working folder."""
-        return resolve_hook_project_root(event.payload)
+        """The project of the working folder, or of an open workspace when there is none."""
+        folder = find_hook_folder(event.payload)
+        return None if folder is None else find_session_root(str(folder))
 
     def edited_files(self, event: Event) -> tuple[str, ...]:
         """The path arguments. They all have to name the same file."""

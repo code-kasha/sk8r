@@ -32,57 +32,18 @@ def _absolute_folder(raw: object) -> Path | None:
     return folder if folder.is_dir() else None
 
 
-def _is_within(child: Path, parent: Path) -> bool:
-    try:
-        child.resolve(strict=False).relative_to(parent.resolve(strict=False))
-    except ValueError:
-        return False
-    return True
-
-
-def _walk_up_for_marker(start: Path, marker: str, *, stop_at: Path | None = None) -> Path | None:
-    current = start.resolve(strict=False)
-    bound = stop_at.resolve(strict=False) if stop_at is not None else None
-    for candidate in (current, *current.parents):
-        if (candidate / marker).exists():
-            return candidate
-        if bound is not None and candidate == bound:
-            break
-    return None
-
-
-def resolve_hook_project_root(payload: dict[str, Any]) -> Path | None:
-    workspaces: list[Path] = []
-    raw_ws = payload.get("workspacePaths")
-    if isinstance(raw_ws, list):
-        for item in raw_ws:
-            if (folder := _absolute_folder(item)) is not None:
-                workspaces.append(folder.resolve(strict=False))
-
-    raw_cwd = find_hook_cwd(payload)
-    cwd_path = None if raw_cwd is None else raw_cwd.resolve(strict=False)
-
-    if cwd_path is not None:
-        containing_ws = next((ws for ws in workspaces if _is_within(cwd_path, ws)), None)
-        found = _walk_up_for_marker(cwd_path, "sk8r.toml", stop_at=containing_ws)
-        if found is not None:
-            return found
-        if containing_ws is not None:
-            return containing_ws
-        git_root = _walk_up_for_marker(cwd_path, ".git")
-        if git_root is not None:
-            return git_root
-
-    for ws in workspaces:
-        if (ws / "sk8r.toml").is_file():
-            return ws
-    if workspaces:
-        return workspaces[0]
-    return cwd_path
-
-
 def find_hook_cwd(payload: dict[str, Any]) -> Path | None:
     return _absolute_folder(payload.get("cwd"))
+
+
+def find_hook_folder(payload: dict[str, Any]) -> Path | None:
+    cwd = find_hook_cwd(payload)
+    if cwd is not None:
+        return cwd
+    raw = payload.get("workspacePaths")
+    listed = [_absolute_folder(item) for item in raw] if isinstance(raw, list) else []
+    folders = [folder for folder in listed if folder is not None]
+    return next((folder for folder in folders if (folder / "sk8r.toml").is_file()), folders[0] if folders else None)
 
 
 def extract_target_paths(tool_args: dict[str, Any]) -> tuple[str, ...]:
@@ -93,6 +54,5 @@ def extract_target_paths(tool_args: dict[str, Any]) -> tuple[str, ...]:
         value = tool_args[key]
         if not isinstance(value, str) or not value.strip():
             raise UnsafePathError(f"Tool argument `{key}` must be a non-empty path string.")
-        clean = value.strip()
-        raw_values.append(clean if Path(clean).is_absolute() else clean.replace("\\", "/"))
+        raw_values.append(value if Path(value).is_absolute() else value.replace("\\", "/"))
     return tuple(dict.fromkeys(raw_values))

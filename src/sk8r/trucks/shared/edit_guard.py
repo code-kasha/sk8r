@@ -88,7 +88,7 @@ class EditGuard(BaseTruck):
         except (UnsafePathError, OSError) as error:
             return Refusal(self.unsafe_target.format(reason=error))
         targets = [target for target in found if target is not None]
-        if self.one_file_per_edit and len({target.path for target in targets}) != 1:
+        if self.one_file_per_edit and len({target.path for target in targets}) + found.count(None) != 1:
             return no_target
         claim = ModelClaim(
             _names("model_names", self.model_names(event)),

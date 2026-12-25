@@ -34,10 +34,10 @@ print(connection.run_command("antigravity-info", ()))
 | `SKILL_MARKDOWN` | `config.py` | AGY-D1 |
 | `render_plugin_manifest` | `config.py` | AGY-D1 |
 | `render_hooks_config` | `config.py` | AGY-D1, AGY-D3, AGY-D4, Q1 |
-| `resolve_hook_project_root` | `payload.py` | AGY-D4 |
+| `find_hook_folder` | `payload.py` | AGY-D4, AGY-D7 |
 | `find_hook_cwd` | `payload.py` | AGY-D4, AGY-D6 |
 | `extract_target_paths` | `payload.py` | AGY-D2, AGY-D3 |
-| `AntigravityTruck` | `truck.py` | AGY-D1, AGY-D2, AGY-D3 |
+| `AntigravityTruck` | `truck.py` | AGY-D1, AGY-D2, AGY-D3, AGY-D7 |
 | `AntigravityTruck.read_event` | `truck.py` | AGY-D3, AGY-D4, AGY-D6 |
 | `AntigravityTruck.session_root` | `truck.py` | AGY-D4 |
 | `AntigravityTruck.edited_files` | `truck.py` | AGY-D2 |
@@ -68,7 +68,7 @@ print(connection.run_command("antigravity-info", ()))
 
 - **Where:** `truck.py`, `payload.py` (`extract_target_paths`), and the shared check in `trucks/shared/` ([shared.md](shared.md)).
 - **Decision (2026-12-23):**
-  - Always hard-`deny` missing/ambiguous write targets, conflicting multi-key path arguments, missing/`null`/empty/non-string `modelName`, relative targets when `cwd` is outside the project root or can't be used (AGY-D6), symlink/junction components or escapes outside the project root, writes inside `.agents/plugins/sk8r/` (preventing self-disabling), the guard files of the other tools (GUARD-D7 in [guard.md](../guard.md)), protected files (`sk8r.toml`, `AGENTS.md`), files with hard links (TRUCK-D3), `never_create` patterns, and missing/tampered policies.
+  - Always hard-`deny` missing/ambiguous write targets, conflicting multi-key path arguments, missing/`null`/empty/non-string `modelName`, relative targets without a usable `cwd` (AGY-D6), symlink/junction components and escapes from the project through links, writes inside `.agents/plugins/sk8r/` (preventing self-disabling), the guard files of the other tools (GUARD-D7 in [guard.md](../guard.md)), protected files (`sk8r.toml`, `AGENTS.md`), files with hard links (TRUCK-D3), `never_create` patterns, and missing/tampered policies.
   - When Antigravity explicitly reports `modelName: "auto"` on a clean, verified path, return `decision: "ask"` so Antigravity prompts the user instead of silently allowing or hard-blocking auto-routed sessions.
   - Concrete model names are checked against `[teammates]` and hard-denied if unlisted.
 - **Why:** Antigravity's hook stdin sends `modelName: "auto"` whenever auto-routing is enabled. Hard-denying every auto-routed write would break normal workflows, while allowing unverified targets or self-modification would weaken the agreement boundary. `[Intent]` `[Tested: test_antigravity_pre_tool_use_auto_model_asks_on_normal_and_denies_protected]` `[Tested: test_antigravity_pre_tool_use_enforces_listed_unlisted_and_forbidden_paths]` `[Tested: test_antigravity_pre_tool_use_denies_unknown_ambiguous_symlink_and_self_writes]` `[Tested: test_antigravity_denies_hard_links_to_protected_files]`
@@ -85,7 +85,7 @@ print(connection.run_command("antigravity-info", ()))
 
 ### AGY-D4: Dedicated console script hook command (`sk8r-antigravity-hook`)
 
-- **Where:** `config.py` (`HOOK_COMMAND`), `hook.py` (`main`), `payload.py` (`resolve_hook_project_root`, `find_hook_cwd`), `pyproject.toml`.
+- **Where:** `config.py` (`HOOK_COMMAND`), `hook.py` (`main`), `payload.py` (`find_hook_folder`, `find_hook_cwd`), `pyproject.toml`.
 - **Decision (2026-12-23):** Ship a dedicated minimal console script `sk8r-antigravity-hook = "sk8r.trucks.antigravity.hook:main"` and invoke `sk8r-antigravity-hook` directly from `hooks.json` rather than routing every tool call through `sk8r --ext antigravity ext run ...` or relying on global `python` on `PATH`.
 - **Why:** `PreToolUse` runs synchronously on the critical path of every file edit. A dedicated console script avoids full CLI parsing and `importlib.metadata` entry-point scanning on every edit, works cleanly under isolated tool installs (`uv tool install sk8r`, `pipx install sk8r`), `python3`-only POSIX systems, and Windows without colliding with the Windows Store `python` alias, and does not prepend the repository or `.agents/plugins/sk8r/` CWD to `sys.path`. `sk8r.trucks.antigravity.__init__` also avoids eagerly importing `hook` so `python -P -m sk8r.trucks.antigravity.hook` still runs without a `runpy` warning. `[Intent]` `[Tested: test_antigravity_hook_cli_main_roundtrip_and_fail_closed_errors]`
 - **Ruled out:** `sk8r --ext antigravity ext run antigravity-hook` on every tool call, bare `python -m` (which breaks under `uv tool`/`pipx`/`python3`-only systems), or OS-specific wrapper scripts.
@@ -105,6 +105,15 @@ print(connection.run_command("antigravity-info", ()))
 - **Decision (2026-12-25):** A relative path needs the working folder that Antigravity reports. Without one, sk8r refuses the edit and says that the path isn't absolute, so the AI can try again with the full path. This also holds when only one workspace is open, because the folder could be anywhere inside it. Full paths work as before: the project that owns the file decides. `[Tested: test_antigravity_never_guesses_the_folder_of_a_relative_path]`
 - **Why it costs nothing:** Antigravity's docs say `cwd` is empty when a conversation has no workspace, and don't say whether paths can be relative. In 166 real chats on one PC (1.6.4 and older), all 1,479 file edits used a full path.
 - **Ruled out:** Guessing only when one workspace is open, or trying each workspace in turn.
+
+### AGY-D7: Outside the project, Antigravity works like the other trucks
+
+- **Where:** `truck.py` (`stays_in_project = False`), TRUCK-D2 in [shared.md](shared.md).
+- **Problem:** Up to 0.5.0, sk8r refused every edit outside the session's project, also in a second project that was open in Antigravity.
+- **Decision (Akash, 2026-12-25):** "They might do things differently under the hood but every truck has same features, and will work the same". A file in another sk8r project follows that project's agreement. Other files outside are left to Antigravity's own permissions. The project is found like in the other trucks: the Git repository around the working folder, also when only a subfolder is open. A path with a space at the end is refused on Windows, like everywhere else. `[Tested: test_a_chat_in_a_subfolder_still_belongs_to_the_whole_project]` `[Tested: test_outside_the_project_its_own_rules_or_the_tool_decide]`
+- **Why `allow` is safe here:** Antigravity's docs (read 2026-12-25) say that `"allow"` goes on to its "normal permission checks", and that files outside the workspace ask by default. The Auto and Turbo presets ask less. The docs bundled with 1.6.4 say only "Automatically allow the tool execution". Not tried in a live session.
+- **Ruled out:** Treating the open workspace as the project. In a subfolder, links elsewhere in the project then went unchecked.
+- **Limits:** When the arguments name one file inside and another outside a project, the edit is refused.
 
 ## Subtle invariants & quirks
 

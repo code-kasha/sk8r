@@ -171,7 +171,7 @@ class AntigravityTruckTests(unittest.TestCase):
             self.assertEqual(unlisted["decision"], "deny")
             self.assertIn("claude-opus-5-5", unlisted["reason"])
 
-            for blocked in ("sk8r.toml", "AGENTS.md", ".env", "certs/dev.pem", "../escape.txt"):
+            for blocked in ("sk8r.toml", "AGENTS.md", ".env", "certs/dev.pem"):
                 with self.subTest(blocked=blocked):
                     res = _ask(_pre_tool(root, "gemini-4-neon", {"Path": blocked}))
                     self.assertEqual(res["decision"], "deny")
@@ -199,6 +199,9 @@ class AntigravityTruckTests(unittest.TestCase):
                     _pre_tool(root, "gemini-4-neon", {"Path": "src/a.py"}, cwd=Path(outside_tmp))
                 )
             self.assertEqual(outside_res["decision"], "deny")
+            for second in ("src/b.py", "../b.py"):
+                res = _ask(_pre_tool(root, "gemini-4-neon", {"Path": "../a.py", "TargetFile": second}))
+                self.assertEqual(res["decision"], "deny")
 
             with mock.patch("sk8r.core.paths.inspect_link_state", return_value=True):
                 res = _ask(_pre_tool(root, "gemini-4-neon", {"Path": "linkdir/x.py"}))
@@ -209,11 +212,12 @@ class AntigravityTruckTests(unittest.TestCase):
             root = Path(tmp)
             _init_policy_repo(root)
 
-            asked = _ask(_pre_tool(root, "auto", {"Path": "src/app.py"}))
-            self.assertEqual(asked["decision"], "ask")
-            self.assertIn("modelName='auto'", asked["reason"])
+            for path in ("src/app.py", "../outside.py"):
+                asked = _ask(_pre_tool(root, "auto", {"Path": path}))
+                self.assertEqual(asked["decision"], "ask")
+                self.assertIn("modelName='auto'", asked["reason"])
 
-            for blocked in ("sk8r.toml", "AGENTS.md", ".env", PLUGIN_HOOKS_REL, "../outside.py"):
+            for blocked in ("sk8r.toml", "AGENTS.md", ".env", PLUGIN_HOOKS_REL):
                 with self.subTest(blocked=blocked):
                     res = _ask(_pre_tool(root, "auto", {"Path": blocked}))
                     self.assertEqual(res["decision"], "deny")

@@ -44,9 +44,19 @@ of Claude Code, Codex and OpenCode, and checks
 named models against the project’s active teammates. A file inside a nested sk8r project follows that project's agreement, and files with hard links
 can't be edited. When the client explicitly reports
 `auto`, a write that passes the path and policy checks still needs approval.
-**The Antigravity guard checks file edits only** — shell commands and other tools are not checked.
 
 At session start, the plugin can surface the project’s Pulse and open handoff count.
 Use the [handoff guide](handoff.md) to read the next steps and references for a specific handoff.
+
+## What it doesn't cover
+
+- **The Antigravity guard checks file edits only.** Shell commands, MCP tools and tools that delete, move or rename files aren't checked.
+- If the hook can't start, takes too long or crashes, Antigravity lets the edit through.
+- A file in another sk8r project follows that project's agreement. Files outside every sk8r project are left to Antigravity's own permissions. By default it asks you first, but the Auto and Turbo presets ask less.
+- Antigravity's own settings can switch the plugin off, and Antigravity can hold back project hooks until you trust the folder. Doctor can't see either.
+
+## Remove it
+
+Delete `.agents/plugins/sk8r/`.
 
 See the [Antigravity truck reference](../code/trucks/antigravity.md) for hook coverage and implementation details.

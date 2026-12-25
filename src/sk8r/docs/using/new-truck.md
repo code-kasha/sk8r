@@ -121,7 +121,7 @@ Install the package next to sk8r. After that, `sk8r --ext example setup plan --m
 - **One item needs a comma:** `("write",)` is a list with one item, and `("write")` is only text. sk8r blocks or refuses the second one.
 - **`failed()` replaces an error code:** if your tool lets edits through on an error code, return `Reply(...)` with your denial and leave `exit_code` at 0.
 - **`sees_every_tool = True` skips tools you didn't list:** a new or renamed edit tool goes unchecked until you add it to `edit_tools`. Set `edits_files` on the `Event` if the tool tells you that a call edits files.
-- **`stays_in_project = False` skips files outside every sk8r project:** your tool's own permissions decide there. Claude Code and OpenCode work this way. Codex and Antigravity refuse those files.
+- **`stays_in_project = False` skips files outside every sk8r project:** your tool's own permissions decide there. Claude Code, OpenCode and Antigravity work this way. Codex still refuses those files.
 - **Files with hard links are refused** in every truck.
 
 **Want a stricter rule?** Return a reason from `also_refuse()`:

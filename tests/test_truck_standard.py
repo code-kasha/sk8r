@@ -191,6 +191,38 @@ class TruckStandardTests(unittest.TestCase):
         self.assert_every_truck("deny", other / "sk8r.toml")
         self.assert_every_truck("deny", self.root / "a.py", event="SomethingNew")
 
+    def test_outside_the_project_its_own_rules_or_the_tool_decide(self) -> None:
+        other = _project(self.base / "other", _POLICY.replace(".env", "locked.txt"))
+        strict = _project(self.base / "strict", _POLICY.replace(_MODEL, "another-model"))
+        notes = self.base / "notes"
+        notes.mkdir()
+        (notes / "a.md").write_text("x\n", encoding="utf-8")
+        os.link(notes / "a.md", notes / "b.md")
+        cases = {
+            other / "a.py": "allow",
+            other / "locked.txt": "deny",
+            strict / "a.py": "deny",
+            notes / "new.md": "allow",
+            notes / "b.md": "deny",
+        }
+        for path, expected in cases.items():
+            for truck in _TRUCKS:
+                with self.subTest(truck=truck, path=path.name):
+                    self.assertEqual(self._answer(truck, path), "deny" if truck == "codex" else expected)
+
+    def test_a_chat_in_a_subfolder_still_belongs_to_the_whole_project(self) -> None:
+        project = self.root
+        self.root = project / "src"
+        self.root.mkdir()
+        if os.name == "nt":
+            subprocess.run(["cmd", "/c", "mklink", "/J", project / "loop", project], check=True, capture_output=True)
+            self.assert_every_truck("deny", project / "a.py ")
+        else:
+            (project / "loop").symlink_to(project, target_is_directory=True)
+        self.assert_every_truck("deny", project / "loop" / "a.py")
+        self.assert_every_truck("deny", project / "sk8r.toml")
+        self.assert_every_truck("allow", project / "a.py")
+
     def test_every_truck_blocks_an_edit_when_its_check_crashes(self) -> None:
         for error in (OSError("boom"), RuntimeError("boom")):
             with mock.patch("sk8r.trucks.shared.edit_guard.refuse_writes", side_effect=error):
