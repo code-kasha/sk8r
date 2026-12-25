@@ -7,41 +7,49 @@ Docs: src/sk8r/docs/code/trucks/antigravity.md
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any, ClassVar
 
 from sk8r.trucks.antigravity.config import (
+    LEGACY_HOOKS_HASHES,
     PLUGIN_HOOKS_REL,
     PLUGIN_MANIFEST_REL,
     PLUGIN_REL_DIR,
     PLUGIN_SKILL_REL,
+    SHELL_TOOL_MATCHER,
     SKILL_MARKDOWN,
     WRITE_TOOL_MATCHER,
     render_hooks_config,
     render_plugin_manifest,
 )
 from sk8r.trucks.antigravity.payload import (
+    extract_command_line,
     extract_target_paths,
+    find_command_cwd,
     find_hook_cwd,
     find_hook_folder,
 )
-from sk8r.trucks.shared.edit_guard import EditGuard
 from sk8r.trucks.shared.events import Blocked, Event, Moment, Reply, find_moment
 from sk8r.trucks.shared.installed_files import HookFile, SkillFile
-from sk8r.trucks.shared.project_files import ProjectFiles
-from sk8r.trucks.shared.session_notes import SessionNotes
+from sk8r.trucks.shared.standard import StandardTruck
 from sk8r.trucks.shared.targets import find_session_root
 
-_MOMENTS = {"PreToolUse": Moment.BEFORE_TOOL, "SessionStart": Moment.CHAT_START}
+_MOMENTS = {
+    "PreToolUse": Moment.BEFORE_TOOL,
+    "PostInvocation": Moment.AFTER_TOOL,
+    "SessionStart": Moment.CHAT_START,
+}
 
 
-class AntigravityTruck(EditGuard, SessionNotes, ProjectFiles):
-    """Google Antigravity. It lets edits through when the hook ends with an error code."""
+class AntigravityTruck(StandardTruck):
+    """Google Antigravity. It lets edits and commands through when the hook ends with an error code."""
 
     name = "antigravity"
     title = "Antigravity"
     blocks_without_hook = False
     edit_tools = tuple(WRITE_TOOL_MATCHER.split("|"))
+    command_tools = (SHELL_TOOL_MATCHER,)
     accepts_relative_paths = True
     stays_in_project = False
     one_file_per_edit = True
@@ -54,29 +62,45 @@ class AntigravityTruck(EditGuard, SessionNotes, ProjectFiles):
     setup_id = "plugin"
     files = (
         HookFile(PLUGIN_MANIFEST_REL, render_plugin_manifest().encode(), "Write the sk8r plugin manifest"),
-        HookFile(PLUGIN_HOOKS_REL, render_hooks_config().encode(), "Write the sk8r plugin hooks"),
+        HookFile(
+            PLUGIN_HOOKS_REL,
+            render_hooks_config().encode(),
+            "Write the sk8r plugin hooks",
+            previous_hashes=LEGACY_HOOKS_HASHES,
+        ),
         SkillFile(PLUGIN_SKILL_REL, SKILL_MARKDOWN.encode()),
     )
     info: ClassVar[dict[str, object]] = {
         "plugin_dir": PLUGIN_REL_DIR,
         "write_tool_matcher": WRITE_TOOL_MATCHER,
+        "shell_tool_matcher": SHELL_TOOL_MATCHER,
         "events": list(_MOMENTS),
         "auto_model_policy": "deny protected/forbidden/unverified paths; ask on modelName=auto",
     }
 
     def read_event(self, payload: dict[str, Any]) -> Event:
-        """The working folder as Antigravity reports it. Without one, a relative path is refused."""
+        """The working folder as Antigravity reports it. Without one, relative targets stay unclear."""
         moment = find_moment(_MOMENTS, payload.get("hookEventName"))
-        if moment is Moment.CHAT_START:
+        if moment is not Moment.BEFORE_TOOL:
             return Event(moment, payload)
         call = payload.get("toolCall")
         name = call.get("name") if isinstance(call, dict) else None
-        return Event(moment, payload, tool=name if isinstance(name, str) else "", cwd=find_hook_cwd(payload))
+        tool = name if isinstance(name, str) else ""
+        cwd = find_command_cwd(payload) if tool in self.command_tools else find_hook_cwd(payload)
+        return Event(moment, payload, tool=tool, cwd=cwd)
 
     def session_root(self, event: Event) -> Path | None:
         """The project of the working folder, or of an open workspace when there is none."""
         folder = find_hook_folder(event.payload)
         return None if folder is None else find_session_root(str(folder))
+
+    def command_text(self, event: Event) -> str | None:
+        """The shell command from run_command's CommandLine argument."""
+        return extract_command_line(event.payload)
+
+    def command_shell(self, event: Event) -> str:
+        """PowerShell on Windows; POSIX shell on Linux and macOS."""
+        return "powershell" if os.name == "nt" else "bash"
 
     def edited_files(self, event: Event) -> tuple[str, ...]:
         """The path arguments. They all have to name the same file."""

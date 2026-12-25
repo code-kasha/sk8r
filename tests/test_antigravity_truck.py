@@ -93,7 +93,7 @@ class AntigravityTruckTests(unittest.TestCase):
 
             info = project.connection.run_command("antigravity-info", ())
             self.assertEqual(info["truck"], "antigravity")
-            self.assertEqual(info["events"], ["PreToolUse", "SessionStart"])
+            self.assertEqual(info["events"], ["PreToolUse", "PostInvocation", "SessionStart"])
 
             local_plan = project.setup.plan_setup(mode="local")
             self.assertEqual([a for a in local_plan.actions if a.owner == "antigravity"], [])
@@ -244,7 +244,8 @@ class AntigravityTruckTests(unittest.TestCase):
             self.assertIn("1 open handoff", msg)
 
             state_after = sorted(p.relative_to(project.state_dir).as_posix() for p in project.state_dir.rglob("*"))
-            self.assertEqual(state_before, state_after)
+            self.assertEqual([name for name in state_after if name != "guard-watch.json"], state_before)
+            self.assertIn("guard-watch.json", state_after)
 
             with mock.patch("sk8r.trucks.shared.session_summary.open_handoff_service", side_effect=OSError("bad handoffs")):
                 partial = _ask({"hookEventName": "SessionStart", "cwd": str(root)})

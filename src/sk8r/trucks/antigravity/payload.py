@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Carbon (High), Gemini Helium (High), Grok 4.5
+Reviewed by: pending
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/antigravity.md
 """
@@ -34,6 +34,28 @@ def _absolute_folder(raw: object) -> Path | None:
 
 def find_hook_cwd(payload: dict[str, Any]) -> Path | None:
     return _absolute_folder(payload.get("cwd"))
+
+
+def find_command_cwd(payload: dict[str, Any]) -> Path | None:
+    call = payload.get("toolCall")
+    args = call.get("args") if isinstance(call, dict) else None
+    if isinstance(args, dict) and "Cwd" in args and args["Cwd"] is not None:
+        raw = args["Cwd"]
+        if not isinstance(raw, str) or not raw.strip():
+            return None
+        folder = Path(raw)
+        return folder if folder.is_absolute() and folder.is_dir() else None
+    try:
+        return find_hook_cwd(payload)
+    except UnsafePathError:
+        return None
+
+
+def extract_command_line(payload: dict[str, Any]) -> str | None:
+    call = payload.get("toolCall")
+    args = call.get("args") if isinstance(call, dict) else None
+    value = args.get("CommandLine") if isinstance(args, dict) else None
+    return value if isinstance(value, str) else None
 
 
 def find_hook_folder(payload: dict[str, Any]) -> Path | None:
