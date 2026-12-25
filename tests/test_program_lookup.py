@@ -22,7 +22,7 @@ from sk8r.core.programs import find_program
 from sk8r.core.project import Project
 from sk8r.guard import check_guard
 from sk8r.trucks.antigravity import build_antigravity_extension
-from sk8r.trucks.antigravity.setup_and_checks import check_antigravity_plugin
+from sk8r.trucks.antigravity.setup import check_antigravity_plugin
 from sk8r.trucks.claude import build_claude_extension
 from sk8r.trucks.claude.setup import check_claude_setup
 from sk8r.trucks.codex import build_codex_extension

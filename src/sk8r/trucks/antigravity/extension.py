@@ -15,8 +15,8 @@ from sk8r.core.connection.models import (
     GuideTopic,
 )
 from sk8r.core.setup.models import SetupStep
-from sk8r.trucks.antigravity.assets import PLUGIN_REL_DIR
-from sk8r.trucks.antigravity.setup_and_checks import (
+from sk8r.trucks.antigravity.config import PLUGIN_REL_DIR
+from sk8r.trucks.antigravity.setup import (
     antigravity_info_command,
     check_antigravity_plugin,
     plan_antigravity_setup,

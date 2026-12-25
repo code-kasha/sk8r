@@ -17,7 +17,7 @@ from sk8r.core.programs import find_program
 from sk8r.core.safewrite.snapshot import snapshot_file
 from sk8r.core.setup.models import PlannedAction, SetupContext
 from sk8r.guard import check_guard
-from sk8r.trucks.antigravity.assets import (
+from sk8r.trucks.antigravity.config import (
     HOOK_COMMAND,
     PLUGIN_HOOKS_REL,
     PLUGIN_MANIFEST_REL,
@@ -26,7 +26,9 @@ from sk8r.trucks.antigravity.assets import (
     WRITE_TOOL_MATCHER,
     expected_plugin_files,
 )
+from sk8r.trucks.shared.promise import promise_lines
 
+_PROMISE = promise_lines("Antigravity", checks_commands=False, blocks_without_hook=False)
 _FIX_SETUP_HINT = "Run `sk8r --ext antigravity setup plan` and `sk8r --ext antigravity setup apply`."
 
 
@@ -58,7 +60,7 @@ def plan_antigravity_setup(ctx: SetupContext) -> list[PlannedAction]:
                 content=desired_bytes,
                 before_snapshot=snap,
                 already_done=already_done,
-                changes=(change_note,),
+                changes=(change_note, *(_PROMISE if rel_path == PLUGIN_HOOKS_REL else ())),
             )
         )
     return actions

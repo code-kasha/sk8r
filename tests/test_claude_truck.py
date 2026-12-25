@@ -196,7 +196,7 @@ class ClaudeTruckTests(unittest.TestCase):
         context = _run_hook(start)[1]["hookSpecificOutput"]["additionalContext"]
         self.assertIn("Build the truck", context)
         self.assertIn("1 open handoff", context)
-        with mock.patch("sk8r.trucks.claude.hook.shared_session_start", side_effect=RuntimeError("boom")):
+        with mock.patch("sk8r.trucks.claude.hook.session_summary", side_effect=RuntimeError("boom")):
             self.assertEqual(_run_hook(start), (0, {}, ""))
 
     def test_claude_settings_merge_keeps_user_settings(self) -> None:

@@ -19,6 +19,7 @@ The suite ran 220 tests on Python 3.11–3.14, including Windows CI on Python 3.
 - **Security fix, Antigravity on Windows:** file names with accents are read correctly, so `never_create` covers them.
 - **Hard links and look-alikes:** every truck now refuses to edit a file that has another name through a hard link, and `agents.md` counts as `AGENTS.md` on every system. [Reference](code/trucks/shared.md)
 - **Antigravity's name:** the truck is now called `antigravity` everywhere. Use `--ext antigravity` instead of `--ext agy`, and `sk8r-antigravity-hook` instead of `sk8r-agy-hook`. **If you used it before, run setup again and commit the result.** The old hook program is gone, and Antigravity lets edits through when it can't start one. [Guide](using/antigravity.md)
+- **Setup tells you more:** for every AI tool, the preview says what the guard checks, what happens if it can't start, and what stays your responsibility. It also suggests trying sk8r in a practice project first. [Guide](using/setup.md)
 - **One shared check:** all four trucks use the same code and the same tests for file edits.
 
 ## v0.5.0

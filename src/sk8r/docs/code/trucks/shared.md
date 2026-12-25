@@ -4,9 +4,7 @@
 
 `sk8r.trucks.shared` holds the file-edit check that every client truck uses. A truck reads its own tool's hook payload and hands over the target paths and the model name. The shared code finds the project that owns each file, checks that project's committed agreement, and returns a refusal or nothing. The truck then answers in its tool's own format.
 
-**Layout:** `targets.py` (which project and path a write belongs to), `patches.py` (file paths in a patch), `writes.py` (the decision).
-
-Two older shared files sit beside this package: `_guard_files.py` (GUARD-D7 in [guard.md](../guard.md)) and `_session_context.py` (the session summary).
+**Layout:** `targets.py` (which project and path a write belongs to), `patches.py` (file paths in a patch), `protected_files.py` (the guard files of every tool), `writes.py` (the decision), `session_summary.py` (the note at the start of a chat), `promise.py` (what setup tells the person).
 
 ## Symbol map
 
@@ -20,6 +18,12 @@ Two older shared files sit beside this package: `_guard_files.py` (GUARD-D7 in [
 | `ModelClaim` | `writes.py` | TRUCK-D5 |
 | `Refusal` | `writes.py` | TRUCK-D5 |
 | `refuse_writes` | `writes.py` | TRUCK-D3, TRUCK-D5 |
+| `GUARD_FILES` | `protected_files.py` | TRUCK-D5 |
+| `is_same_file` | `protected_files.py` | TRUCK-D3 |
+| `is_guard_path` | `protected_files.py` | TRUCK-D5 |
+| `is_guard_file` | `protected_files.py` | TRUCK-D5 |
+| `session_summary` | `session_summary.py` | TRUCK-D6 |
+| `promise_lines` | `promise.py` | TRUCK-D7 |
 
 ## Conscious decisions
 
@@ -54,5 +58,16 @@ Two older shared files sit beside this package: `_guard_files.py` (GUARD-D7 in [
 ### TRUCK-D5: One decision, with each tool's model names
 
 - **Where:** `writes.py` (`ModelClaim`, `Refusal`, `refuse_writes`).
-- **Chosen design:** For each target: a valid committed agreement, then an active teammate, then the path, then guard files and links. `agents.md` counts as `AGENTS.md` on every system, because the two collide when the project is checked out on Windows or macOS. Each project's agreement is loaded once per call. A truck describes its model in a `ModelClaim`: the names to try, what to say when the name is missing, `values_only` when a teammate's key doesn't count (OpenCode), and `is_auto` when the tool chooses the model (Antigravity, which then asks the user). `[Tested: test_every_truck_gives_the_same_basic_answers]` `[Tested: test_every_truck_refuses_another_project_and_unknown_events]`
+- **Chosen design:** For each target: a valid committed agreement, then an active teammate, then the path, then guard files and links. `agents.md` counts as `AGENTS.md` on every system, because the two collide when the project is checked out on Windows or macOS. Each project's agreement is loaded once per call. The list of guard files is explained in GUARD-D7 in [guard.md](../guard.md). A truck describes its model in a `ModelClaim`: the names to try, what to say when the name is missing, `values_only` when a teammate's key doesn't count (OpenCode), and `is_auto` when the tool chooses the model (Antigravity, which then asks the user). `[Tested: test_every_truck_gives_the_same_basic_answers]` `[Tested: test_every_truck_refuses_another_project_and_unknown_events]`
 - **Adding a truck:** Add its hook to `_TRUCKS` in `tests/test_truck_standard.py`. It has to give the same answers as the others.
+
+### TRUCK-D6: One read-only session summary
+
+- **Where:** `session_summary.py` (`session_summary`).
+- **Chosen design:** The current Pulse and the number of open handoffs, shortened and cleaned. It reads the project's normal state folder and writes nothing. When something can't be read, that part is left out. Each truck puts the text in its tool's own format. `[Tested: test_antigravity_session_start_injects_readonly_pulse_and_handoff_summary]` `[Tested: test_claude_hook_failures_block_writes_but_not_sessions]`
+
+### TRUCK-D7: Setup says what the guard does, and asks the person to try it first
+
+- **Where:** `promise.py` (`promise_lines`), shown in every truck's setup preview.
+- **Problem:** Only Claude Code's setup explained the guard. In the others, people had to find its limits in the docs.
+- **Chosen design:** Before anything is written, the preview says what the guard checks in this tool, what happens if it can't start, and what stays the person's responsibility. It ends with a suggestion to try sk8r in a practice project first. The words follow from what the truck can do, so a truck can't promise more than it checks. `[Tested: test_every_setup_preview_tells_the_person_what_to_expect]`

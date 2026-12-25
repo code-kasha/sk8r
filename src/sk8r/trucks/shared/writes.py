@@ -16,7 +16,7 @@ from sk8r.guard.baseline import format_leads
 from sk8r.guard.models import AgentPolicy
 from sk8r.guard.policy.loader import is_active_member, load_agent_policy
 from sk8r.guard.policy.paths import evaluate_target_path
-from sk8r.trucks._guard_files import is_guard_file, is_same_file
+from sk8r.trucks.shared.protected_files import is_guard_file, is_same_file
 from sk8r.trucks.shared.targets import WriteTarget, assert_single_regular_file
 
 

@@ -15,8 +15,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from sk8r.trucks._guard_files import GUARD_FILES
-from sk8r.trucks.antigravity import assets as antigravity
+from sk8r.trucks.antigravity import config as antigravity
 from sk8r.trucks.antigravity.hook import handle_pre_tool_use as antigravity_check
 from sk8r.trucks.claude import config as claude
 from sk8r.trucks.claude.hook import handle_pre_tool_use as claude_check
@@ -24,6 +23,7 @@ from sk8r.trucks.codex import config as codex
 from sk8r.trucks.codex.hook import dispatch_hook_payload as codex_check
 from sk8r.trucks.opencode import config as opencode
 from sk8r.trucks.opencode.hook import handle_tool_execute_before as opencode_check
+from sk8r.trucks.shared.protected_files import GUARD_FILES
 
 _MODEL = "test-model"
 _POLICY = f"""schema_version = 1

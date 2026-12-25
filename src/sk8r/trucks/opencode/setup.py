@@ -1,7 +1,7 @@
 """
 Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (Medium), GPT-6.3 Astra, Claude Opus 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/opencode.md
 """
 
@@ -30,7 +30,9 @@ from sk8r.trucks.opencode.config import (
     SKILL_PATH,
     is_current_asset,
 )
+from sk8r.trucks.shared.promise import promise_lines
 
+_PROMISE = promise_lines("OpenCode", checks_commands=False, blocks_without_hook=True)
 _MAX_ASSET_BYTES = 1024 * 1024
 _SETUP_HINT = "Review `sk8r --ext opencode setup plan --mode project`, then apply it."
 _JSONC_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*[\s\S]*?\*/')
@@ -93,7 +95,10 @@ def plan_opencode_setup(ctx: SetupContext) -> list[PlannedAction]:
             content=desired,
             before_snapshot=snap,
             already_done=already_done,
-            changes=("Create file" if existing is None else update_note,),
+            changes=(
+                "Create file" if existing is None else update_note,
+                *(_PROMISE if path == PLUGIN_PATH else ()),
+            ),
         )
         for step_id, path, description, snap, existing, desired, already_done, update_note in files
     ]

@@ -224,7 +224,7 @@ print(decision.allowed, decision.code, decision.reason)
 
 ### GUARD-D7: Every tool protects the guard files of all tools
 
-- **Where:** `src/sk8r/trucks/_guard_files.py` (`GUARD_FILES`, `is_guard_path`, `is_guard_file`, `is_same_file`), used by all four trucks.
+- **Where:** `src/sk8r/trucks/shared/protected_files.py` (`GUARD_FILES`, `is_guard_path`, `is_guard_file`, `is_same_file`), used by all four trucks.
 - **Problem:** Each truck protected only its own files. In a project with several tools, Claude Code could edit `.codex/hooks.json` and switch off the guard for Codex.
 - **Chosen design:** One list names the settings, hooks, plugins and sk8r skills of all four tools. It also covers `.codex/`, OpenCode's plugin folders and `opencode.json` at any depth. A hard link to a listed file counts as that file. The command guard uses the same rule for paths (`is_guard_path`). `[Tested: test_commands_protect_the_same_paths_as_edits]` The list applies whether or not the project uses that tool, because a new settings file can also change what a guard does. `[Tested: test_every_tool_protects_the_guard_files_of_all_tools]` `[Tested: test_every_tool_denies_hard_links_to_another_tools_guard_file]` `[Tested: test_other_files_beside_the_guard_files_stay_writable]` `[Tested: test_a_plain_file_named_like_a_tool_folder_blocks_nothing]`
 - **Ruled out:** Importing the names from the four trucks, which loads all of them for every check and makes them import each other. A test compares the list with the trucks instead. `[Tested: test_shared_list_covers_every_file_the_tools_manage]`

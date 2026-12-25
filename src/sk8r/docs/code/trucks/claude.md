@@ -34,7 +34,6 @@ print(connection.run_command("claude-info", ()))
 | `SHELL_TOOL_MATCHER` | `config.py` | CLAUDE-D3 |
 | `BASH_COMMAND_FILTERS` | `config.py` | CLAUDE-D3 |
 | `POWERSHELL_COMMAND_FILTERS` | `config.py` | CLAUDE-D3 |
-| `GUARD_PROMISE_LINES` | `config.py` | CLAUDE-D3 |
 | `HOOK_TIMEOUT_SECONDS` | `config.py` | CLAUDE-D2 |
 | `expected_groups` | `config.py` | CLAUDE-D1, CLAUDE-D2, CLAUDE-D3 |
 | `parse_settings` | `config.py` | CLAUDE-D1 |
@@ -69,13 +68,13 @@ print(connection.run_command("claude-info", ()))
 
 ### CLAUDE-D3: Deny through the guard, stop destructive commands, and notice rule changes
 
-- **Where:** `config.py`, `hook.py` (`handle_pre_tool_use`, `handle_post_tool_use`, `handle_session_start`), `trucks/_guard_files.py` (`is_guard_file`, `is_same_file`), `setup.py`.
+- **Where:** `config.py`, `hook.py` (`handle_pre_tool_use`, `handle_post_tool_use`, `handle_session_start`), `trucks/shared/protected_files.py` (`is_guard_file`, `is_same_file`), `setup.py`.
 - **Problem:** File-edit hooks alone leave delete/move shell commands unchecked and let shell commands silently alter `sk8r.toml`, the agreement, or `.claude/settings.json`.
 - **Chosen design:**
   - **File edits:** The hook covers `Write`, `Edit` and `NotebookEdit`. It denies a write when the target or model is missing, when the model isn't an active teammate, or when the path is protected by policy or is a guard file of any tool, including hard links (GUARD-D7 in [guard.md](../guard.md)). When the check passes, it returns `{}` so the user's normal permission prompts still apply.
   - **Delete/move commands (`PreToolUse`):** Uses Claude Code's per-handler `"if"` filters (`BASH_COMMAND_FILTERS` and `POWERSHELL_COMMAND_FILTERS`, proven on Claude Code 2.1.358) so ordinary commands pay zero hook cost. Delegates to `sk8r.guard.commands.check_command()` with no Git subprocess and no full policy load, blocking commands targeting the project folder, its Git history, owner-managed files, other sk8r projects, or unclear targets.
   - **Rule-change notice (`PostToolUse` & `PostToolUseFailure`):** Runs asynchronously (`asyncRewake: true`) on `Bash|PowerShell` via `sk8r.guard.watch.check_rule_changes()`. If `sk8r.toml`, the agreement, or a file in `GUARD_FILES` changed, appeared, or disappeared, it exits `2` with a short non-accusing message on stderr so Claude tells the user. `SessionStart` records the baseline in `resolve_state_dir()` and notes if `sk8r.toml` or the agreement still differ from `HEAD`.
-  - **Honest promise:** `plan_claude_setup()` includes `GUARD_PROMISE_LINES` in the setup preview before the user applies it. `[Tested: test_claude_hook_checks_model_and_protected_paths]` `[Tested: test_claude_hook_protects_guard_files_behind_links]` `[Tested: test_claude_hook_denies_unverifiable_targets]` `[Tested: test_pre_tool_use_checks_commands_without_git]` `[Tested: test_commands_protect_the_guard_files_of_every_tool]` `[Tested: test_post_tool_use_and_session_start_notices]`
+  - **Honest promise:** `plan_claude_setup()` shows what the guard does and doesn't do before the user applies it (TRUCK-D7 in [shared.md](shared.md)). `[Tested: test_claude_hook_checks_model_and_protected_paths]` `[Tested: test_claude_hook_protects_guard_files_behind_links]` `[Tested: test_claude_hook_denies_unverifiable_targets]` `[Tested: test_pre_tool_use_checks_commands_without_git]` `[Tested: test_commands_protect_the_guard_files_of_every_tool]` `[Tested: test_post_tool_use_and_session_start_notices]`
 - **Ruled out:** Returning `permissionDecision: "allow"`, which would skip the user's prompts. Running a synchronous `PreToolUse` hook on every shell command without `"if"` filters.
 - **Limits & failure modes:** Scripts, Python one-liners, unusual commands, and MCP tools can still bypass the pre-command filter and modify or delete files; the post-command notice only watches `sk8r.toml`, the agreement, and `GUARD_FILES`. Files with hard links can't be edited (TRUCK-D3 in [shared.md](shared.md)).
 
@@ -85,12 +84,10 @@ print(connection.run_command("claude-info", ()))
 - **Chosen design:** This began here and is now shared by all trucks (TRUCK-D1 and TRUCK-D2 in [shared.md](shared.md)). For Claude Code, the session's folder is `CLAUDE_PROJECT_DIR`, or the payload's `cwd` when that variable is missing. Paths must be absolute. A target outside every sk8r project gets no decision, and Claude Code's own permissions apply. `[Tested: test_claude_hook_uses_the_project_that_owns_the_target]` `[Tested: test_claude_hook_denies_unverifiable_targets]`
 - **Ruled out:** Always using the session's project, which would apply the wrong agreement to a nested project and block Claude Code's plan and memory files.
 
-### CLAUDE-D5: Reuse the Antigravity truck's session summary
+### CLAUDE-D5: Use the shared session summary
 
 - **Where:** `hook.py` (`handle_session_start`).
-- **Chosen design:** The bounded, read-only Pulse and handoff summary already exists in `sk8r.trucks.antigravity.hook`. This truck calls it and rewraps the text as `additionalContext`, so there is one implementation. `[Tested: test_claude_hook_failures_block_writes_but_not_sessions]`
-- **Ruled out:** A second copy of the summary code.
-- **Limits & failure modes:** One truck now depends on another. When the summary moves to a shared trucks module, import it from there.
+- **Chosen design:** The summary comes from `trucks/shared/session_summary.py` (TRUCK-D6 in [shared.md](shared.md)), and this truck wraps it as `additionalContext`. `[Tested: test_claude_hook_failures_block_writes_but_not_sessions]`
 
 ## Subtle invariants & quirks
 

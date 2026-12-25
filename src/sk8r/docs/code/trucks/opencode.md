@@ -72,7 +72,7 @@ print(connection.run_command("opencode-info", ()))
 ### OPENCODE-D4: Inject read-only session context on startup and after compaction
 
 - **Where:** `config.py` (`PLUGIN_CONTENT`), `hook.py` (`handle_session_context`).
-- **Chosen design:** `ctx.session.hook("context", ...)` calls `sk8r-opencode-hook` once per session to fetch the shared bounded Pulse and open-handoff summary from `sk8r.trucks._session_context.session_summary` and appends it to `event.system` as reference text. `ctx.session.hook("compaction", ...)` clears the cached summary for that session so the next turn after compaction refreshes it. All context errors fail silently without caching an empty result so sessions are never blocked. `[Tested: test_opencode_hook_fails_closed_for_writes_and_silent_for_session]` `[Tested: test_opencode_js_plugin_contract_under_node]`
+- **Chosen design:** `ctx.session.hook("context", ...)` calls `sk8r-opencode-hook` once per session to fetch the shared bounded Pulse and open-handoff summary from `sk8r.trucks.shared.session_summary.session_summary` and appends it to `event.system` as reference text. `ctx.session.hook("compaction", ...)` clears the cached summary for that session so the next turn after compaction refreshes it. All context errors fail silently without caching an empty result so sessions are never blocked. `[Tested: test_opencode_hook_fails_closed_for_writes_and_silent_for_session]` `[Tested: test_opencode_js_plugin_contract_under_node]`
 - **Ruled out:** Duplicating Pulse/handoff parsing or mutating session storage on startup.
 - **Limits & failure modes:** Context injection depends on `event.system` being a mutable array in OpenCode v2's `session.context` hook.
 

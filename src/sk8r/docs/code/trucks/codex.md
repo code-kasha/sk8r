@@ -54,7 +54,7 @@ this check. The decision is a preflight check and filesystem state can change af
 
 For startup, resume, clear, and fork, the hook injects bounded Pulse text and an open
 handoff count through `SessionStart.additionalContext`. It shares the read-only summary
-builder in `src/sk8r/trucks/_session_context.py` with Antigravity. Each truck wraps the
+builder in `src/sk8r/trucks/shared/session_summary.py` with Antigravity. Each truck wraps the
 summary in its own event format. Compaction skips a fresh summary because it continues the same session. The summary uses the normal project state location and
 skips unavailable data without writing notifications, handoffs, or lockfiles. Read
 individual handoffs through the CLI when more detail is needed.

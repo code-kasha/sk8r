@@ -120,8 +120,8 @@ class AntigravityTruckTests(unittest.TestCase):
                 return real_run(cmd, *a, **kw)
 
             probe_rc = 0
-            p_which = mock.patch("sk8r.trucks.antigravity.setup_and_checks.find_program", return_value="sk8r-antigravity-hook")
-            p_run = mock.patch("sk8r.trucks.antigravity.setup_and_checks.subprocess.run", side_effect=_fake_probe)
+            p_which = mock.patch("sk8r.trucks.antigravity.setup.find_program", return_value="sk8r-antigravity-hook")
+            p_run = mock.patch("sk8r.trucks.antigravity.setup.subprocess.run", side_effect=_fake_probe)
             with p_which, p_run:
                 uncommitted_antigravity = [f for f in project.doctor.run(quick=False).broken if f.code == "antigravity.plugin"]
             self.assertEqual(len(uncommitted_antigravity), 1)
@@ -141,7 +141,7 @@ class AntigravityTruckTests(unittest.TestCase):
             self.assertEqual(len(broken_antigravity), 1)
             self.assertIn("setup plan", broken_antigravity[0].fix_hint or "")
 
-            with mock.patch("sk8r.trucks.antigravity.setup_and_checks.inspect_link_state", return_value=True):
+            with mock.patch("sk8r.trucks.antigravity.setup.inspect_link_state", return_value=True):
                 link_antigravity = [f for f in project.doctor.run(quick=False).broken if f.code == "antigravity.plugin"]
             self.assertEqual(len(link_antigravity), 1)
             self.assertIn("symlink", link_antigravity[0].summary.lower())
@@ -243,7 +243,7 @@ class AntigravityTruckTests(unittest.TestCase):
             state_after = sorted(p.relative_to(project.state_dir).as_posix() for p in project.state_dir.rglob("*"))
             self.assertEqual(state_before, state_after)
 
-            with mock.patch("sk8r.trucks._session_context.open_handoff_service", side_effect=OSError("bad handoffs")):
+            with mock.patch("sk8r.trucks.shared.session_summary.open_handoff_service", side_effect=OSError("bad handoffs")):
                 partial = handle_session_start({"hookEventName": "SessionStart", "cwd": str(root)})
             self.assertIn("Build antigravity truck", partial["injectSteps"][0]["systemMessage"]["systemMessage"])
 

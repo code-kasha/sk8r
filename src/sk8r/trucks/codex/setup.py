@@ -1,7 +1,7 @@
 """
 Written by: GPT-6.2 Sol, Claude Opus 5.6
 Reviewed by: GPT-6.3 Astra, Gemini Helium (High), Gemini Helium (Medium)
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/codex.md
 """
 
@@ -23,7 +23,9 @@ from sk8r.trucks.codex.config import (
     SKILL_PATH,
     merge_hooks,
 )
+from sk8r.trucks.shared.promise import promise_lines
 
+_PROMISE = promise_lines("Codex", checks_commands=False, blocks_without_hook=False)
 _MAX_CONFIG_BYTES = 1024 * 1024
 _SETUP_HINT = "Review a fresh `sk8r --ext codex setup plan --mode project`."
 
@@ -76,7 +78,7 @@ def plan_codex_setup(ctx: SetupContext) -> list[PlannedAction]:
             content=merged_hooks,
             before_snapshot=hooks_snap,
             already_done=hooks_existing == merged_hooks,
-            changes=("Add sk8r hook groups and preserve existing entries",),
+            changes=("Add sk8r hook groups and preserve existing entries", *_PROMISE),
         ),
         PlannedAction(
             step_id="codex.skill",

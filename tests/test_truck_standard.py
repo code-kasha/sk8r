@@ -7,6 +7,7 @@ Docs: src/sk8r/docs/code/trucks/shared.md
 
 from __future__ import annotations
 
+import ast
 import io
 import json
 import os
@@ -18,11 +19,16 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from sk8r.trucks._guard_files import GUARD_FILES
+from sk8r.core.project import Project
+from sk8r.trucks.antigravity import build_antigravity_extension
 from sk8r.trucks.antigravity.hook import main as antigravity_main
+from sk8r.trucks.claude import build_claude_extension
 from sk8r.trucks.claude.hook import main as claude_main
+from sk8r.trucks.codex import build_codex_extension
 from sk8r.trucks.codex.hook import main as codex_main
+from sk8r.trucks.opencode import build_opencode_extension
 from sk8r.trucks.opencode.hook import main as opencode_main
+from sk8r.trucks.shared.protected_files import GUARD_FILES
 
 _MODEL = "test-model"
 _POLICY = f"""schema_version = 1
@@ -90,6 +96,13 @@ _TRUCKS: dict[str, tuple[Callable[..., int], _Payload]] = {
     "claude": (claude_main, _claude),
     "codex": (codex_main, _codex),
     "opencode": (opencode_main, _opencode),
+}
+
+_BUILDERS = {
+    "antigravity": build_antigravity_extension,
+    "claude": build_claude_extension,
+    "codex": build_codex_extension,
+    "opencode": build_opencode_extension,
 }
 
 
@@ -168,6 +181,35 @@ class TruckStandardTests(unittest.TestCase):
         other = _project(self.base / "other")
         self.assert_every_truck("deny", other / "sk8r.toml")
         self.assert_every_truck("deny", self.root / "a.py", event="SomethingNew")
+
+    def test_every_setup_preview_tells_the_person_what_to_expect(self) -> None:
+        for truck, build in _BUILDERS.items():
+            project = Project(self.root, user_data={})
+            self.assertTrue(project.connection.register(build()))
+            preview = "\n".join(project.setup.plan_setup(mode="project").preview_lines())
+            for line in (
+                "What the guard does:",
+                "If the guard can't start:",
+                "What stays your responsibility:",
+                "Take your time:",
+            ):
+                with self.subTest(truck=truck, line=line):
+                    self.assertEqual(preview.count(line), 1)
+            with self.subTest(truck=truck, limit="commands"):
+                self.assertEqual("doesn't check commands" in preview, truck != "claude")
+            with self.subTest(truck=truck, limit="start"):
+                lets_through = truck in ("antigravity", "codex")
+                self.assertEqual("lets file edits through" in preview, lets_through)
+
+    def test_trucks_share_code_only_through_the_shared_package(self) -> None:
+        folder = Path(__file__).resolve().parents[1] / "src" / "sk8r" / "trucks"
+        self.assertEqual({path.stem for path in folder.glob("*.py")}, {"__init__"})
+        for truck in _TRUCKS:
+            others = tuple(f"sk8r.trucks.{name}" for name in _TRUCKS if name != truck)
+            for path in (folder / truck).glob("*.py"):
+                for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                    if isinstance(node, ast.ImportFrom):
+                        self.assertFalse((node.module or "").startswith(others), f"{path}: {node.module}")
 
 
 if __name__ == "__main__":

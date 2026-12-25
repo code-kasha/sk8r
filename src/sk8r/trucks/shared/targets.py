@@ -14,7 +14,7 @@ from pathlib import Path
 
 from sk8r.core.errors import UnsafePathError
 from sk8r.core.paths import assert_no_links_within, inspect_link_state, validate_relative_path
-from sk8r.trucks._guard_files import GUARD_FILES, is_same_file
+from sk8r.trucks.shared.protected_files import GUARD_FILES, is_same_file
 
 
 @dataclass(frozen=True)

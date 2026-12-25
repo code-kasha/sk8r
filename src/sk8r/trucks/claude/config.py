@@ -49,18 +49,6 @@ POWERSHELL_COMMAND_FILTERS = (
     "PowerShell(powershell *)",
     "PowerShell(cmd *)",
 )
-GUARD_PROMISE_LINES = (
-    (
-        "What the guard does: It checks file edits before they happen. It stops the usual commands "
-        "that would delete or move your project or its Git history. If another command changes your "
-        "project's rules, your AI is told to let you know."
-    ),
-    (
-        "What stays your responsibility: The guard can be bypassed. A script or an unusual command "
-        "can still change or delete your files, and the guard may not notice. Watch what your AI "
-        "runs, and keep a backup outside the project. It's a helmet, not a wall."
-    ),
-)
 HOOK_TIMEOUT_SECONDS = 15
 SKILL_CONTENT = b"""---
 name: sk8r

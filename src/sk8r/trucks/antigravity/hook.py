@@ -13,12 +13,12 @@ from typing import Any, TextIO
 
 from sk8r.core.errors import UnsafePathError
 from sk8r.core.records.models import sanitize_display_text
-from sk8r.trucks._session_context import session_summary
-from sk8r.trucks.antigravity.hook_paths import (
+from sk8r.trucks.antigravity.payload import (
     extract_target_paths,
     find_hook_cwd,
     resolve_hook_project_root,
 )
+from sk8r.trucks.shared.session_summary import session_summary
 from sk8r.trucks.shared.targets import resolve_write_target
 from sk8r.trucks.shared.writes import ModelClaim, refuse_writes
 

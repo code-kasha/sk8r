@@ -17,8 +17,8 @@ from sk8r.core.errors import Sk8rError, UnsafePathError
 from sk8r.core.records.models import sanitize_display_text
 from sk8r.guard.commands import check_command
 from sk8r.guard.watch import check_rule_changes, check_session_rules, record_rule_state
-from sk8r.trucks._guard_files import GUARD_FILES, is_guard_path
-from sk8r.trucks.antigravity.hook import handle_session_start as shared_session_start
+from sk8r.trucks.shared.protected_files import GUARD_FILES, is_guard_path
+from sk8r.trucks.shared.session_summary import session_summary
 from sk8r.trucks.shared.targets import find_session_root, resolve_write_target
 from sk8r.trucks.shared.writes import ModelClaim, refuse_writes
 
@@ -126,12 +126,10 @@ def handle_post_tool_use(payload: dict[str, Any]) -> tuple[int, str]:
 
 def handle_session_start(payload: dict[str, Any]) -> dict[str, Any]:
     parts: list[str] = []
-    result = shared_session_start({"cwd": payload.get("cwd")})
-    if result:
-        summary = result["injectSteps"][0]["systemMessage"]["systemMessage"]
-        parts.append(f"Project notes recorded by sk8r, for reference:\n{summary}")
     try:
         root = _session_root(payload)
+        if root is not None and (summary := session_summary(root)):
+            parts.append(f"Project notes recorded by sk8r, for reference:\n{summary}")
         if root is not None and (os.path.lexists(root / "sk8r.toml") or os.path.lexists(root / ".git")):
             record_rule_state(root, GUARD_FILES)
             drifted = check_session_rules(root)

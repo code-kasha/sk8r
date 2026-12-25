@@ -5,7 +5,7 @@ Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/antigravity.md
 """
 
-from sk8r.trucks.antigravity.assets import (
+from sk8r.trucks.antigravity.config import (
     HOOK_COMMAND,
     PLUGIN_HOOKS_REL,
     PLUGIN_MANIFEST_REL,

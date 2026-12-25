@@ -1,7 +1,7 @@
 """
 Written by: Claude Opus 5.6, Gemini 4 Neon
 Reviewed by: GPT-6.3 Astra, Gemini Helium (High), Gemini Helium (Medium), Claude Sonnet 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
 
@@ -18,7 +18,6 @@ from sk8r.core.safewrite.snapshot import FileSnapshot, sha256_bytes, snapshot_fi
 from sk8r.core.setup.models import PlannedAction, SetupContext
 from sk8r.guard import check_guard
 from sk8r.trucks.claude.config import (
-    GUARD_PROMISE_LINES,
     HOOK_COMMAND,
     LOCAL_SETTINGS_PATH,
     SETTINGS_PATH,
@@ -28,7 +27,9 @@ from sk8r.trucks.claude.config import (
     merge_settings,
     parse_settings,
 )
+from sk8r.trucks.shared.promise import promise_lines
 
+_PROMISE = promise_lines("Claude Code", checks_commands=True, blocks_without_hook=True)
 _SETUP_HINT = "Review `sk8r --ext claude setup plan --mode project`, then apply it."
 
 
@@ -82,7 +83,7 @@ def plan_claude_setup(ctx: SetupContext) -> list[PlannedAction]:
             already_done=existing == desired,
             changes=(
                 ("Create file" if existing is None else update_note,)
-                + (GUARD_PROMISE_LINES if path == SETTINGS_PATH else ())
+                + (_PROMISE if path == SETTINGS_PATH else ())
             ),
         )
         for path, description, snapshot, existing, desired, update_note in files

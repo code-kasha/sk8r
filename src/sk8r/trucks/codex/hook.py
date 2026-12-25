@@ -14,8 +14,8 @@ from typing import Any, TextIO
 
 from sk8r.core.errors import Sk8rError, UnsafePathError
 from sk8r.core.records.models import sanitize_display_text
-from sk8r.trucks._session_context import session_summary
 from sk8r.trucks.shared.patches import extract_patch_paths
+from sk8r.trucks.shared.session_summary import session_summary
 from sk8r.trucks.shared.targets import find_session_root, resolve_write_target
 from sk8r.trucks.shared.writes import ModelClaim, refuse_writes
 
