@@ -13,8 +13,8 @@ sk8r --ext codex setup plan --mode project --json
 ```
 
 Review the full plan. It can change the project setup files and add sk8r entries to
-`.codex/hooks.json`. It also installs `.agents/skills/sk8r-codex/SKILL.md`.
-Resolve any reported configuration conflict before applying. Use the `plan_digest`
+`.codex/hooks.json`. It also installs `.agents/skills/sk8r-codex/SKILL.md`. Your own hooks and
+formatting stay as they are. Run setup again after updating sk8r, to refresh its entries. Use the `plan_digest`
 from your preview in place of `PLAN_DIGEST`.
 
 ```sh

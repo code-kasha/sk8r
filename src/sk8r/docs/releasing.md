@@ -20,7 +20,11 @@ The suite ran 220 tests on Python 3.11–3.14, including Windows CI on Python 3.
 - **Hard links and look-alikes:** every truck now refuses to edit a file that has another name through a hard link, and `agents.md` counts as `AGENTS.md` on every system. [Reference](code/trucks/shared.md)
 - **Antigravity's name:** the truck is now called `antigravity` everywhere. Use `--ext antigravity` instead of `--ext agy`, and `sk8r-antigravity-hook` instead of `sk8r-agy-hook`. **If you used it before, run setup again and commit the result.** The old hook program is gone, and Antigravity lets edits through when it can't start one. [Guide](using/antigravity.md)
 - **Setup tells you more:** for every AI tool, the preview says what the guard checks, what happens if it can't start, and what stays your responsibility. It also suggests trying sk8r in a practice project first. [Guide](using/setup.md)
+- **Codex setup and Doctor:** setup can update its own entries, and keeps your formatting. Doctor runs the hook program, reports hooks that are switched off in `.codex/config.toml`, and reminds you that Codex has to trust them. [Guide](using/codex.md)
+- **Antigravity on Windows:** Doctor accepts plugin files that Git checked out with Windows line endings.
+- **Doctor says what isn't covered:** short notes under the findings name the checks a truck doesn't have.
 - **One shared check:** all four trucks use the same code and the same tests for file edits.
+- **Truck blueprint:** classes to build a truck for another AI tool from. The names may change until 2.0.0. [Reference](code/trucks/shared.md)
 
 ## v0.5.0
 

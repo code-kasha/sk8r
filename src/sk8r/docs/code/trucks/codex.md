@@ -15,6 +15,8 @@ from other tools, and the rest is shared: [shared.md](shared.md). See the [Codex
 | `HOOK_COMMAND` | `config.py` | CODEX-D1 |
 | `PATCH_MATCHER` | `config.py` | CODEX-D2 |
 | `SKILL_CONTENT` | `config.py` | CODEX-D1 |
+| `HOOK_TIMEOUT_SECONDS` | `config.py` | CODEX-D1 |
+| `expected_groups` | `config.py` | CODEX-D1, CODEX-D2 |
 | `merge_hooks` | `config.py` | CODEX-D1 |
 | `hooks_state` | `config.py` | CODEX-D1 |
 | `CodexTruck` | `truck.py` | CODEX-D1, CODEX-D2, CODEX-D3 |
@@ -33,10 +35,11 @@ from other tools, and the rest is shared: [shared.md](shared.md). See the [Codex
 
 Codex discovers `.codex/hooks.json` and repository skills under `.agents/skills/`.
 Setup uses the normal snapshot and plan digest checks before writing either file.
-It appends its hook groups to the existing JSON, preserves unrelated entries and their order,
-and leaves an already-installed file byte-for-byte intact. On the first merge it reserializes
-the JSON. Duplicate JSON keys and conflicting sk8r groups require manual resolution. An older copy
-of the skill is replaced, and the preview says so. Local mode skips the two project files.
+It adds its hook groups to the existing JSON, or replaces an older copy of them, and keeps the rest
+and its formatting (TRUCK-D12 in [shared.md](shared.md)). An older copy of the skill is replaced too,
+and the preview says so. Doctor calls an entry that still checks patches out of date, and one that
+doesn't broken. Up to 0.5.0, setup stopped at any entry of its own that differed, so it couldn't
+update itself. `[Tested: test_setup_updates_its_own_hooks_and_keeps_the_persons_formatting]` Local mode skips the two project files.
 Doctor checks the expected definitions, skill, that `sk8r-codex-hook --check` runs from a PATH folder
 outside the project ([`PROG-D1`](../core/programs.md)), and committed agreement. Hook loading and trust still belong to Codex.
 [Codex hooks](https://learn.chatgpt.com/docs/hooks#where-codex-looks-for-hooks) · [Codex skill discovery](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills)

@@ -20,7 +20,7 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 
 **Layout:** `targets.py` (which project and path a write belongs to), `patches.py` (file paths in a patch), `protected_files.py` (the guard files of every tool), `writes.py` (the decision), `session_summary.py` (the note at the start of a chat), `coverage.py` (what sk8r tells the person about the guard).
 
-**Blueprint:** `events.py` (what a truck reads and answers), `base.py`, one file for each interface (`edit_guard.py`, `command_guard.py`, `rule_watch.py`, `session_notes.py`, `project_files.py`), `installed_files.py` (the files setup writes), `standard.py`.
+**Blueprint:** `events.py` (what a truck reads and answers), `base.py`, one file for each interface (`edit_guard.py`, `command_guard.py`, `rule_watch.py`, `session_notes.py`, `project_files.py`), `installed_files.py` (the files setup writes), `hook_settings.py` (adding hooks to a person's JSON settings), `standard.py`.
 
 ## Symbol map
 
@@ -86,6 +86,9 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 | `SkillFile` | `installed_files.py` | TRUCK-D11 |
 | `SettingsFile` | `installed_files.py` | TRUCK-D11 |
 | `read_installed` | `installed_files.py` | TRUCK-D11 |
+| `parse_json_file` | `hook_settings.py` | TRUCK-D12 |
+| `own_groups` | `hook_settings.py` | TRUCK-D12 |
+| `merge_hook_groups` | `hook_settings.py` | TRUCK-D12 |
 | `MAX_FILE_BYTES` | `installed_files.py` | TRUCK-D11 |
 | `READY` | `installed_files.py` | TRUCK-D11 |
 | `MISSING` | `installed_files.py` | TRUCK-D11 |
@@ -161,3 +164,9 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 
 - **Where:** `installed_files.py`, `project_files.py`.
 - **Chosen design:** A `HookFile` or `SkillFile` belongs to sk8r and is written whole. A `SettingsFile` belongs to the person, and sk8r merges its part. Windows line endings count as current. Doctor reports a missing hook file as tidy (not installed), and a changed one as broken. It then runs the hook program with `--check` and checks the committed agreement. An old or missing skill is tidy, because the guard works without it. `find_problem()` is the place for settings that switch hooks off, and `doctor_notes()` for what sk8r can't see. `[Tested: test_setup_doctor_and_guide_say_what_the_class_leaves_out]`
+
+### TRUCK-D12: Add hooks to a person's settings without disturbing them
+
+- **Where:** `hook_settings.py`, used by Claude Code and Codex, which share the same hook format.
+- **Chosen design:** Only handlers whose whole command is the truck's hook program belong to sk8r. They are replaced when they differ. Everything else stays, with its indentation, line endings and accents. Settings that already match are left byte for byte as they are. Repeated keys, malformed groups, numbers that can't be rewritten exactly, and a handler that starts both sk8r and another program stop the plan. `[Tested: test_claude_settings_merge_keeps_user_settings]` `[Tested: test_setup_updates_its_own_hooks_and_keeps_the_persons_formatting]`
+- **Limits & failure modes:** A merge rewrites the JSON, so a compact array becomes one item per line.
