@@ -96,14 +96,14 @@ class AntigravityCommandsTests(unittest.TestCase):
         self.assertEqual(self._run_cmd("echo ok", cwd=self.repo, cmd_cwd="relative/dir"), {"decision": "allow"})
         self.assertEqual(self._run_cmd("rm -rf build", cwd=None)["decision"], "deny")
 
-        with mock.patch("sk8r.trucks.antigravity.truck.os.name", "nt"):
+        with mock.patch("sk8r.trucks.antigravity.truck.sys.platform", "win32"):
             self.assertEqual(self._run_cmd("Remove-Item -Recurse -Force .git", cwd=self.repo)["decision"], "deny")
             self.assertEqual(self._run_cmd("Remove-Item FileSystem::sk8r.toml", cwd=self.repo)["decision"], "deny")
             self.assertEqual(
                 self._run_cmd('if ($env:CI -eq "true") { Write-Output "ci" }', cwd=self.repo),
                 {"decision": "allow"},
             )
-        with mock.patch("sk8r.trucks.antigravity.truck.os.name", "posix"):
+        with mock.patch("sk8r.trucks.antigravity.truck.sys.platform", "linux"):
             self.assertEqual(self._run_cmd("unlink sk8r.toml", cwd=self.repo)["decision"], "deny")
             self.assertEqual(self._run_cmd("find . -name sk8r.toml -delete", cwd=self.repo)["decision"], "deny")
 

@@ -1,12 +1,13 @@
 """
-Written by: GPT-6.2 Sol, Claude Opus 5.6
-Reviewed by: Gemini Helium (High)
+Written by: GPT-6.2 Sol, Claude Opus 5.6, Gemini 4 Neon
+Reviewed by: pending
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/codex.md
 """
 
 from __future__ import annotations
 
+import sys
 import tomllib
 from pathlib import Path
 from typing import Any, ClassVar
@@ -16,19 +17,22 @@ from sk8r.trucks.codex.config import (
     CONFIG_PATH,
     HOOKS_PATH,
     PATCH_MATCHER,
+    SHELL_MATCHER,
     SKILL_CONTENT,
     SKILL_PATH,
     hooks_state,
     merge_hooks,
 )
-from sk8r.trucks.shared.edit_guard import EditGuard
 from sk8r.trucks.shared.events import Blocked, Event, Moment, Reply, find_moment
 from sk8r.trucks.shared.installed_files import SettingsFile, SkillFile, read_installed
 from sk8r.trucks.shared.patches import extract_patch_paths
-from sk8r.trucks.shared.project_files import ProjectFiles
-from sk8r.trucks.shared.session_notes import SessionNotes
+from sk8r.trucks.shared.standard import StandardTruck
 
-_MOMENTS = {"PreToolUse": Moment.BEFORE_TOOL, "SessionStart": Moment.CHAT_START}
+_MOMENTS = {
+    "PreToolUse": Moment.BEFORE_TOOL,
+    "PostToolUse": Moment.AFTER_TOOL,
+    "SessionStart": Moment.CHAT_START,
+}
 _HOOK_SWITCHES = ("hooks", "codex_hooks")
 _TRUST_NOTE = (
     "sk8r can't see whether Codex trusts this project and its hooks, or whether your own Codex "
@@ -37,8 +41,8 @@ _TRUST_NOTE = (
 )
 
 
-class CodexTruck(EditGuard, SessionNotes, ProjectFiles):
-    """Codex. It edits files with patches, and lets them through if the hook can't start."""
+class CodexTruck(StandardTruck):
+    """Codex. It checks patches and shell commands, and lets them through if the hook can't start."""
 
     name = "codex"
     title = "Codex"
@@ -47,6 +51,7 @@ class CodexTruck(EditGuard, SessionNotes, ProjectFiles):
     max_reason_chars = 500
     failure_note = "could not check the hook payload ({kind})."
     edit_tools = ("apply_patch",)
+    command_tools = ("Bash",)
     accepts_relative_paths = True
     stays_in_project = False
     unsafe_target = "{reason}"
@@ -66,15 +71,20 @@ class CodexTruck(EditGuard, SessionNotes, ProjectFiles):
     info: ClassVar[dict[str, object]] = {
         "events": list(_MOMENTS),
         "write_tool_matcher": PATCH_MATCHER,
+        "shell_tool_matcher": SHELL_MATCHER,
     }
 
     def read_event(self, payload: dict[str, Any]) -> Event:
         """Codex reports a new chat and a compacted one the same way. Both get the notes."""
         moment = find_moment(_MOMENTS, payload.get("hook_event_name"))
         cwd, tool = payload.get("cwd"), payload.get("tool_name")
-        cwd = cwd if isinstance(cwd, str) else ""
+        cwd_str = cwd if isinstance(cwd, str) else ""
         return Event(
-            moment, payload, tool=tool if isinstance(tool, str) else "", folder=cwd, cwd=Path(cwd)
+            moment,
+            payload,
+            tool=tool if isinstance(tool, str) else "",
+            folder=cwd_str,
+            cwd=Path(cwd_str) if cwd_str.strip() else None,
         )
 
     def session_root(self, event: Event) -> Path:
@@ -85,6 +95,16 @@ class CodexTruck(EditGuard, SessionNotes, ProjectFiles):
         if not Path(event.folder).is_dir():
             raise UnsafePathError("Codex's working directory is unavailable.")
         return root
+
+    def command_text(self, event: Event) -> str | None:
+        """The shell command from Codex's Bash tool_input.command."""
+        data = event.payload.get("tool_input")
+        command = data.get("command") if isinstance(data, dict) else None
+        return command if isinstance(command, str) else None
+
+    def command_shells(self, event: Event) -> tuple[str, ...]:
+        """Codex names every shell tool Bash, even on Windows where PowerShell may run."""
+        return ("powershell", "bash") if sys.platform == "win32" else ("bash",)
 
     def edited_files(self, event: Event) -> tuple[str, ...]:
         """Every file in the patch, and both ends of a move."""
@@ -118,8 +138,9 @@ class CodexTruck(EditGuard, SessionNotes, ProjectFiles):
         )
 
     def add_note(self, event: Event, note: str) -> Reply:
-        """Extra context for a new chat."""
-        return Reply({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": note}})
+        """Extra developer context for SessionStart and PostToolUse, never replacing tool output."""
+        hook_name = "PostToolUse" if event.moment is Moment.AFTER_TOOL else "SessionStart"
+        return Reply({"hookSpecificOutput": {"hookEventName": hook_name, "additionalContext": note}})
 
     def find_problem(self, root: Path) -> dict[str, str] | None:
         """Codex can switch all hooks off in its project settings."""

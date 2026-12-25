@@ -178,7 +178,9 @@ class CodexTruckTests(unittest.TestCase):
             after_compaction = _ask({**payload, "source": "compact"})
             self.assertIn("Check the build", after_compaction["hookSpecificOutput"]["additionalContext"])
             self.assertRegex("compact", expected_groups()["SessionStart"][0]["matcher"])
-            self.assertEqual(sorted(project.state_dir.rglob("*")), state_before)
+            state_after = sorted(project.state_dir.rglob("*"))
+            self.assertEqual([p for p in state_after if p.name != "guard-watch.json"], state_before)
+            self.assertTrue((project.state_dir / "guard-watch.json").is_file())
 
         errors = io.StringIO()
         self.assertEqual(main(io.StringIO("{"), io.StringIO(), errors, []), 2)

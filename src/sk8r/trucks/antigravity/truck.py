@@ -7,7 +7,7 @@ Docs: src/sk8r/docs/code/trucks/antigravity.md
 
 from __future__ import annotations
 
-import os
+import sys
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -100,7 +100,7 @@ class AntigravityTruck(StandardTruck):
 
     def command_shell(self, event: Event) -> str:
         """PowerShell on Windows; POSIX shell on Linux and macOS."""
-        return "powershell" if os.name == "nt" else "bash"
+        return "powershell" if sys.platform == "win32" else "bash"
 
     def edited_files(self, event: Event) -> tuple[str, ...]:
         """The path arguments. They all have to name the same file."""
