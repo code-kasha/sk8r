@@ -217,6 +217,7 @@ class OpenCodeCommandsTests(unittest.TestCase):
     def test_opencode_js_filter_never_skips_anything_check_command_refuses(self) -> None:
         commands = [
             "rm -rf .git", r"r\m -rf .git", "'r'm -rf .git", '"r"m -rf .git', "r`m -rf .git", "r\\\nm -rf .git",
+            "r\u2018m\u2019 -rf .git", "unlin\u212a sk8r.toml",
             "Remove-Item -Recurse -Force .git", "Remove-Item FileSystem::sk8r.toml", r"Remove-Item \\?\Volume{1234}\sk8r.toml",
             "Move-Item sk8r.toml x.toml", "Rename-Item AGENTS.md x.md", "mv sk8r.toml x.toml",
             "del /f /q sk8r.toml", "d^el sk8r.toml", "del/q sk8r.toml", "@del sk8r.toml", "(del sk8r.toml)", "del %X%", "rd /s /q .git", "ri .git", "mi sk8r.toml x", "rni AGENTS.md x",
