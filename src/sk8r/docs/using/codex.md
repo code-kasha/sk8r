@@ -55,7 +55,7 @@ the next steps and references. The `sk8r-codex` skill covers picking up and leav
 handoffs. See the [handoff guide](handoff.md).
 
 When Codex uses `apply_patch`, the truck checks every target, including both ends of a
-move. When Codex runs a shell command (`Bash`), the hook checks delete and move targets before the command runs — reading the command as Bash on Linux/macOS, and as both PowerShell and Bash on Windows because Codex reports `Bash` without naming the shell. It stops commands targeting the project folder, its Git history, the home folder, `sk8r.toml`, the agreement, any tool's guard files, or another sk8r project.
+move. When Codex runs a shell command (`Bash`), the hook checks delete and move targets before the command runs — reading the command as Bash on Linux/macOS, and as PowerShell, Bash, and `cmd` on Windows because Codex reports `Bash` without naming the shell. It stops commands targeting the project folder, its Git history, the home folder, `sk8r.toml`, the agreement, any tool's guard files, or another sk8r project.
 
 After each `Bash` command, an async `PostToolUse` hook compares the rule and guard files against the last known state and adds `additionalContext` (exit `0`, never replacing the command's output) if anything changed. Codex's normal permissions still apply.
 
@@ -64,7 +64,7 @@ After each `Bash` command, an async `PostToolUse` hook compares the rule and gua
 - **If Codex can't start `sk8r-codex-hook`, for example because it isn't on the PATH, Codex lets file edits and delete or move commands through without a check.** Run Doctor after any change to your setup.
 - Hooks that you haven't trusted don't run, and your own Codex settings can switch hooks off. Doctor can't see either.
 - Scripts, interpreter calls that delete files directly (such as Python's `shutil.rmtree`), unusual commands (such as `git clean`, `robocopy /MIR`, or `rsync --delete`), and MCP tools can still change or delete files without triggering the pre-command stop. [Codex tool coverage](https://learn.chatgpt.com/docs/hooks#tool-coverage)
-- Codex `PreToolUse` has no command-argument filter, so every `Bash` call starts the hook (~350 ms on Windows). On Windows, checking both PowerShell and Bash syntax can occasionally flag unusual PowerShell expressions containing `($var ...)` as unclear.
+- Codex `PreToolUse` has no command-argument filter, so every `Bash` call starts the hook (~200 ms on Windows). On Windows, checking PowerShell, Bash, and `cmd` syntax can occasionally stop multi-line PowerShell here-strings (`@'...'@` / `@"..."@`) whose text mentions delete or move commands (such as test scripts piped to `python -`), because Bash and `cmd` do not recognize PowerShell here-strings.
 - A file in another sk8r project follows that project's agreement. Files outside every sk8r project are left to Codex's own sandbox and approvals. With full access, Codex doesn't ask.
 
 ## Remove it
