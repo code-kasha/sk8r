@@ -109,6 +109,63 @@ class CodexCommandsTests(unittest.TestCase):
                 self.assertEqual(reply["hookSpecificOutput"]["permissionDecision"], "deny")
                 self.assertEqual(self._run_cmd("echo ok", cwd=bad_cwd), (0, {}))
 
+    def test_codex_windows_dual_shell_allows_harmless_powershell_and_stops_bash_deletes(self) -> None:
+        harmless_ps = (
+            "foreach ($x in 1..3) { Write-Host $x }",
+            'if ($LASTEXITCODE -ne 0) { Write-Error "fail" }',
+            "Get-ChildItem | ForEach-Object { $($_.Name) }",
+            'cmd /c "echo $env:PATH"; if ($LASTEXITCODE -ne 0) { exit 1 }',
+            'find . -name "*.py"; if ($LASTEXITCODE -ne 0) { exit 1 }',
+        )
+        risky_bash = (
+            "rm -rf .git",
+            "rm -rf $UNKNOWN",
+            "r\\m -rf $UNKNOWN",
+            "'r'm -rf $UNKNOWN",
+            '$"rm" -rf $UNKNOWN',
+            "$'\\x72m' -rf $UNKNOWN",
+            "unlink $UNKNOWN",
+            "shred $UNKNOWN",
+            "mv $UNKNOWN out",
+            'eval "$x"',
+            'trap "$x" EXIT',
+            'bash -c "$x"',
+            "sh -c 'rm $x'",
+            "echo rm .git | bash",
+            "bash < /dev/stdin",
+            "bash <(echo rm -rf .git)",
+            "source /dev/stdin",
+            ". /dev/stdin",
+            "find $x -delete",
+            "find . -exec rm {} +",
+            "ls | xargs rm -rf",
+            'env -S "$x"',
+            "d=rm; $d $x",
+            "d=rm; $d .git",
+            "a=r; b=m; $a$b .git",
+            "$(echo rm) .git",
+            "cd $x && rm -rf build",
+            "rm -rf $'\\u002egit'",
+            "rm -rf $'\\u002ecodex/hooks.json'",
+            "echo $(echo $'\\')'; rm sk8r.toml)",
+            'cmd /c "%X%"',
+            'cmd /c "echo ok" && rm -rf $x',
+            'find . -name "*.py"; unlink $x',
+        )
+        with mock.patch("sk8r.trucks.codex.truck.sys.platform", "win32"):
+            for ok in harmless_ps:
+                with self.subTest(ok=ok):
+                    self.assertEqual(self._run_cmd(ok), (0, {}), f"Blocked harmless PS: {ok!r}")
+            for bad in risky_bash:
+                with self.subTest(bad=bad):
+                    code, reply = self._run_cmd(bad)
+                    self.assertEqual(code, 0)
+                    self.assertEqual(
+                        reply["hookSpecificOutput"]["permissionDecision"],
+                        "deny",
+                        f"Allowed risky Bash on Codex Windows: {bad!r}",
+                    )
+
     def test_codex_post_tool_use_adds_context_at_exit_zero_without_replacing_output(self) -> None:
         start = {"hook_event_name": "SessionStart", "cwd": str(self.repo)}
         self.assertEqual(_ask(start), (0, {}, ""))

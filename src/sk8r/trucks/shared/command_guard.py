@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, ClassVar, final
 
 from sk8r.core.errors import UnsafePathError
-from sk8r.guard.commands import check_command
+from sk8r.guard.commands import check_command, has_risky_command
 from sk8r.guard.commands.context import same_path
 from sk8r.trucks.shared.base import BaseTruck
 from sk8r.trucks.shared.events import Blocked, Event, is_list_of
@@ -83,7 +83,7 @@ class CommandGuard(BaseTruck):
                 roots.append(cwd_root)
         own = self._own_files()
         names = {name.casefold() for name in own}
-        for shell in dict.fromkeys(shells):
+        for idx, shell in enumerate(dict.fromkeys(shells)):
             low = shell.lower()
             norm = "cmd" if low in ("cmd", "cmd.exe") else ("powershell" if low in ("powershell", "pwsh") else "bash")
             checked = command if valid_cwd is not None else f"{_UNCLEAR_CWD_PREFIX[norm]}{command}"
@@ -96,6 +96,8 @@ class CommandGuard(BaseTruck):
                     protected_files=(*GUARD_FILES, *own),
                     is_guard_path=lambda path: is_guard_path(path) or path.casefold() in names,
                 )
-                if not decision.allowed:
+                if not decision.allowed and (
+                    idx == 0 or decision.code == "protected_command_target" or has_risky_command(command, shell=norm)
+                ):
                     return Refusal(decision.reason, decision.next_step)
         return None

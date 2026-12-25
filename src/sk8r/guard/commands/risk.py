@@ -1,0 +1,157 @@
+"""
+Written by: Gemini 4 Neon
+Reviewed by: pending
+Date: 2026-12-25
+Docs: src/sk8r/docs/code/guard.md
+"""
+
+from __future__ import annotations
+
+from sk8r.guard.commands import cmd_parse, find_handler, handlers, ps_handlers, statements, wrappers
+from sk8r.guard.commands.tokens import UNKNOWN, VARIABLE, Token, tokenize
+
+_BASH_DIRECT_RISK = handlers.BASH_DELETE | handlers.BASH_MOVE | frozenset({"eval", "trap"})
+_PS_DIRECT_RISK = (
+    ps_handlers.PS_DELETE
+    | ps_handlers.PS_MOVE
+    | ps_handlers.PS_RENAME
+    | frozenset({"iex", "invoke-expression"})
+)
+_CMD_DIRECT_RISK = handlers.CMD_DELETE | handlers.CMD_MOVE | handlers.BASH_DELETE | handlers.BASH_MOVE
+
+
+def _shell_arg_is_risky(
+    name: str, args: list[str], *, piped: bool, has_stdin: bool, depth: int
+) -> bool:
+    inner, script, _ = wrappers.extract_subshell_script(name, args)
+    if script is None:
+        return piped or has_stdin or bool(wrappers.STDIN_FILES & set(args))
+    if script == UNKNOWN or depth >= 4:
+        return True
+    return _has_risk(script, inner, flag_unknown_cmd=True, depth=depth + 1)
+
+
+def _skip_wrapper_flags(words: list[str], idx: int, name: str) -> int:
+    arg_flags = wrappers.WRAPPER_ARG_FLAGS[name]
+    idx += 1
+    while idx < len(words):
+        cur = words[idx]
+        if cur == "--":
+            return idx + 1
+        if cur in arg_flags:
+            idx += 2
+        elif cur.startswith("-") or (name == "env" and handlers.ASSIGN_RE.match(cur)):
+            idx += 1
+        else:
+            break
+    return idx
+
+
+def _skip_timeout_flags(words: list[str], idx: int) -> int:
+    idx += 1
+    while idx < len(words) and words[idx].startswith("-"):
+        if words[idx] == "--":
+            idx += 1
+            break
+        idx += 2 if words[idx] in wrappers.TIMEOUT_ARG_FLAGS else 1
+    return idx + (1 if idx < len(words) else 0)
+
+
+def _scan_tokens(tokens: list[Token], *, shell: str, flag_unknown_cmd: bool, depth: int) -> bool:
+    if depth >= 4:
+        return True
+    ps = shell == "powershell"
+    cmd_mode = shell == "cmd"
+    direct = _CMD_DIRECT_RISK if cmd_mode else (_PS_DIRECT_RISK if ps else _BASH_DIRECT_RISK)
+    for tok in tokens:
+        for nested in tok.nested:
+            if _scan_tokens(tokenize(nested, powershell=ps), shell=shell, flag_unknown_cmd=flag_unknown_cmd, depth=depth + 1):
+                return True
+    prev_cmd: list[Token] = []
+    piped = False
+    for item in statements.iter_statements(tokens, powershell=ps, cmd_mode=cmd_mode):
+        if item.kind == "subshell":
+            if not ps and not cmd_mode and prev_cmd and wrappers.check_process_input(prev_cmd, item.tokens) is not None:
+                return True
+            if _scan_tokens(item.tokens, shell=shell, flag_unknown_cmd=flag_unknown_cmd, depth=depth + 1):
+                return True
+            prev_cmd, piped = [], False
+            continue
+        if item.kind == "op":
+            piped, prev_cmd = item.sep in ("|", "|&"), []
+            continue
+        prev_cmd = item.tokens if item.kind == "cmd" else []
+        was_piped, piped = piped, item.sep in ("|", "|&")
+        if item.kind != "cmd" or not item.tokens:
+            continue
+        stmt_tokens = cmd_parse.strip_cmd_control(item.tokens) if cmd_mode else item.tokens
+        if not stmt_tokens:
+            continue
+        has_stdin = any(t.operator and t.text in ("<", "<<", "<<<") for t in stmt_tokens)
+        words = [t.text for t in stmt_tokens if not t.operator]
+        idx = 0
+        while idx < len(words):
+            word = words[idx]
+            if not ps and not cmd_mode and (handlers.ASSIGN_RE.match(word) or handlers.COMPOUND_ASSIGN_RE.match(word)):
+                if (m := handlers.ASSIGN_RE.match(word)) and handlers.cmd_name(
+                    m.group(2), powershell=False
+                ).lower() in (direct | handlers.SHELLS):
+                    return True
+                idx += 1
+                continue
+            if ps and word in ("&", "."):
+                idx += 1
+                continue
+            if flag_unknown_cmd and (VARIABLE in word or UNKNOWN in word):
+                return True
+            name = handlers.cmd_name(word, powershell=ps or cmd_mode).lower()
+            rest = words[idx + 1 :]
+            if name in direct:
+                return True
+            if name in handlers.SHELLS:
+                if _shell_arg_is_risky(name, rest, piped=was_piped, has_stdin=has_stdin, depth=depth):
+                    return True
+                break
+            if not ps and not cmd_mode and name == "find":
+                if find_handler.FIND_ACTIONS & set(rest):
+                    return True
+                break
+            if not ps and not cmd_mode and name == "xargs":
+                return True
+            if not ps and not cmd_mode and name in ("source", ".") and (
+                has_stdin or bool(wrappers.STDIN_FILES & set(rest))
+            ):
+                return True
+            if name in wrappers.WRAPPER_ARG_FLAGS:
+                if name == "env" and any(wrappers.ENV_TEXT_RE.match(a) for a in rest):
+                    return True
+                idx = _skip_wrapper_flags(words, idx, name)
+                continue
+            if name == "timeout":
+                idx = _skip_timeout_flags(words, idx)
+                continue
+            first_tok = next((t for t in stmt_tokens if not t.operator), None)
+            if (
+                first_tok is not None
+                and first_tok.nested
+                and wrappers.check_unknown_command("$(...)", list(first_tok.nested), powershell=ps) is not None
+            ):
+                return True
+            break
+    return False
+
+
+def _has_risk(command: str, shell: str, *, flag_unknown_cmd: bool, depth: int) -> bool:
+    toks = cmd_parse.tokenize_cmd(command) if shell == "cmd" else tokenize(command, powershell=shell == "powershell")
+    return _scan_tokens(toks, shell=shell, flag_unknown_cmd=flag_unknown_cmd, depth=depth)
+
+
+def has_risky_command(command: str, *, shell: str) -> bool:
+    if not isinstance(command, str) or not command.strip():
+        return False
+    low = shell.lower()
+    norm = "cmd" if low in ("cmd", "cmd.exe") else ("powershell" if low in ("powershell", "pwsh") else "bash")
+    try:
+        return _has_risk(command, norm, flag_unknown_cmd=False, depth=0)
+    except (OSError, ValueError, TypeError, RuntimeError, RecursionError):
+        return True

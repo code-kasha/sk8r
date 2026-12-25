@@ -27,6 +27,8 @@ from sk8r.guard.commands.handlers import (
 from sk8r.guard.commands.wrappers import unwrap_command
 from sk8r.guard.models import GuardDecision
 
+_FIND_EXEC_FLAGS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+FIND_ACTIONS = frozenset({"-delete"}) | _FIND_EXEC_FLAGS
 _NARROW_SEARCH = (
     "Name the folder to search instead of the whole project, for example `find build -name '*.snap' -delete`."
 )
@@ -143,7 +145,7 @@ def check_find(
         token = expr[pos]
         if token == "-delete":
             destructive, first_action = True, (pos if first_action < 0 else first_action)
-        elif token in ("-exec", "-execdir", "-ok", "-okdir") and pos + 1 < len(expr):
+        elif token in _FIND_EXEC_FLAGS and pos + 1 < len(expr):
             end = pos + 1
             while end < len(expr) and expr[end] not in (";", "+"):
                 end += 1

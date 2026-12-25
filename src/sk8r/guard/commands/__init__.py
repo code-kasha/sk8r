@@ -9,9 +9,11 @@ from __future__ import annotations
 
 from sk8r.guard.commands.context import ProtectedContext, build_protected_context
 from sk8r.guard.commands.evaluate import check_command
+from sk8r.guard.commands.risk import has_risky_command
 
 __all__ = [
     "ProtectedContext",
     "build_protected_context",
     "check_command",
+    "has_risky_command",
 ]

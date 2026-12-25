@@ -36,7 +36,7 @@ STDIN_FILES = frozenset({"/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"})
 ENV_TEXT_RE = re.compile(r"-[i0v]*S|--split-string(?:=|$)")
 _CHDIR_FLAGS = {"sudo": ("-D", "--chdir"), "env": ("-C", "--chdir")}
 _CMD_RUN_RE = re.compile(r"//?[ck]")
-_TIMEOUT_ARG_FLAGS = frozenset({"-s", "--signal", "-k", "--kill-after"})
+TIMEOUT_ARG_FLAGS = frozenset({"-s", "--signal", "-k", "--kill-after"})
 _XARGS_ARG_FLAGS = frozenset({
     "-I", "-n", "--max-args", "-P", "--max-procs", "-d", "--delimiter",
     "-L", "--max-lines", "-s", "--max-chars", "-a", "--arg-file", "-E", "-e", "-R", "--replace",
@@ -147,7 +147,7 @@ def check_process_input(
         if handlers.ASSIGN_RE.match(words[0]):
             words = words[1:]
         elif wrapper == "timeout":
-            words = words[_skip_flags(words, 1, _TIMEOUT_ARG_FLAGS) + 1 :]
+            words = words[_skip_flags(words, 1, TIMEOUT_ARG_FLAGS) + 1 :]
         elif wrapper in WRAPPER_ARG_FLAGS:
             words = words[_skip_flags(words, 1, WRAPPER_ARG_FLAGS[wrapper]) :]
         else:
@@ -229,7 +229,7 @@ def unwrap_command(
                     break
             continue
         if low == "timeout":
-            idx = _skip_flags(words, idx + 1, _TIMEOUT_ARG_FLAGS)
+            idx = _skip_flags(words, idx + 1, TIMEOUT_ARG_FLAGS)
             idx += 1 if idx < len(words) else 0
             continue
         if low == "xargs":
