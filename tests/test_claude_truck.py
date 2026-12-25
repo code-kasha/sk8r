@@ -1,6 +1,6 @@
 """
-Written by: Claude Opus 5.6
-Reviewed by: GPT-6.3 Astra, Gemini Helium (High), Gemini Helium (Medium), Claude Sonnet 5.6
+Written by: Claude Opus 5.6, Gemini 4 Neon
+Reviewed by: pending
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
@@ -180,7 +180,7 @@ class ClaudeTruckTests(unittest.TestCase):
         root = _policy_repo(self.base / "repo")
         for event in ("PreToolUse", "PostToolUse", "PostToolUseFailure"):
             for tool in ("Bash", "PowerShell"):
-                shell = {"hook_event_name": event, "tool_name": tool, "tool_input": {"command": "rm a"}}
+                shell = {"hook_event_name": event, "tool_name": tool, "tool_input": {"command": "rm a"}, "cwd": str(root)}
                 self.assertEqual(_run_hook(shell, root), (0, {}, ""))
         with mock.patch("sk8r.trucks.shared.writes.load_agent_policy", side_effect=RuntimeError("boom")):
             self.assertEqual(_run_hook(_write(root / "a.py"))[0], 2)

@@ -1,6 +1,6 @@
 """
-Written by: Claude Opus 5.6
-Reviewed by: GPT-6.3 Astra, Gemini Helium (Medium)
+Written by: Claude Opus 5.6, Gemini 4 Neon
+Reviewed by: pending
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/core/programs.md
 """
@@ -55,7 +55,7 @@ let before
 await plugin.setup({
   location: { directory: process.argv[2], project: { directory: process.argv[2] } },
   session: { hook: async () => {} },
-  tool: { hook: async (_name, fn) => { before = fn } },
+  tool: { hook: async (name, fn) => { if (name === "execute.before") before = fn } },
 })
 try { await before({ tool: "write", input: { path: "a.py" } }) } catch (error) { console.log(error.message) }
 """

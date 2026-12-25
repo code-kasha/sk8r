@@ -14,22 +14,25 @@ from other tools, and the rest is shared: [shared.md](shared.md). See the [Codex
 | `SKILL_PATH` | `config.py` | CODEX-D1 |
 | `HOOK_COMMAND` | `config.py` | CODEX-D1 |
 | `PATCH_MATCHER` | `config.py` | CODEX-D2 |
+| `SHELL_MATCHER` | `config.py` | CODEX-D5 |
 | `SKILL_CONTENT` | `config.py` | CODEX-D1 |
 | `HOOK_TIMEOUT_SECONDS` | `config.py` | CODEX-D1 |
-| `expected_groups` | `config.py` | CODEX-D1, CODEX-D2 |
+| `expected_groups` | `config.py` | CODEX-D1, CODEX-D2, CODEX-D5 |
 | `merge_hooks` | `config.py` | CODEX-D1 |
-| `hooks_state` | `config.py` | CODEX-D1 |
-| `CodexTruck` | `truck.py` | CODEX-D1, CODEX-D2, CODEX-D3 |
-| `CodexTruck.read_event` | `truck.py` | CODEX-D2, CODEX-D3 |
+| `hooks_state` | `config.py` | CODEX-D1, CODEX-D5 |
+| `CodexTruck` | `truck.py` | CODEX-D1, CODEX-D2, CODEX-D3, CODEX-D5 |
+| `CodexTruck.read_event` | `truck.py` | CODEX-D2, CODEX-D3, CODEX-D5 |
 | `CodexTruck.session_root` | `truck.py` | CODEX-D2 |
 | `CodexTruck.edited_files` | `truck.py` | CODEX-D2 |
 | `CodexTruck.model_names` | `truck.py` | CODEX-D2 |
+| `CodexTruck.command_text` | `truck.py` | CODEX-D5 |
+| `CodexTruck.command_shells` | `truck.py` | CODEX-D5 |
 | `CodexTruck.allow` | `truck.py` | CODEX-D2 |
 | `CodexTruck.deny` | `truck.py` | CODEX-D2 |
-| `CodexTruck.add_note` | `truck.py` | CODEX-D3 |
+| `CodexTruck.add_note` | `truck.py` | CODEX-D3, CODEX-D5 |
 | `CodexTruck.find_problem` | `truck.py` | CODEX-D4 |
 | `CodexTruck.doctor_notes` | `truck.py` | CODEX-D4 |
-| `main` | `hook.py` | CODEX-D2, CODEX-D3 |
+| `main` | `hook.py` | CODEX-D2, CODEX-D3, CODEX-D5 |
 
 ### CODEX-D1: Install through the project setup plan
 
@@ -38,9 +41,9 @@ Setup uses the normal snapshot and plan digest checks before writing either file
 It adds its hook groups to the existing JSON, or replaces an older copy of them, and keeps the rest
 and its formatting (TRUCK-D12 in [shared.md](shared.md)). An older copy of the skill is replaced too,
 and the preview says so. Doctor calls an older entry out of date when every
-sk8r handler for patches still works, and broken otherwise. It works only if it starts plain `sk8r-codex-hook`: Doctor tests the program
+sk8r handler for patches still works (including write-only configs from earlier sk8r versions), and broken otherwise. It works only if it starts plain `sk8r-codex-hook`: Doctor tests the program
 on the PATH, so another path in the file could point to nothing, and Codex would let patches through. Up to 0.5.0, setup stopped at any entry of its own that differed, so it couldn't
-update itself. `[Tested: test_setup_updates_its_own_hooks_and_keeps_the_persons_formatting]` Local mode skips the two project files.
+update itself. `[Tested: test_setup_updates_its_own_hooks_and_keeps_the_persons_formatting]` `[Tested: test_codex_legacy_write_only_hooks_report_outdated_and_upgrade_cleanly]` Local mode skips the two project files.
 Doctor checks the expected definitions, skill, that `sk8r-codex-hook --check` runs from a PATH folder
 outside the project ([`PROG-D1`](../core/programs.md)), and committed agreement. Hook loading and trust still belong to Codex.
 [Codex hooks](https://learn.chatgpt.com/docs/hooks#where-codex-looks-for-hooks) · [Codex skill discovery](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills)
@@ -59,26 +62,38 @@ A denial uses Codex's `permissionDecision` output. A successful check leaves Cod
 approval flow in place. Malformed input or an unexpected runner exception returns the documented
 blocking exit code 2.
 
-The matcher covers Codex's `apply_patch` tool. Shell writes, later hook rewrites, other tools, secondary
+The patch matcher covers Codex's `apply_patch` tool. Later hook rewrites, other tools, secondary
 execution environments, untrusted or disabled hooks, and hook launch failures are outside
 this check. The decision is a preflight check and filesystem state can change afterward.
 [Codex hook protocol](https://learn.chatgpt.com/docs/hooks#pretooluse) · [Codex patch grammar](https://github.com/openai/codex/blob/main/codex-rs/apply-patch/src/parser.rs)
 
 ### CODEX-D3: Surface a bounded read-only session summary
 
-For startup, resume, clear, and fork, the hook injects bounded Pulse text and an open
-handoff count through `SessionStart.additionalContext`. It shares the read-only summary
+For startup, resume, clear, and fork, the hook injects bounded Pulse text, an open
+handoff count, and any uncommitted rule drift through `SessionStart.additionalContext`. It shares the read-only summary
 builder in `src/sk8r/trucks/shared/session_summary.py` with Antigravity. Each truck wraps the
 summary in its own event format. After compaction, Codex sends `SessionStart` with the source `compact`, and the summary is added again, because the compacted chat may have lost it. OpenCode does the same. The summary uses the normal project state location and
-skips unavailable data without writing notifications, handoffs, or lockfiles. Read
+skips unavailable data without writing notifications, handoffs, or lockfiles (only `guard-watch.json` is stored by `RuleWatch`). Read
 individual handoffs through the CLI when more detail is needed.
 [Codex SessionStart](https://learn.chatgpt.com/docs/hooks#sessionstart)
 
 ### CODEX-D4: Doctor says when hooks are off, and what it can't see
 
-Codex lets edits through when the hook doesn't run, so a guard that looks installed can do nothing.
+Codex lets edits and commands through when the hook doesn't run, so a guard that looks installed can do nothing.
 Doctor runs `sk8r-codex-hook --check`, and reports `hooks = false` under `[features]` in
 `.codex/config.toml`, also under its old name `codex_hooks`. Trust is kept outside the project, and
 so are the person's own Codex settings. Doctor can't check those, so it always adds a note about them.
 `[Tested: test_doctor_says_when_codex_hooks_are_off_and_mentions_trust]`
 [Codex hooks](https://learn.chatgpt.com/docs/hooks)
+
+### CODEX-D5: Check `Bash` commands with Windows dual-shell reading and async `PostToolUse` rule watch
+
+- **Where:** `config.py` (`SHELL_MATCHER`, `expected_groups`, `hooks_state`), `truck.py` (`CodexTruck`, `command_text`, `command_shells`, `add_note`).
+- **Decision (2026-12-25):**
+  - `CodexTruck` inherits from `StandardTruck`. `expected_groups()` adds `PreToolUse` on `^Bash$` and an async `PostToolUse` (`"async": True`) on `^Bash$`. Per [Codex hooks](https://learn.chatgpt.com/docs/hooks), shell and `exec_command` calls arrive as `tool_name: "Bash"` with `tool_input.command` and `cwd`.
+  - **Shell language:** Codex reports `tool_name: "Bash"` on every OS without naming the shell, and on Windows it may run PowerShell, Git Bash, or `cmd`. `command_shells()` therefore returns `("powershell", "bash")` on Windows (`sys.platform == "win32"`) — refusing if either reading refuses — and `("bash",)` on Linux and macOS. Across 100 harmless commands (60 Bash + 40 PowerShell), dual-reading had 0/60 Bash false positives and 4/40 PowerShell false positives (constructs with `($var ...)` that Bash parses as a subshell).
+  - **Non-destructive rule-change notes:** On `PostToolUse`, `add_note()` exits `0` with `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": note}}` (never exit `2` or `decision: "block"`, which per Codex docs would replace the tool's output).
+  - **Upgrades and trust:** Upgrading from write-only `.codex/hooks.json` adds the `^Bash$` hooks cleanly while preserving user hooks and formatting; Codex requires the person to trust any new or modified hook again before it runs.
+  - `[Tested: test_codex_checks_bash_commands_on_windows_and_posix]` `[Tested: test_codex_post_tool_use_adds_context_at_exit_zero_without_replacing_output]` `[Tested: test_codex_legacy_write_only_hooks_report_outdated_and_upgrade_cleanly]` `[Tested: test_every_truck_matches_on_bash_commands_on_linux]` `[Tested: test_every_truck_matches_on_powershell_commands_on_windows]` `[Tested: test_every_truck_delivers_rule_change_notes_without_replacing_output]`
+- **Ruled out:** Reading Windows Codex commands only as Bash (which would miss `Remove-Item`, `Move-Item`, `FileSystem::`, and `rd`), or using exit `2` on `PostToolUse`.
+- **Limits & failure modes:** Codex `PreToolUse` has tool-name regex matchers only (no argument filter), so every `Bash` call pays one hook start (~350 ms median on Windows). `PostToolUse` runs asynchronously (~341 ms median). If `sk8r-codex-hook` cannot start or hooks are untrusted, Codex lets file edits and delete/move commands through. Live verification in Codex CLI/app is pending until Codex access is available.
