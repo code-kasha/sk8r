@@ -39,7 +39,7 @@ These are our choices, and the docs say why. If yours are different, fork it and
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Git](https://git-scm.com/downloads). Then, in a
 practice project, ask your AI:
 
-> Run `uvx --from git+https://github.com/code-kasha/sk8r@v0.5.0 sk8r docs read using/setup.md`, follow it, and show me
+> Run `uvx --from git+https://github.com/code-kasha/sk8r@v0.6.0 sk8r docs read using/setup.md`, follow it, and show me
 > the plan before you change anything.
 
 This runs sk8r 2.0 without replacing an installed 1.x. Setup shows a plan first and changes nothing until you apply it.
