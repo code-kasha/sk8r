@@ -14,7 +14,7 @@ from pathlib import Path
 from sk8r.core.errors import UnsafePathError
 from sk8r.guard.baseline import format_leads
 from sk8r.guard.models import AgentPolicy
-from sk8r.guard.policy.loader import is_active_member, load_agent_policy
+from sk8r.guard.policy.loader import load_agent_policy
 from sk8r.guard.policy.paths import evaluate_target_path
 from sk8r.trucks.shared.protected_files import is_guard_file, is_same_file
 from sk8r.trucks.shared.targets import WriteTarget, assert_single_regular_file
@@ -24,7 +24,6 @@ from sk8r.trucks.shared.targets import WriteTarget, assert_single_regular_file
 class ModelClaim:
     names: tuple[str, ...]
     missing_hint: tuple[str, str]
-    values_only: bool = False
     is_auto: bool = False
 
 
@@ -38,14 +37,18 @@ class Refusal:
 
 
 def _is_teammate(policy: AgentPolicy, claim: ModelClaim) -> bool:
-    if not claim.values_only:
-        return any(is_active_member(policy.teammates, name) for name in claim.names)
-    values = {
-        value.strip()
-        for member in policy.teammates.values()
-        if member.get("active", True) and isinstance((value := member.get("model")), str)
-    }
-    return any(name in values for name in claim.names)
+    says_provider = any("/" in name for name in claim.names)
+    for key, member in policy.teammates.items():
+        if not member.get("active", True):
+            continue
+        model = member.get("model")
+        accepted = {model.strip()} if isinstance(model, str) else set()
+        wants_provider = any("/" in name for name in accepted)
+        if not (says_provider and wants_provider):
+            accepted.add(key)
+        if accepted.intersection(claim.names):
+            return True
+    return False
 
 
 def _refuse_model(policy: AgentPolicy, claim: ModelClaim) -> Refusal | None:

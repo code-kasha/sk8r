@@ -78,7 +78,6 @@ class OpenCodeTruck(EditGuard, SessionNotes, ProjectFiles):
     edit_tools = WRITE_TOOLS
     accepts_relative_paths = True
     stays_in_project = False
-    matches_model_value_only = True
     missing_model = (
         "OpenCode did not report the active model.",
         "Start a fresh session or confirm the sk8r OpenCode plugin is up to date.",

@@ -41,7 +41,6 @@ class EditGuard(BaseTruck):
     accepts_relative_paths: ClassVar[bool] = False
     stays_in_project: ClassVar[bool] = True
     one_file_per_edit: ClassVar[bool] = False
-    matches_model_value_only: ClassVar[bool] = False
     unsafe_target: ClassVar[str] = "unsafe write target. {reason}"
     missing_model: ClassVar[tuple[str, str]] = (
         "The AI tool did not report the active model.",
@@ -93,7 +92,6 @@ class EditGuard(BaseTruck):
         claim = ModelClaim(
             _names("model_names", self.model_names(event)),
             self.missing_model,
-            values_only=self.matches_model_value_only,
             is_auto=self.is_auto_model(event),
         )
         return refuse_writes(targets, claim, own_files=self._own_files())

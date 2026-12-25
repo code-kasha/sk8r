@@ -146,6 +146,18 @@ class OpenCodeTruckTests(unittest.TestCase):
         smuggled["input"]["filePath"] = ".env"
         self.assert_denied(smuggled, ".env")
 
+    def test_a_short_name_never_lets_in_another_provider(self) -> None:
+        wanted, elsewhere = {"providerID": "opencode", "id": "flash"}, {"providerID": "elsewhere", "id": "flash"}
+        for number, (model, from_wanted, from_elsewhere) in enumerate(
+            (("opencode/flash", True, False), ("flash", True, True), ("Flash, the fast one", True, True))
+        ):
+            entry = f'[teammates.flash]\nmodel = "{model}"\n'
+            root = _policy_repo(self.base / str(number), f"{_POLICY}\n{entry}")
+            for active, is_allowed in ((wanted, from_wanted), (elsewhere, from_elsewhere)):
+                with self.subTest(model=model, active=active):
+                    answer = _run_hook(_write_event(root, "a.py", model=active))[1]["decision"]
+                    self.assertEqual(answer, "allow" if is_allowed else "deny")
+
     def test_opencode_hook_checks_patch_and_multiedit_targets(self) -> None:
         root = _policy_repo(self.base / "repo")
         good_patch = (

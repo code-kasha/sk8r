@@ -161,6 +161,12 @@ class TruckStandardTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assert_every_truck("deny", self.root / name)
 
+    def test_every_truck_accepts_a_teammates_short_name(self) -> None:
+        for shown in ("The Lead's Model", ""):
+            inner = _project(self.root / f"named{len(shown)}", _POLICY.replace(f'model = "{_MODEL}"', f'model = "{shown}"'))
+            self.assert_every_truck("allow", inner / "a.py", model="lead")
+            self.assert_every_truck("deny", inner / "a.py", model="other")
+
     def test_every_truck_fully_checks_input_with_a_byte_order_mark(self) -> None:
         mark = b"\xef\xbb\xbf"
         self.assert_every_truck("allow", self.root / "a.py", start=mark)

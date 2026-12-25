@@ -38,7 +38,7 @@ print(connection.run_command("opencode-info", ()))
 | `OpenCodeTruck` | `truck.py` | OPENCODE-D1, OPENCODE-D2, OPENCODE-D3 |
 | `OpenCodeTruck.read_event` | `truck.py` | OPENCODE-D3, Q1 |
 | `OpenCodeTruck.edited_files` | `truck.py` | OPENCODE-D3 |
-| `OpenCodeTruck.model_names` | `truck.py` | OPENCODE-D3, Q1 |
+| `OpenCodeTruck.model_names` | `truck.py` | OPENCODE-D3, OPENCODE-D5, Q1 |
 | `OpenCodeTruck.allow` | `truck.py` | OPENCODE-D3 |
 | `OpenCodeTruck.deny` | `truck.py` | OPENCODE-D3 |
 | `OpenCodeTruck.add_note` | `truck.py` | OPENCODE-D4 |
@@ -68,7 +68,7 @@ print(connection.run_command("opencode-info", ()))
 
 - **Where:** `truck.py` (`OpenCodeTruck`), and the shared check in `trucks/shared/` ([shared.md](shared.md)).
 - **Problem:** OpenCode v2.6.7 exposes `write`, `edit`, and `patch` (all under the `edit` permission umbrella), and other versions or models may use `apply_patch` or `multiedit`.
-- **Chosen design:** `ctx.tool.hook("execute.before", ...)` intercepts `WRITE_TOOLS` (case-insensitive) and any tool with `info.options.permission === "edit"`, also when that tool has no name. Passing checks return normally without altering OpenCode's own permission prompts (`allow`/`ask`/`deny`). Denied checks throw `new Error("sk8r: ...")`, which stops the tool before it writes. The hook checks active teammate `model` values (matching `providerID/id` or explicitly configured bare `id`, never teammate table keys alone), validates every declared path across `path`/`filePath`/`file_path` and `multiedit` `edits` entries (entries without a path inherit a valid top-level path and fail closed if none is present), rejects ambiguous leading/trailing whitespace, bare `\r`, or BOM in patch targets, checks `sk8r.guard` policy paths, owner-managed `sk8r.toml` and agreement files, and OpenCode guard/config paths at any depth (`.opencode/plugin/`, `.opencode/plugins/`, `.opencode/skills/sk8r/`, `opencode.json`, `opencode.jsonc`), the guard files of the other tools (GUARD-D7 in [guard.md](../guard.md)), and rejects hard-linked or non-regular write targets, symlinks, junctions, relative `..` escapes, and ambiguous Windows names. `[Tested: test_opencode_hook_checks_tools_models_and_protected_paths]` `[Tested: test_opencode_hook_checks_patch_and_multiedit_targets]` `[Tested: test_opencode_hook_denies_links_and_unverifiable_targets]`
+- **Chosen design:** `ctx.tool.hook("execute.before", ...)` intercepts `WRITE_TOOLS` (case-insensitive) and any tool with `info.options.permission === "edit"`, also when that tool has no name. Passing checks return normally without altering OpenCode's own permission prompts (`allow`/`ask`/`deny`). Denied checks throw `new Error("sk8r: ...")`, which stops the tool before it writes. The hook checks active teammate `model` values or short names (OPENCODE-D5), validates every declared path across `path`/`filePath`/`file_path` and `multiedit` `edits` entries (entries without a path inherit a valid top-level path and fail closed if none is present), rejects ambiguous leading/trailing whitespace, bare `\r`, or BOM in patch targets, checks `sk8r.guard` policy paths, owner-managed `sk8r.toml` and agreement files, and OpenCode guard/config paths at any depth (`.opencode/plugin/`, `.opencode/plugins/`, `.opencode/skills/sk8r/`, `opencode.json`, `opencode.jsonc`), the guard files of the other tools (GUARD-D7 in [guard.md](../guard.md)), and rejects hard-linked or non-regular write targets, symlinks, junctions, relative `..` escapes, and ambiguous Windows names. `[Tested: test_opencode_hook_checks_tools_models_and_protected_paths]` `[Tested: test_opencode_hook_checks_patch_and_multiedit_targets]` `[Tested: test_opencode_hook_denies_links_and_unverifiable_targets]`
 - **Ruled out:** Auto-approving through `ctx.permission` or parsing shell commands.
 - **Limits & failure modes:** Shell commands (`shell`), MCP tools without `permission: "edit"`, direct file writes outside `edit` tools (`generate_image`, `generate_video`, or `Bun.write` under `full_codemode`), global `~/.config/opencode/` config/plugins, and external processes are outside this guard. Under OpenCode's `machines` flag, `cd` can change relative path resolution relative to `ctx.location.directory`. Tools with `permission: "edit"` that do not pass a file path (such as `worktree_remove`) are denied conservatively. POSIX-style `/c/...` or `/mnt/c/...` paths are rejected on native Windows.
 
@@ -78,6 +78,19 @@ print(connection.run_command("opencode-info", ()))
 - **Chosen design:** `ctx.session.hook("context", ...)` calls `sk8r-opencode-hook` once per session to fetch the shared bounded Pulse and open-handoff summary from `sk8r.trucks.shared.session_summary.session_summary` and appends it to `event.system` as reference text. `ctx.session.hook("compaction", ...)` clears the cached summary for that session so the next turn after compaction refreshes it. All context errors fail silently without caching an empty result so sessions are never blocked. `[Tested: test_opencode_hook_fails_closed_for_writes_and_silent_for_session]` `[Tested: test_opencode_js_plugin_contract_under_node]`
 - **Ruled out:** Duplicating Pulse/handoff parsing or mutating session storage on startup.
 - **Limits & failure modes:** Context injection depends on `event.system` being a mutable array in OpenCode v2's `session.context` hook.
+
+### OPENCODE-D5: A teammate's short name works, but never for another provider
+
+- **Where:** `trucks/shared/writes.py` (`refuse_writes`), `truck.py` (`OpenCodeTruck.model_names`).
+- **Problem:** Every other truck accepts the short name from `[teammates.<name>]`. Up to 0.5.0, OpenCode didn't, because it can offer the same model through several providers, and a short name doesn't say which one the owner meant.
+- **Decision (2026-12-25):** The short name works like in every truck (Akash: "every truck has same features, and will work the same"). When the tool says which provider it uses, and the owner's `model` names one too (`provider/model`), only that exact pair counts. `[Tested: test_every_truck_accepts_a_teammates_short_name]` `[Tested: test_a_short_name_never_lets_in_another_provider]`
+- **Ruled out:** Ignoring short names, or a setting for it in each truck.
+- **Limits:** A `model` without a provider accepts that model from every provider. Write `provider/model` to allow only one.
+
+### OPENCODE-D6: OpenCode doesn't ask about files outside the project
+
+- **Where:** `truck.py` (`stays_in_project = False`), TRUCK-D2 in [shared.md](shared.md).
+- **What to know:** sk8r leaves files outside every sk8r project to the AI tool, in every truck. OpenCode's [default policy](https://opencode.ai/docs/permissions) allows them without a question (read 2026-12-25). The guide shows the rule that makes OpenCode ask. sk8r never changes `opencode.json` itself (OPENCODE-D1).
 
 ## Subtle invariants & quirks
 

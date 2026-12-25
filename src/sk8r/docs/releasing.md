@@ -24,6 +24,10 @@ The suite ran 220 tests on Python 3.11–3.14, including Windows CI on Python 3.
 - **Antigravity on Windows:** Doctor accepts plugin files that Git checked out with Windows line endings.
 - **Doctor says what isn't covered:** short notes under the findings name the checks a truck doesn't have.
 - **One shared check:** all four trucks use the same code and the same tests for file edits.
+- **Every truck works the same:** a file in another sk8r project follows that project's rules, and files outside every sk8r project are left to your AI tool. Antigravity and Codex refused both before. **OpenCode edits files outside a project without asking,** unless you add a rule. [Guide](using/opencode.md)
+- **Security fix, Antigravity:** without a working folder, a relative path is refused. Before, it could be checked against the wrong open project. [Reference](code/trucks/antigravity.md)
+- **Codex:** Doctor calls a hook broken when it starts the wrong program, and the project notes come back after Codex compacts a chat. **Setup changes the hooks, so trust them again in Codex.** Until then, nothing is checked. [Guide](using/codex.md)
+- **OpenCode:** a teammate's short name from `[teammates]` works, like in the other trucks. If you name a provider, only that provider is accepted. [Guide](using/opencode.md)
 - **Truck blueprint:** classes to build a truck for another AI tool from. The names may change until 2.0.0. [Guide](using/new-truck.md) · [Reference](code/trucks/shared.md)
 
 ## v0.5.0
