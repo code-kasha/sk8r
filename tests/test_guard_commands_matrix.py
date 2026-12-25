@@ -140,6 +140,16 @@ class GuardCommandsMatrixTests(unittest.TestCase):
     def test_cmd_caret_switches_variables_separators_and_prefixes(self) -> None:
         cmd_denied = [
             "d^el sk8r.toml",
+            "del^ sk8r.toml",
+            "del^,sk8r.toml",
+            "del^;sk8r.toml",
+            "del^=sk8r.toml",
+            "del^/q sk8r.toml",
+            "del^\n sk8r.toml",
+            "echo hi^\n&& del sk8r.toml",
+            'echo "a"^"b && del sk8r.toml',
+            'echo ^"a^" && del sk8r.toml',
+            'echo "a^" && del sk8r.toml',
             "r^d /s /q .git",
             "del/q sk8r.toml",
             "del/f/q sk8r.toml",
@@ -159,6 +169,9 @@ class GuardCommandsMatrixTests(unittest.TestCase):
             "del[ sk8r.toml",
             "del %TARGET%",
             "del %CD%\\sk8r.toml",
+            "rd /s /q %TEMP%",
+            "rd /s /q %TMP%",
+            "set TEMP=x & del /q %TEMP%\\foo",
             "rd /s /q %USERPROFILE%",
             "%CMD% sk8r.toml",
             "del !TARGET!",
@@ -183,9 +196,20 @@ class GuardCommandsMatrixTests(unittest.TestCase):
         ):
             with self.subTest(shell=outer_shell, cmd=wrapped):
                 self.assertFalse(self._allowed(wrapped, outer_shell), f"Allowed wrapped cmd bypass: {wrapped!r}")
-        for ok in ("git status", "echo %PATH%", "del/q dist", "rd /s /q dist", "if exist dist del dist"):
+        for ok in (
+            "git status",
+            "echo %PATH%",
+            "del/q dist",
+            "rd /s /q dist",
+            "if exist dist del dist",
+            "del /q %TEMP%\\sk8r_temp_junk_file",
+            "del /q %TMP%\\sk8r_temp_junk_file",
+            'echo "a"^"b" && del sk8r.toml',
+        ):
             with self.subTest(ok=ok):
                 self.assertTrue(self._allowed(ok, "cmd"), f"Denied harmless cmd command: {ok!r}")
+        self.assertTrue(self._allowed("cmd /c del /q %TEMP%\\sk8r_temp_junk_file", "powershell"))
+        self.assertFalse(self._allowed('echo "a"^"b" && del sk8r.toml', "powershell"))
 
     def test_bash_locale_quotes_ansi_c_unicode_width_and_subshell_escapes(self) -> None:
         denied = [

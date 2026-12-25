@@ -28,6 +28,7 @@ _CMD_BUILTINS = frozenset({
     "cd", "chdir", "pushd", "popd", "cmd", "call", "set", "if", "for",
 })
 _CMD_PUNCT_SEP = frozenset(".+:[]")
+_CMD_ESCAPED = frozenset('&|<>()^"')
 _CMD_IF_UNARY = frozenset({"exist", "defined", "errorlevel", "cmdextversion"})
 _CMD_IF_CMP = frozenset({"equ", "neq", "lss", "leq", "gtr", "geq"})
 
@@ -43,6 +44,8 @@ def _read_cmd_var(text: str, at: int) -> tuple[str, int]:
             return f"{VARIABLE}pwd{VARIABLE}", match.end()
         if name in ("userprofile", "home"):
             return f"{VARIABLE}home{VARIABLE}", match.end()
+        if name in ("temp", "tmp"):
+            return f"{VARIABLE}env:{name}{VARIABLE}", match.end()
         return UNKNOWN, match.end()
     if text[at : at + 2] == "%%":
         nxt = text[at + 2 : at + 3]
@@ -102,10 +105,12 @@ def tokenize_cmd(text: str) -> list[Token]:
             at += 1
             continue
         if ch == "^":
-            nxt = src[at + 1 : at + 2]
-            if nxt and nxt != "\n":
-                add(nxt)
-            at += 2 if nxt else 1
+            at += 1
+            if at < len(src) and src[at] == "\n":
+                at += 1
+            if at < len(src) and src[at] in _CMD_ESCAPED:
+                add(src[at])
+                at += 1
             continue
         if ch == "@" and parts is None:
             at += 1
