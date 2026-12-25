@@ -94,6 +94,7 @@ await plugin.setup({
 const onBefore = fallbackToolHooks.get("execute.before")
 await onBefore({ tool: "shell", input: { command: "git status" } })
 await assert.rejects(() => onBefore({ tool: "shell", input: { command: "rm -rf .git" } }), /sk8r:/)
+await assert.rejects(() => onBefore({ tool: "my_shell", info: { options: { permission: "shell" } }, input: { command: "rm -rf .git" } }), /sk8r:/)
 """
 
 
@@ -127,14 +128,15 @@ class OpenCodeCommandsTests(unittest.TestCase):
         self.repo = _repo(self.base / "repo")
 
     def test_opencode_hook_checks_shell_commands_reported_shell_and_workdir(self) -> None:
-        def ask_shell(command: str, *, shell: str = "", cwd: Path | str | None = None, event: str = "shell.create.before", workdir: Any = ...) -> str:
+        def ask_shell(command: str, *, shell: str = "", cwd: Path | str | None = None, event: str = "shell.create.before", workdir: Any = ..., tool: str = "shell", permission: str | None = None) -> str:
             payload: dict[str, Any] = {
                 "event": event,
-                "tool": "shell",
+                "tool": tool,
                 "input": {"command": command, **({} if workdir is ... else {"workdir": workdir})},
                 "cwd": str(self.repo if cwd is None else cwd),
                 "worktree": str(self.repo),
                 "shell": shell,
+                **({} if permission is None else {"permission": permission}),
             }
             code, reply, _ = _ask(payload)
             self.assertEqual(code, 0)
@@ -153,6 +155,8 @@ class OpenCodeCommandsTests(unittest.TestCase):
             ask_shell('if ($env:CI -eq "true") { Write-Output "ci" }', shell=r"C:\Program Files\PowerShell\7\pwsh.exe"),
             "allow",
         )
+        self.assertEqual(ask_shell("rm -rf .git", event="tool.execute.before", tool="my_shell", permission="shell"), "deny")
+        self.assertEqual(ask_shell("git status", event="tool.execute.before", tool="my_shell", permission="shell"), "allow")
         other = _repo(self.base / "other")
         self.assertEqual(ask_shell("rm -rf sk8r.toml", event="tool.execute.before", workdir=str(other)), "deny")
         for bad_dir in ("relative/dir", str(self.base / "missing"), ""):

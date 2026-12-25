@@ -137,9 +137,9 @@ class OpenCodeTruck(StandardTruck):
         raw_cwd, tool = payload.get("cwd"), payload.get("tool")
         tool_name = "shell" if event_name == "shell.create.before" else (tool.lower() if isinstance(tool, str) else "")
         folder = raw_cwd if moment is Moment.CHAT_START else payload.get("worktree") or raw_cwd
-        is_cmd = moment is Moment.BEFORE_TOOL and (
-            tool_name in self.command_tools or payload.get("permission") == "shell"
-        )
+        is_edit = tool_name in self.edit_tools or payload.get("permission") == "edit"
+        resolved_tool = "shell" if payload.get("permission") == "shell" and not is_edit else tool_name
+        is_cmd = moment is Moment.BEFORE_TOOL and resolved_tool in self.command_tools
         cwd = (
             _command_cwd(payload, event_name)
             if is_cmd
@@ -148,7 +148,7 @@ class OpenCodeTruck(StandardTruck):
         return Event(
             moment,
             payload,
-            tool=tool_name or ("shell" if payload.get("permission") == "shell" else ""),
+            tool=resolved_tool,
             folder=folder if isinstance(folder, str) else "",
             cwd=cwd,
             edits_files=payload.get("permission") == "edit",
