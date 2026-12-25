@@ -21,12 +21,6 @@ from sk8r.trucks.shared.protected_files import GUARD_FILES, is_guard_path
 from sk8r.trucks.shared.targets import find_session_root
 from sk8r.trucks.shared.writes import Refusal
 
-_UNCLEAR_CWD_PREFIX = {
-    "bash": 'cd "$__sk8r_unclear_cwd__"\n',
-    "powershell": "Set-Location $__sk8r_unclear_cwd__\n",
-    "cmd": "cd /d %__sk8r_unclear_cwd__%\n",
-}
-
 
 class CommandGuard(BaseTruck):
     """Checks delete and move commands before they run.
@@ -86,15 +80,15 @@ class CommandGuard(BaseTruck):
         for idx, shell in enumerate(dict.fromkeys(shells)):
             low = shell.lower()
             norm = "cmd" if low in ("cmd", "cmd.exe") else ("powershell" if low in ("powershell", "pwsh") else "bash")
-            checked = command if valid_cwd is not None else f"{_UNCLEAR_CWD_PREFIX[norm]}{command}"
             for project_root in roots:
                 decision = check_command(
-                    checked,
+                    command,
                     shell=norm,
                     cwd=cwd,
                     project_root=project_root,
                     protected_files=(*GUARD_FILES, *own),
                     is_guard_path=lambda path: is_guard_path(path) or path.casefold() in names,
+                    cwd_known=valid_cwd is not None,
                 )
                 if not decision.allowed and (
                     idx == 0 or decision.code == "protected_command_target" or has_risky_command(command, shell=norm)

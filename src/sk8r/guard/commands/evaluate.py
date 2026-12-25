@@ -273,7 +273,7 @@ def _eval_script(script: str, state: handlers.CommandState, cmd_mode: bool) -> G
 def check_command(
     command: str, *, shell: str, cwd: Path,
     project_root: Path | None = None, protected_files: Iterable[str] = (),
-    is_guard_path: Callable[[str], bool] | None = None,
+    is_guard_path: Callable[[str], bool] | None = None, cwd_known: bool = True,
 ) -> GuardDecision:
     if not isinstance(command, str) or not command.strip():
         return GuardDecision(allowed=True, code="ok", reason="No command to check.")
@@ -290,7 +290,7 @@ def check_command(
             cwd_path, project_root=Path(project_root) if project_root is not None else None,
             protected_files=protected_files, is_guard_path=is_guard_path,
         )
-        resolved = cwd_path.resolve(strict=False)
+        resolved = cwd_path.resolve(strict=False) if cwd_known else None
         env = expand.initial_env(resolved, ctx.project_root, powershell=norm_shell == "powershell")
         state = handlers.CommandState(norm_shell, ctx, [resolved], env, exported=dict.fromkeys(env, True))
         issue = _eval_script(command, state, cmd_mode)

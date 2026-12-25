@@ -107,6 +107,9 @@ class CodexCommandsTests(unittest.TestCase):
                 code, reply = self._run_cmd("rm -rf build", cwd=bad_cwd)
                 self.assertEqual(code, 0)
                 self.assertEqual(reply["hookSpecificOutput"]["permissionDecision"], "deny")
+                reason = reply["hookSpecificOutput"]["permissionDecisionReason"]
+                self.assertNotIn("__sk8r_unclear_cwd__", reason)
+                self.assertIn("working folder is not certain", reason)
                 self.assertEqual(self._run_cmd("echo ok", cwd=bad_cwd), (0, {}))
 
     def test_codex_windows_dual_shell_allows_harmless_powershell_and_stops_bash_deletes(self) -> None:
