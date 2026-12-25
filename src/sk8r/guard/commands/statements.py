@@ -14,6 +14,7 @@ from sk8r.guard.commands.tokens import UNKNOWN, Token, tokenize
 
 _BASH_SEPS = frozenset({";", "\n", "&&", "||", "|", "|&", "&", "{", "}", "(", ")", ";;", ";&", ";;&"})
 _PS_SEPS = frozenset({";", "\n", "&&", "||", "|", "&", "{", "}"})
+_CMD_SEPS = frozenset({"\n", "&&", "||", "|", "&", "(", ")"})
 _BASH_PREFIXES = frozenset({
     "if", "elif", "while", "until", "then", "else", "do", "done",
     "fi", "!", "coproc", "esac", "function",
@@ -45,9 +46,9 @@ def single_nested_parts(val: str, nested: tuple[str, ...]) -> list[str]:
     return [t.text for t in tokenize(nested[0], powershell=False) if not t.operator]
 
 
-def iter_statements(tokens: list[Token], *, powershell: bool) -> list[Statement]:
-    seps = _PS_SEPS if powershell else _BASH_SEPS
-    prefixes = _PS_PREFIXES if powershell else _BASH_PREFIXES
+def iter_statements(tokens: list[Token], *, powershell: bool, cmd_mode: bool = False) -> list[Statement]:
+    seps = _CMD_SEPS if cmd_mode else (_PS_SEPS if powershell else _BASH_SEPS)
+    prefixes = () if cmd_mode else (_PS_PREFIXES if powershell else _BASH_PREFIXES)
     items: list[Statement] = []
     idx = 0
     while idx < len(tokens):
@@ -74,7 +75,7 @@ def iter_statements(tokens: list[Token], *, powershell: bool) -> list[Statement]
             continue
         head = tokens[idx].text.lower() if powershell else tokens[idx].text
         if (
-            powershell and head in _PS_CONDS and idx + 1 < len(tokens)
+            powershell and not cmd_mode and head in _PS_CONDS and idx + 1 < len(tokens)
             and tokens[idx + 1].operator and tokens[idx + 1].text == "("
         ):
             end = find_matching_paren(tokens, idx + 1)
@@ -92,9 +93,9 @@ def iter_statements(tokens: list[Token], *, powershell: bool) -> list[Statement]
         stmt, paren_depth = [], 0
         while idx < len(tokens):
             tok = tokens[idx]
-            if powershell and tok.operator and tok.text in ("(", "@("):
+            if powershell and not cmd_mode and tok.operator and tok.text in ("(", "@("):
                 paren_depth += 1
-            elif powershell and tok.operator and tok.text == ")" and paren_depth > 0:
+            elif powershell and not cmd_mode and tok.operator and tok.text == ")" and paren_depth > 0:
                 paren_depth -= 1
             elif paren_depth == 0 and tok.operator and tok.text in seps:
                 break

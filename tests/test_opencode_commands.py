@@ -143,6 +143,11 @@ class OpenCodeCommandsTests(unittest.TestCase):
         self.assertEqual(ask_shell("rm -rf .git", shell="/bin/bash"), "deny")
         self.assertEqual(ask_shell("unlink sk8r.toml", shell="/bin/bash"), "deny")
         self.assertEqual(ask_shell("Remove-Item -Recurse -Force .git", shell=r"C:\Program Files\PowerShell\7\pwsh.exe"), "deny")
+        self.assertEqual(ask_shell("d^el sk8r.toml", shell=r"C:\Windows\System32\cmd.exe"), "deny")
+        self.assertEqual(ask_shell("del/q sk8r.toml", shell="cmd.exe"), "deny")
+        self.assertEqual(ask_shell("@(echo ok & rd /s /q .git)", shell="cmd"), "deny")
+        self.assertEqual(ask_shell("del %X%", shell="cmd"), "deny")
+        self.assertEqual(ask_shell("del/q build", shell="cmd"), "allow")
         self.assertEqual(
             ask_shell('if ($env:CI -eq "true") { Write-Output "ci" }', shell=r"C:\Program Files\PowerShell\7\pwsh.exe"),
             "allow",
@@ -209,7 +214,7 @@ class OpenCodeCommandsTests(unittest.TestCase):
             "rm -rf .git", r"r\m -rf .git", "'r'm -rf .git", '"r"m -rf .git', "r`m -rf .git", "r\\\nm -rf .git",
             "Remove-Item -Recurse -Force .git", "Remove-Item FileSystem::sk8r.toml", r"Remove-Item \\?\Volume{1234}\sk8r.toml",
             "Move-Item sk8r.toml x.toml", "Rename-Item AGENTS.md x.md", "mv sk8r.toml x.toml",
-            "del /f /q sk8r.toml", "rd /s /q .git", "ri .git", "mi sk8r.toml x", "rni AGENTS.md x",
+            "del /f /q sk8r.toml", "d^el sk8r.toml", "del/q sk8r.toml", "@del sk8r.toml", "(del sk8r.toml)", "del %X%", "rd /s /q .git", "ri .git", "mi sk8r.toml x", "rni AGENTS.md x",
             "unlink sk8r.toml", "shred sk8r.toml", "find . -name sk8r.toml -delete", "find . -exec rm {} +",
             "xargs rm", "eval 'rm -rf .git'", "iex 'Remove-Item .git'", "bash -c 'rm -rf .git'",
             "pwsh -c 'Remove-Item .git'", "cmd /c rd /s /q .git", "env -S 'rm -rf .git'", ". /dev/stdin",
@@ -231,7 +236,8 @@ class OpenCodeCommandsTests(unittest.TestCase):
         for cmd, sent_to_hook in zip(commands, checked, strict=True):
             bash_ok = check_command(cmd, shell="bash", cwd=self.repo, project_root=self.repo).allowed
             ps_ok = check_command(cmd, shell="powershell", cwd=self.repo, project_root=self.repo).allowed
-            if not bash_ok or not ps_ok:
+            cmd_ok = check_command(cmd, shell="cmd", cwd=self.repo, project_root=self.repo).allowed
+            if not bash_ok or not ps_ok or not cmd_ok:
                 self.assertTrue(sent_to_hook, f"JS filter skipped a refused command: {cmd!r}")
         for harmless in ("git status", "git diff --stat", "uvx ruff check src tests", "npm test"):
             self.assertFalse(checked[commands.index(harmless)], f"Expected fast skip for {harmless!r}")

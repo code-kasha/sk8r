@@ -136,6 +136,56 @@ class GuardCommandsMatrixTests(unittest.TestCase):
             with self.subTest(ok=ok):
                 self.assertTrue(self._allowed(ok, "powershell"), f"Denied harmless PowerShell command: {ok!r}")
 
+    def test_cmd_caret_switches_variables_separators_and_prefixes(self) -> None:
+        cmd_denied = [
+            "d^el sk8r.toml",
+            "r^d /s /q .git",
+            "del/q sk8r.toml",
+            "del/f/q sk8r.toml",
+            'del/q"sk8r.toml"',
+            "rd/s/q .git",
+            "@del sk8r.toml",
+            "@@rd /s /q .git",
+            "(del sk8r.toml)",
+            "@(del sk8r.toml)",
+            "echo ok & del sk8r.toml",
+            "del,sk8r.toml",
+            "del;sk8r.toml",
+            "del=sk8r.toml",
+            "del. sk8r.toml",
+            "del+ sk8r.toml",
+            "del: sk8r.toml",
+            "del[ sk8r.toml",
+            "del %TARGET%",
+            "del %CD%\\sk8r.toml",
+            "rd /s /q %USERPROFILE%",
+            "%CMD% sk8r.toml",
+            "del !TARGET!",
+            "call del sk8r.toml",
+            "if exist sk8r.toml del sk8r.toml",
+            "if 1==1 (del sk8r.toml)",
+            "for %f in (sk8r.toml) do del %f",
+            "move/y sk8r.toml backup.toml",
+            "ren,AGENTS.md,backup.md",
+        ]
+        for body in cmd_denied:
+            with self.subTest(shell="cmd", cmd=body):
+                self.assertFalse(self._allowed(body, "cmd"), f"Allowed cmd bypass: {body!r}")
+        for outer_shell, wrapped in (
+            ("powershell", "cmd /c d^el sk8r.toml"),
+            ("powershell", 'cmd /c "r^d /s /q .git"'),
+            ("powershell", "cmd /c del/q sk8r.toml"),
+            ("powershell", 'cmd /c "@(del,sk8r.toml)"'),
+            ("powershell", 'cmd /c "echo ok & del %X%"'),
+            ("bash", 'cmd /c "r^d /s /q .git"'),
+            ("bash", "cmd /c del/q sk8r.toml"),
+        ):
+            with self.subTest(shell=outer_shell, cmd=wrapped):
+                self.assertFalse(self._allowed(wrapped, outer_shell), f"Allowed wrapped cmd bypass: {wrapped!r}")
+        for ok in ("git status", "echo %PATH%", "del/q dist", "rd /s /q dist", "if exist dist del dist"):
+            with self.subTest(ok=ok):
+                self.assertTrue(self._allowed(ok, "cmd"), f"Denied harmless cmd command: {ok!r}")
+
 
 if __name__ == "__main__":
     unittest.main()

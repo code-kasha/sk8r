@@ -199,7 +199,7 @@ def unwrap_command(
             idx += 1
             continue
         low = handlers.cmd_name(word, powershell=state.shell == "powershell")
-        if state.shell == "powershell" and low == "return":
+        if state.shell == "powershell" and low in ("return", "call"):
             idx += 1
             continue
         if low in WRAPPER_ARG_FLAGS:

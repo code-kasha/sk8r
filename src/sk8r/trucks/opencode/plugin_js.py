@@ -21,7 +21,7 @@ const SHELL_TOOLS = new Set(__SHELL_TOOLS__)
 const INPUT_KEYS = ["path", "filePath", "file_path", "patchText", "patch", "command", "input", "workdir"]
 const PATH_KEYS = ["path", "filePath", "file_path"]
 const TRIGGER_RE = /(?:^|[^a-z0-9_-])(rm|rmdir|unlink|shred|mv|remove-item|move-item|rename-item|ri|mi|rni|del|erase|rd|move|ren|rename|eval|trap|iex|invoke-expression|bash|sh|dash|zsh|pwsh|powershell|cmd|find|xargs|source|env)(?:$|[^a-z0-9_-])/i
-const UNSAFE_SYNTAX_RE = /[\\x00-\\x08\\x0b-\\x1f\\x7f$`(){}<>@]/
+const UNSAFE_SYNTAX_RE = /[\\x00-\\x08\\x0b-\\x1f\\x7f$`(){}<>@^%]/
 const DOT_CMD_RE = /(?:^|[\\s;&|])\\.(?:\\s|$)/
 
 function needsCommandCheck(command) {

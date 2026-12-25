@@ -22,8 +22,9 @@ from sk8r.trucks.shared.targets import find_session_root
 from sk8r.trucks.shared.writes import Refusal
 
 _UNCLEAR_CWD_PREFIX = {
-    "bash": 'cd "$(__sk8r_unclear_cwd__)"\n',
-    "powershell": "Set-Location $(__sk8r_unclear_cwd__)\n",
+    "bash": 'cd "$__sk8r_unclear_cwd__"\n',
+    "powershell": "Set-Location $__sk8r_unclear_cwd__\n",
+    "cmd": "cd /d %__sk8r_unclear_cwd__%\n",
 }
 
 
@@ -83,7 +84,8 @@ class CommandGuard(BaseTruck):
         own = self._own_files()
         names = {name.casefold() for name in own}
         for shell in dict.fromkeys(shells):
-            norm = "powershell" if shell.lower() in ("powershell", "pwsh") else "bash"
+            low = shell.lower()
+            norm = "cmd" if low in ("cmd", "cmd.exe") else ("powershell" if low in ("powershell", "pwsh") else "bash")
             checked = command if valid_cwd is not None else f"{_UNCLEAR_CWD_PREFIX[norm]}{command}"
             for project_root in roots:
                 decision = check_command(

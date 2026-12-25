@@ -30,7 +30,8 @@ from sk8r.trucks.shared.standard import StandardTruck
 
 _PATH_KEYS = ("path", "filePath", "file_path")
 _PATCH_KEYS = ("patchText", "patch", "command", "input")
-_POWERSHELL_SHELLS = frozenset({"pwsh", "powershell", "cmd"})
+_POWERSHELL_SHELLS = frozenset({"pwsh", "powershell"})
+_CMD_SHELLS = frozenset({"cmd"})
 _BASH_SHELLS = frozenset({"bash", "sh", "zsh", "dash", "fish", "ash", "ksh", "mksh"})
 _MOMENTS = {
     "tool.execute.before": Moment.BEFORE_TOOL,
@@ -166,6 +167,8 @@ class OpenCodeTruck(StandardTruck):
             base = re.split(r"[\\/]", raw_shell.strip())[-1].lower().removesuffix(".exe")
             if base in _POWERSHELL_SHELLS:
                 return ("powershell",)
+            if base in _CMD_SHELLS:
+                return ("cmd",)
             if base in _BASH_SHELLS:
                 return ("bash",)
         return ("powershell", "bash") if sys.platform == "win32" else ("bash",)
