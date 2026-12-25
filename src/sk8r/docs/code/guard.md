@@ -61,6 +61,7 @@ print(decision.allowed, decision.code, decision.reason)
 | `MAX_TOKEN_CHARS` | `commands/tokens.py` | GUARD-D5 |
 | `tokenize` | `commands/tokens.py` | GUARD-D5 |
 | `tokenize_cmd` | `commands/cmd_parse.py` | GUARD-D5 |
+| `is_cmd_switch` | `commands/cmd_parse.py` | GUARD-D5 |
 | `strip_cmd_control` | `commands/cmd_parse.py` | GUARD-D5 |
 | `PS_SINGLE_QUOTES` | `commands/token_helpers.py` | GUARD-D5 |
 | `PS_DOUBLE_QUOTES` | `commands/token_helpers.py` | GUARD-D5 |

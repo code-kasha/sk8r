@@ -20,6 +20,7 @@ from sk8r.guard.commands.tokens import (
 )
 
 _CMD_OP_RE = re.compile(r"[0-9]?>>?(?:&[0-9])?|[0-9]?<[>&]?|&&|\|\||[&|()]")
+_CMD_SWITCH_RE = re.compile(r"^/(?:-?[A-Za-z]|a:[^/]*)$", re.IGNORECASE)
 _CMD_ENV_RE = re.compile(r"%([A-Za-z_][A-Za-z0-9_():.~=-]*)%")
 _CMD_DELAYED_RE = re.compile(r"![A-Za-z_][^!\n]*!")
 _CMD_FOR_MOD_RE = re.compile(r"%~[dpnxfsatz$A-Za-z0-9:*]*", re.IGNORECASE)
@@ -167,6 +168,10 @@ def tokenize_cmd(text: str) -> list[Token]:
             raise ValueError("command has too many tokens")
     finish()
     return tokens
+
+
+def is_cmd_switch(arg: str) -> bool:
+    return bool(_CMD_SWITCH_RE.match(arg))
 
 
 def strip_cmd_control(tokens: list[Token]) -> list[Token]:

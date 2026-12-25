@@ -92,7 +92,7 @@ def _dispatch(
     if cmd_mode:
         if name in handlers.BASH_DELETE - handlers.CMD_DELETE:
             return handlers.check_targets([a for a in args if not a.startswith("-")], state)
-        operands = [a for a in args if a == "/" or not (a.startswith("/") and "/" not in a[1:])]
+        operands = [a for a in args if not cmd_parse.is_cmd_switch(a)]
         if name in handlers.CMD_DELETE:
             return handlers.check_targets([a for a in operands if not a.startswith("-")], state)
         if name in handlers.BASH_MOVE:
