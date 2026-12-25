@@ -19,7 +19,7 @@ from unittest import mock
 
 from sk8r.core.project import Project
 from sk8r.handoff import open_handoff_service
-from sk8r.trucks.codex.config import HOOKS_PATH
+from sk8r.trucks.codex.config import HOOKS_PATH, expected_groups
 from sk8r.trucks.codex.hook import main
 
 _POLICY = """schema_version = 1
@@ -117,10 +117,11 @@ class CodexTruckTests(unittest.TestCase):
                 (_patch(root, "*** Add File: app.py", "+x", model=None), "active model slug"),
                 (_patch(root, "*** Add File: app.py", "+x", model="unknown"), "active agreement"),
                 (_patch(root, "*** Environment ID: remote", "*** Add File: app.py", "+x"), "directive"),
-                (_patch(root, "*** Add File: ../elsewhere.py", "+x"), "leaves the project"),
+                (_patch(root, "*** Add File: ../elsewhere.py", "+x"), None),
+                (_patch(root, "*** Add File: ../elsewhere.py", "+x", "*** Delete File: AGENTS.md"), "AGENTS.md"),
                 (_patch(subdir, "*** Add File: ../top.py", "+x"), None),
                 (_patch(subdir, "*** Add File: ../AGENTS.md", "+x"), "AGENTS.md"),
-                (_patch(subdir, "*** Add File: ../../elsewhere.py", "+x"), "leaves the project"),
+                (_patch(subdir, "*** Add File: ../../elsewhere.py", "+x"), None),
                 (_patch(root, "*** Add File: src/../top.py", "+x"), ".."),
                 (_patch(root, "*** Update File: a.md", "@@", *context, "-old", "+new"), None),
                 (_patch(root, "*** Update File: a.md", *context, "*** Delete File: AGENTS.md"), "AGENTS.md"),
@@ -174,7 +175,9 @@ class CodexTruckTests(unittest.TestCase):
             context = json.loads(output.getvalue())["hookSpecificOutput"]["additionalContext"]
             self.assertIn("Check the build", context)
             self.assertIn("1 open handoff", context)
-            self.assertEqual(_ask({**payload, "source": "compact"}), {})
+            after_compaction = _ask({**payload, "source": "compact"})
+            self.assertIn("Check the build", after_compaction["hookSpecificOutput"]["additionalContext"])
+            self.assertRegex("compact", expected_groups()["SessionStart"][0]["matcher"])
             self.assertEqual(sorted(project.state_dir.rglob("*")), state_before)
 
         errors = io.StringIO()

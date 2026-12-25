@@ -137,7 +137,8 @@ class CodexSetupTests(unittest.TestCase):
         self.assertEqual(hooks["Stop"], [{"hooks": [mine]}])
         self.assertEqual(hooks["PreToolUse"][0]["hooks"], [mine])
         self.assertEqual(hooks["PreToolUse"][1:], expected_groups()["PreToolUse"])
-        for change in ({"timeout": 0}, {"timeout": "x"}, {"async": True}):
+        elsewhere = [{"command": f"{folder}{HOOK_COMMAND}"} for folder in ("/no/such/place/", "./")]
+        for change in ({"timeout": 0}, {"timeout": "x"}, {"async": True}, *elsewhere):
             broken = expected_groups()
             broken["PreToolUse"][0]["hooks"][0].update(change)
             with self.subTest(change=change):

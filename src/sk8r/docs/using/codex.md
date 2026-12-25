@@ -36,6 +36,7 @@ Install sk8r outside the project, and launch Codex with its scripts on the PATH.
 configuration, then review and trust the two hook definitions in Codex. Use `/hooks` in
 the CLI or **Settings > Hooks** in the desktop app.
 Doctor can't see whether you trusted them, so it reminds you each time.
+**Trust them again whenever setup changes them.** Codex skips a changed hook until you do, and patches go unchecked meanwhile.
 [Codex hook trust](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks)
 
 Before a patch, the hook also refuses changes to the guard files of Codex, Claude Code, Antigravity
@@ -44,13 +45,23 @@ agreement, and files with hard links can't be edited.
 
 ## Work across sessions
 
-When a supported session opens, the hook surfaces the current Pulse and how many
+When a session opens, and after Codex compacts a chat, the hook surfaces the current Pulse and how many
 handoffs are open. Run `sk8r handoff list` and `sk8r handoff read <id>` to inspect
 the next steps and references. The `sk8r-codex` skill covers picking up and leaving
 handoffs. See the [handoff guide](handoff.md).
 
 When Codex uses `apply_patch`, the truck checks every target, including both ends of a
-move. A denial identifies the path or policy issue. If Codex can't start `sk8r-codex-hook`, for
-example because it isn't on the PATH, Codex doesn't block the patch, so run Doctor after
-any change to your setup. Codex's normal permissions still apply. **The Codex guard checks file edits only** — shell commands and other write tools are not checked.
-[Codex tool coverage](https://learn.chatgpt.com/docs/hooks#tool-coverage)
+move. A denial identifies the path or policy issue. Codex's normal permissions still apply.
+
+## What it doesn't cover
+
+- **The Codex guard checks file edits only.** Shell commands, MCP tools and other tools that write files aren't checked. [Codex tool coverage](https://learn.chatgpt.com/docs/hooks#tool-coverage)
+- If Codex can't start `sk8r-codex-hook`, for example because it isn't on the PATH, Codex doesn't block the patch. Run Doctor after any change to your setup.
+- Hooks that you haven't trusted don't run, and your own Codex settings can switch hooks off. Doctor can't see either.
+- A file in another sk8r project follows that project's agreement. Files outside every sk8r project are left to Codex's own sandbox and approvals. With full access, Codex doesn't ask.
+
+## Remove it
+
+Delete the `sk8r-codex-hook` entries from `.codex/hooks.json`, and delete `.agents/skills/sk8r-codex/`.
+
+See the [Codex truck reference](../code/trucks/codex.md) for the design decisions.

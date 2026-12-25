@@ -38,7 +38,8 @@ Setup uses the normal snapshot and plan digest checks before writing either file
 It adds its hook groups to the existing JSON, or replaces an older copy of them, and keeps the rest
 and its formatting (TRUCK-D12 in [shared.md](shared.md)). An older copy of the skill is replaced too,
 and the preview says so. Doctor calls an older entry out of date when every
-sk8r handler for patches still works, and broken otherwise. Up to 0.5.0, setup stopped at any entry of its own that differed, so it couldn't
+sk8r handler for patches still works, and broken otherwise. It works only if it starts plain `sk8r-codex-hook`: Doctor tests the program
+on the PATH, so another path in the file could point to nothing, and Codex would let patches through. Up to 0.5.0, setup stopped at any entry of its own that differed, so it couldn't
 update itself. `[Tested: test_setup_updates_its_own_hooks_and_keeps_the_persons_formatting]` Local mode skips the two project files.
 Doctor checks the expected definitions, skill, that `sk8r-codex-hook --check` runs from a PATH folder
 outside the project ([`PROG-D1`](../core/programs.md)), and committed agreement. Hook loading and trust still belong to Codex.
@@ -49,7 +50,8 @@ outside the project ([`PROG-D1`](../core/programs.md)), and committed agreement.
 `PreToolUse` uses Codex's `model`, `cwd`, and `tool_input.command` fields. The shared
 check ([shared.md](shared.md)) reads the add, update, delete and move directives, covers both ends
 of a move, and applies the agreement of the project that owns each file (TRUCK-D1). Relative patches use the
-hook's working directory. A patch may only touch files inside the session's Git worktree. The
+hook's working directory. Files outside the project are treated like in every other truck (TRUCK-D2):
+another sk8r project follows its own agreement, and the rest is left to Codex's sandbox and approvals. The
 hook accepts plain patches up to its 1 MiB JSON input limit. The active model must be an exact active
 teammate match. The policy, agreement, `never_create` paths and the guard files of every tool are
 protected (GUARD-D7 in [guard.md](../guard.md)), and files with hard links are refused (TRUCK-D3).
@@ -67,7 +69,7 @@ this check. The decision is a preflight check and filesystem state can change af
 For startup, resume, clear, and fork, the hook injects bounded Pulse text and an open
 handoff count through `SessionStart.additionalContext`. It shares the read-only summary
 builder in `src/sk8r/trucks/shared/session_summary.py` with Antigravity. Each truck wraps the
-summary in its own event format. Compaction skips a fresh summary because it continues the same session. The summary uses the normal project state location and
+summary in its own event format. After compaction, Codex sends `SessionStart` with the source `compact`, and the summary is added again, because the compacted chat may have lost it. OpenCode does the same. The summary uses the normal project state location and
 skips unavailable data without writing notifications, handoffs, or lockfiles. Read
 individual handoffs through the CLI when more detail is needed.
 [Codex SessionStart](https://learn.chatgpt.com/docs/hooks#sessionstart)

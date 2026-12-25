@@ -38,7 +38,7 @@ HOOK_TIMEOUT_SECONDS = 15
 
 def expected_groups() -> dict[str, list[dict[str, Any]]]:
     handler = {"type": "command", "command": HOOK_COMMAND, "timeout": HOOK_TIMEOUT_SECONDS}
-    matchers = {"PreToolUse": PATCH_MATCHER, "SessionStart": "^(startup|resume|clear|fork)$"}
+    matchers = {"PreToolUse": PATCH_MATCHER, "SessionStart": "^(startup|resume|clear|compact|fork)$"}
     return {event: [{"matcher": matcher, "hooks": [handler]}] for event, matcher in matchers.items()}
 
 
@@ -55,7 +55,8 @@ def _still_checks_edits(group: dict[str, Any]) -> bool:
 def _handler_works(handler: dict[str, Any]) -> bool:
     timeout = handler.get("timeout", HOOK_TIMEOUT_SECONDS)
     has_time = isinstance(timeout, int) and not isinstance(timeout, bool) and timeout > 0
-    return has_time and handler.keys() <= {"type", "command", "timeout"}
+    is_ours = handler.get("command") == HOOK_COMMAND
+    return is_ours and has_time and handler.keys() <= {"type", "command", "timeout"}
 
 
 def hooks_state(existing: bytes | None) -> str:

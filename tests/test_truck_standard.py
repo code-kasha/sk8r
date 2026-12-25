@@ -208,7 +208,7 @@ class TruckStandardTests(unittest.TestCase):
         for path, expected in cases.items():
             for truck in _TRUCKS:
                 with self.subTest(truck=truck, path=path.name):
-                    self.assertEqual(self._answer(truck, path), "deny" if truck == "codex" else expected)
+                    self.assertEqual(self._answer(truck, path), expected)
 
     def test_a_chat_in_a_subfolder_still_belongs_to_the_whole_project(self) -> None:
         project = self.root

@@ -32,7 +32,8 @@ _MOMENTS = {"PreToolUse": Moment.BEFORE_TOOL, "SessionStart": Moment.CHAT_START}
 _HOOK_SWITCHES = ("hooks", "codex_hooks")
 _TRUST_NOTE = (
     "sk8r can't see whether Codex trusts this project and its hooks, or whether your own Codex "
-    "settings switch hooks off. Until you trust them, nothing is checked. Look in `/hooks` in Codex."
+    "settings switch hooks off. Until you trust them, nothing is checked. When setup changes a hook, trust it again. "
+    "Look in `/hooks` in Codex."
 )
 
 
@@ -47,6 +48,7 @@ class CodexTruck(EditGuard, SessionNotes, ProjectFiles):
     failure_note = "could not check the hook payload ({kind})."
     edit_tools = ("apply_patch",)
     accepts_relative_paths = True
+    stays_in_project = False
     unsafe_target = "{reason}"
     missing_model = (
         "Codex did not report the active model slug.",
@@ -67,10 +69,8 @@ class CodexTruck(EditGuard, SessionNotes, ProjectFiles):
     }
 
     def read_event(self, payload: dict[str, Any]) -> Event:
-        """A chat that continues after compaction already has its notes."""
+        """Codex reports a new chat and a compacted one the same way. Both get the notes."""
         moment = find_moment(_MOMENTS, payload.get("hook_event_name"))
-        if moment is Moment.CHAT_START and payload.get("source") == "compact":
-            moment = Moment.NOTHING_TO_DO
         cwd, tool = payload.get("cwd"), payload.get("tool_name")
         cwd = cwd if isinstance(cwd, str) else ""
         return Event(
