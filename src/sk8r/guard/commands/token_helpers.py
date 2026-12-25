@@ -18,12 +18,15 @@ PS_WHITESPACE = frozenset(
     "\u2028\u2029\u202f\u205f\u3000"
 )
 
-_ANSI_CODE_RE = re.compile(r"([0-7]{1,3})|x([0-9A-Fa-f]{1,2})|[uU]([0-9A-Fa-f]{1,8})")
+_ANSI_CODE_RE = re.compile(r"([0-7]{1,3})|x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})")
 _PS_UNICODE_RE = re.compile(r"u\{([0-9A-Fa-f]{1,6})\}")
 _PS_ESCAPES = {"0": "\x00", "a": "\a", "b": "\b", "e": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
 _MEMBER_RE = re.compile(r"(?:\.[A-Za-z_]\w*)+|(?=\[|\.['\"$(])")
 _FOLDER_MEMBERS = frozenset({".path", ".providerpath"})
-_ANSI_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", "'": "'"}
+_ANSI_ESCAPES = {
+    "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f",
+    "n": "\n", "r": "\r", "t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?",
+}
 _PS_HERE_SQ_END = re.compile(r"\n['\u2018\u2019\u201a\u201b]@")
 _PS_HERE_DQ_END = re.compile(r'\n["\u201c\u201d\u201e]@')
 
@@ -81,9 +84,14 @@ def read_ansi_c_quoted(text: str, at: int) -> tuple[str, int]:
             return "".join(parts), at + 1
         if ch == "\\" and at + 1 < len(text):
             if code := _ANSI_CODE_RE.match(text, at + 1):
-                digits, base = (code[1], 8) if code[1] else (code[2] or code[3], 16)
+                digits, base = (code[1], 8) if code[1] else (code[2] or code[3] or code[4], 16)
                 parts.append(chr(min(int(digits, base), 0x10FFFF)))
                 at = code.end()
+                continue
+            if text[at + 1] == "c" and at + 2 < len(text):
+                ctrl = text[at + 2]
+                parts.append("\x7f" if ctrl == "?" else chr(ord(ctrl.upper()) ^ 0x40))
+                at += 3
                 continue
             parts.append(_ANSI_ESCAPES.get(text[at + 1], text[at + 1]))
             at += 2
@@ -197,6 +205,10 @@ def read_group(
             if mark is not None:
                 docs.append(mark)
             word_start = True
+            continue
+        if not powershell and close == ")" and char == "$" and text[at + 1 : at + 2] == "'":
+            _, at = read_ansi_c_quoted(text, at + 2)
+            word_start = False
             continue
         if char in quotes and close == ")":
             at = _skip_quoted_in_group(text, at, char, escape=escape, powershell=powershell)

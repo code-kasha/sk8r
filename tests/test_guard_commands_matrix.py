@@ -14,6 +14,7 @@ from itertools import product
 from pathlib import Path
 
 from sk8r.guard.commands import check_command
+from sk8r.trucks.shared.protected_files import GUARD_FILES, is_guard_path
 
 _NAMING = {
     "bash": (
@@ -185,6 +186,34 @@ class GuardCommandsMatrixTests(unittest.TestCase):
         for ok in ("git status", "echo %PATH%", "del/q dist", "rd /s /q dist", "if exist dist del dist"):
             with self.subTest(ok=ok):
                 self.assertTrue(self._allowed(ok, "cmd"), f"Denied harmless cmd command: {ok!r}")
+
+    def test_bash_locale_quotes_ansi_c_unicode_width_and_subshell_escapes(self) -> None:
+        denied = [
+            'rm $"sk8r.toml"',
+            '$"rm" $"sk8r.toml"',
+            'rm $"$(echo .git)"',
+            "rm $'\\u002egit'",
+            "rm $'\\u002ecodex/hooks.json'",
+            "rm $'\\u002eclaude/settings.json'",
+            "rm $'\\u002eagents/plugins/sk8r/hooks.json'",
+            "rm $'\\U00000073k8r.toml'",
+            "echo $(echo $'\\')'; rm sk8r.toml)",
+            "rm $'\\x73k8r.toml'",
+        ]
+        for cmd in denied:
+            with self.subTest(cmd=cmd):
+                decision = check_command(
+                    cmd,
+                    shell="bash",
+                    cwd=self.root,
+                    project_root=self.root,
+                    protected_files=GUARD_FILES,
+                    is_guard_path=is_guard_path,
+                )
+                self.assertFalse(decision.allowed, f"Allowed Bash bypass: {cmd!r}")
+        for ok in ('rm $"dist"', "echo $'\\u002ecodex'", "echo $(echo $'\\')')"):
+            with self.subTest(ok=ok):
+                self.assertTrue(self._allowed(ok, "bash"), f"Denied harmless Bash command: {ok!r}")
 
 
 if __name__ == "__main__":

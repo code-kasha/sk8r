@@ -114,6 +114,9 @@ class _TokenReader:
         if not self.powershell and following == "'":
             val, self.at = th.read_ansi_c_quoted(self.text, self.at + 1)
             return val
+        if not self.powershell and following == '"':
+            self.at += 1
+            return self._double_quoted()
         if not self.powershell and (m := _BRACE_DEFAULT.match(self.text, self.at)):
             self.at = m.end()
             return f"{VARIABLE}{m[1]}{DEFAULT_SEP}{m[2]}{VARIABLE}"
@@ -249,12 +252,13 @@ class _TokenReader:
             self.at += 1
             self._add(self._double_quoted(), quoted=True)
         elif char == "$":
+            quoted = not self.powershell and self.text[self.at + 1 : self.at + 2] in "'\""
             val = self._dollar()
             starts_word = self.word_parts is None or self.word_parts[-1].endswith(_STARTS_VALUE)
             if self.powershell and starts_word and val.startswith(VARIABLE):
                 unknown = f"{val[:-1]}{DEFAULT_SEP}{UNKNOWN}{VARIABLE}"
                 val, self.at = th.read_member(val, self.text, self.at, unknown=unknown)
-            self._add(val, unquoted_var=(not self.powershell and VARIABLE in val))
+            self._add(val, quoted=quoted, unquoted_var=(not self.powershell and VARIABLE in val))
         elif char == "`" and not self.powershell:
             self._add(self._backquoted())
         elif char == "#" and self.word_parts is None:
