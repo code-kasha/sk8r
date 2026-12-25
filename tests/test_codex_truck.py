@@ -21,7 +21,7 @@ from sk8r.core.project import Project
 from sk8r.core.setup.models import SetupContext
 from sk8r.handoff import open_handoff_service
 from sk8r.trucks.codex import CodexTruck, build_codex_extension
-from sk8r.trucks.codex.config import HOOKS_PATH, SKILL_PATH
+from sk8r.trucks.codex.config import CONFIG_PATH, HOOKS_PATH, SKILL_PATH
 from sk8r.trucks.codex.hook import main
 
 _POLICY = """schema_version = 1
@@ -158,6 +158,33 @@ class CodexTruckTests(unittest.TestCase):
             conflicted = project.setup.plan_setup(mode="project")
             self.assertEqual([failure.owner for failure in conflicted.failures], ["codex"])
             self.assertFalse([action for action in conflicted.actions if action.owner == "codex"])
+
+    def test_doctor_says_when_codex_hooks_are_off_and_mentions_trust(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_policy(root)
+            project = Project(root, user_data={})
+            self.assertTrue(project.connection.register(build_codex_extension()))
+            project.setup.apply_setup(project.setup.plan_setup(mode="project"), confirmed=True)
+            _git(root, "add", "sk8r.toml")
+            _git(root, "commit", "--no-gpg-sign", "--allow-empty", "-m", "Confirm setup policy")
+            cases = (
+                ("[features]\nhooks = false\n", "broken"),
+                ("features.codex_hooks = false\n", "broken"),
+                ("[features]\nhooks = true\ncodex_hooks = false\n", "ok"),
+                ('model = "gpt"\n', "ok"),
+                ("[features\n", "broken"),
+            )
+            with mock.patch.object(CodexTruck, "_check_program", return_value=None):
+                for text, status in cases:
+                    (root / CONFIG_PATH).write_text(text, encoding="utf-8")
+                    finding = _doctor(root)
+                    with self.subTest(text=text):
+                        self.assertEqual(finding["status"], status)
+                        self.assertIn("trust", " ".join(finding["notes"]))
+            (root / CONFIG_PATH).unlink()
+            with mock.patch("sk8r.trucks.shared.project_files.find_program", return_value="git"):
+                self.assertIn("--check` failed", _doctor(root)["summary"])
 
     def test_setup_rejects_a_merge_that_exceeds_its_read_limit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

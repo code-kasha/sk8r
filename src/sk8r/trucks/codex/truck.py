@@ -7,11 +7,13 @@ Docs: src/sk8r/docs/code/trucks/codex.md
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 from typing import Any, ClassVar
 
 from sk8r.core.errors import UnsafePathError
 from sk8r.trucks.codex.config import (
+    CONFIG_PATH,
     HOOKS_PATH,
     PATCH_MATCHER,
     SKILL_CONTENT,
@@ -21,12 +23,17 @@ from sk8r.trucks.codex.config import (
 )
 from sk8r.trucks.shared.edit_guard import EditGuard
 from sk8r.trucks.shared.events import Blocked, Event, Moment, Reply, find_moment
-from sk8r.trucks.shared.installed_files import SettingsFile, SkillFile
+from sk8r.trucks.shared.installed_files import SettingsFile, SkillFile, read_installed
 from sk8r.trucks.shared.patches import extract_patch_paths
 from sk8r.trucks.shared.project_files import ProjectFiles
 from sk8r.trucks.shared.session_notes import SessionNotes
 
 _MOMENTS = {"PreToolUse": Moment.BEFORE_TOOL, "SessionStart": Moment.CHAT_START}
+_HOOK_SWITCHES = ("hooks", "codex_hooks")
+_TRUST_NOTE = (
+    "sk8r can't see whether Codex trusts this project and its hooks, or whether your own Codex "
+    "settings switch hooks off. Until you trust them, nothing is checked. Look in `/hooks` in Codex."
+)
 
 
 class CodexTruck(EditGuard, SessionNotes, ProjectFiles):
@@ -113,3 +120,26 @@ class CodexTruck(EditGuard, SessionNotes, ProjectFiles):
     def add_note(self, event: Event, note: str) -> Reply:
         """Extra context for a new chat."""
         return Reply({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": note}})
+
+    def find_problem(self, root: Path) -> dict[str, str] | None:
+        """Codex can switch all hooks off in its project settings."""
+        raw = read_installed(root, CONFIG_PATH)[1]
+        try:
+            features = tomllib.loads((raw or b"").decode("utf-8")).get("features")
+        except ValueError as error:
+            hint = "Fix this file, then run Doctor again."
+            return self.broken(f"Could not read the Codex settings: {error}", CONFIG_PATH, hint)
+        for key in _HOOK_SWITCHES:
+            if isinstance(features, dict) and key in features:
+                if features[key] is not False:
+                    return None
+                return self.broken(
+                    f"`{key} = false` is set, so Codex does not run the sk8r guard.",
+                    CONFIG_PATH,
+                    f"Remove `{key} = false` from `[features]`.",
+                )
+        return None
+
+    def doctor_notes(self, root: Path) -> tuple[str, ...]:
+        """Codex keeps its answer about trust to itself."""
+        return (_TRUST_NOTE,)

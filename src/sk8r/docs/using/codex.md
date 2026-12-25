@@ -35,6 +35,7 @@ sk8r-codex-hook --check
 Install sk8r outside the project, and launch Codex with its scripts on the PATH. Trust the project
 configuration, then review and trust the two hook definitions in Codex. Use `/hooks` in
 the CLI or **Settings > Hooks** in the desktop app.
+Doctor can't see whether you trusted them, so it reminds you each time.
 [Codex hook trust](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks)
 
 Before a patch, the hook also refuses changes to the guard files of Codex, Claude Code, Antigravity

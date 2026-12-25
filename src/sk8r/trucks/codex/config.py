@@ -13,6 +13,7 @@ from typing import Any
 from sk8r.core.errors import SetupError
 
 HOOKS_PATH = ".codex/hooks.json"
+CONFIG_PATH = ".codex/config.toml"
 SKILL_PATH = ".agents/skills/sk8r-codex/SKILL.md"
 HOOK_COMMAND = "sk8r-codex-hook"
 PATCH_MATCHER = "^apply_patch$"

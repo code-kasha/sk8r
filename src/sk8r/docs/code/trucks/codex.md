@@ -10,6 +10,7 @@ from other tools, and the rest is shared: [shared.md](shared.md). See the [Codex
 | Symbol | File | Decision |
 | --- | --- | --- |
 | `HOOKS_PATH` | `config.py` | CODEX-D1 |
+| `CONFIG_PATH` | `config.py` | CODEX-D4 |
 | `SKILL_PATH` | `config.py` | CODEX-D1 |
 | `HOOK_COMMAND` | `config.py` | CODEX-D1 |
 | `PATCH_MATCHER` | `config.py` | CODEX-D2 |
@@ -24,6 +25,8 @@ from other tools, and the rest is shared: [shared.md](shared.md). See the [Codex
 | `CodexTruck.allow` | `truck.py` | CODEX-D2 |
 | `CodexTruck.deny` | `truck.py` | CODEX-D2 |
 | `CodexTruck.add_note` | `truck.py` | CODEX-D3 |
+| `CodexTruck.find_problem` | `truck.py` | CODEX-D4 |
+| `CodexTruck.doctor_notes` | `truck.py` | CODEX-D4 |
 | `main` | `hook.py` | CODEX-D2, CODEX-D3 |
 
 ### CODEX-D1: Install through the project setup plan
@@ -65,3 +68,12 @@ summary in its own event format. Compaction skips a fresh summary because it con
 skips unavailable data without writing notifications, handoffs, or lockfiles. Read
 individual handoffs through the CLI when more detail is needed.
 [Codex SessionStart](https://learn.chatgpt.com/docs/hooks#sessionstart)
+
+### CODEX-D4: Doctor says when hooks are off, and what it can't see
+
+Codex lets edits through when the hook doesn't run, so a guard that looks installed can do nothing.
+Doctor runs `sk8r-codex-hook --check`, and reports `hooks = false` under `[features]` in
+`.codex/config.toml`, also under its old name `codex_hooks`. Trust is kept outside the project, and
+so are the person's own Codex settings. Doctor can't check those, so it always adds a note about them.
+`[Tested: test_doctor_says_when_codex_hooks_are_off_and_mentions_trust]`
+[Codex hooks](https://learn.chatgpt.com/docs/hooks)
