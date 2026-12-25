@@ -91,8 +91,9 @@ class SettingsFile:
 
     def state_of(self, existing: bytes | None) -> str:
         """Whether sk8r's part is ready, missing, outdated or changed."""
+        wanted = self.wanted(existing)
         state = self.state(existing)
-        return OUTDATED if state == READY and self.wanted(existing) != existing else state
+        return OUTDATED if state == READY and wanted != existing else state
 
 
 InstalledFile = HookFile | SettingsFile

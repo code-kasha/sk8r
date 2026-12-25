@@ -1,10 +1,12 @@
 """
-Written by: GPT-6.2 Sol
-Reviewed by: GPT-6.3 Astra, Gemini Helium (High)
-Date: 2026-12-23
+Written by: GPT-6.2 Sol, Claude Opus 5.6
+Reviewed by: pending
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/codex.md
 """
 
-from sk8r.trucks.codex.extension import build_codex_extension
+from sk8r.trucks.codex.truck import CodexTruck
 
-__all__ = ["build_codex_extension"]
+build_codex_extension = CodexTruck().extension
+
+__all__ = ["CodexTruck", "build_codex_extension"]

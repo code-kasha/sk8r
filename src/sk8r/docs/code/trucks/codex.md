@@ -2,22 +2,28 @@
 
 `sk8r.trucks.codex` registers the opt-in `codex` extension through `sk8r.extensions`.
 It supplies a repository-local Codex hook configuration, a workflow skill, a Doctor
-check, and the standalone `sk8r-codex-hook` runner. See the [Codex setup guide](../../using/codex.md).
+check, and the standalone `sk8r-codex-hook` runner. `CodexTruck` in `truck.py` holds what differs
+from other tools, and the rest is shared: [shared.md](shared.md). See the [Codex setup guide](../../using/codex.md).
 
 ## Symbol map
 
 | Symbol | File | Decision |
 | --- | --- | --- |
-| `build_codex_extension` | `extension.py` | CODEX-D1 |
 | `HOOKS_PATH` | `config.py` | CODEX-D1 |
 | `SKILL_PATH` | `config.py` | CODEX-D1 |
 | `HOOK_COMMAND` | `config.py` | CODEX-D1 |
 | `PATCH_MATCHER` | `config.py` | CODEX-D2 |
 | `SKILL_CONTENT` | `config.py` | CODEX-D1 |
 | `merge_hooks` | `config.py` | CODEX-D1 |
-| `plan_codex_setup` | `setup.py` | CODEX-D1 |
-| `check_codex_setup` | `setup.py` | CODEX-D1 |
-| `dispatch_hook_payload` | `hook.py` | CODEX-D2, CODEX-D3 |
+| `hooks_state` | `config.py` | CODEX-D1 |
+| `CodexTruck` | `truck.py` | CODEX-D1, CODEX-D2, CODEX-D3 |
+| `CodexTruck.read_event` | `truck.py` | CODEX-D2, CODEX-D3 |
+| `CodexTruck.session_root` | `truck.py` | CODEX-D2 |
+| `CodexTruck.edited_files` | `truck.py` | CODEX-D2 |
+| `CodexTruck.model_names` | `truck.py` | CODEX-D2 |
+| `CodexTruck.allow` | `truck.py` | CODEX-D2 |
+| `CodexTruck.deny` | `truck.py` | CODEX-D2 |
+| `CodexTruck.add_note` | `truck.py` | CODEX-D3 |
 | `main` | `hook.py` | CODEX-D2, CODEX-D3 |
 
 ### CODEX-D1: Install through the project setup plan
@@ -26,9 +32,9 @@ Codex discovers `.codex/hooks.json` and repository skills under `.agents/skills/
 Setup uses the normal snapshot and plan digest checks before writing either file.
 It appends its hook groups to the existing JSON, preserves unrelated entries and their order,
 and leaves an already-installed file byte-for-byte intact. On the first merge it reserializes
-the JSON. Duplicate JSON keys, conflicting sk8r groups, and a different skill at the same path
-require manual resolution. Local mode skips the two project files.
-Doctor checks the expected definitions, skill, executable visibility on the current PATH
+the JSON. Duplicate JSON keys and conflicting sk8r groups require manual resolution. An older copy
+of the skill is replaced, and the preview says so. Local mode skips the two project files.
+Doctor checks the expected definitions, skill, that `sk8r-codex-hook --check` runs from a PATH folder
 outside the project ([`PROG-D1`](../core/programs.md)), and committed agreement. Hook loading and trust still belong to Codex.
 [Codex hooks](https://learn.chatgpt.com/docs/hooks#where-codex-looks-for-hooks) · [Codex skill discovery](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills)
 

@@ -1,7 +1,7 @@
 """
-Written by: GPT-6.2 Sol
-Reviewed by: GPT-6.3 Astra, Gemini Helium (High)
-Date: 2026-12-23
+Written by: GPT-6.2 Sol, Claude Opus 5.6
+Reviewed by: pending
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/codex.md
 """
 
@@ -83,3 +83,7 @@ def merge_hooks(existing: bytes | None) -> bytes:
     if not changed and existing is not None:
         return existing
     return (json.dumps(document, ensure_ascii=True, indent=2, allow_nan=False) + "\n").encode("utf-8")
+
+
+def hooks_state(existing: bytes | None) -> str:
+    return "ready" if existing is not None and merge_hooks(existing) == existing else "missing"

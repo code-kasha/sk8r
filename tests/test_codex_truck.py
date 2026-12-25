@@ -14,15 +14,15 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 from sk8r.core.project import Project
 from sk8r.core.setup.models import SetupContext
 from sk8r.handoff import open_handoff_service
-from sk8r.trucks.codex import build_codex_extension
-from sk8r.trucks.codex.config import HOOK_COMMAND, HOOKS_PATH, SKILL_PATH
-from sk8r.trucks.codex.hook import dispatch_hook_payload, main
-from sk8r.trucks.codex.setup import check_codex_setup, plan_codex_setup
+from sk8r.trucks.codex import CodexTruck, build_codex_extension
+from sk8r.trucks.codex.config import HOOKS_PATH, SKILL_PATH
+from sk8r.trucks.codex.hook import main
 
 _POLICY = """schema_version = 1
 
@@ -70,6 +70,16 @@ def _patch(cwd: Path, *hunks: str, model: str | None = "gpt-codex-test") -> dict
     }
 
 
+def _ask(payload: dict[str, object]) -> dict[str, Any]:
+    output = io.StringIO()
+    assert main(io.StringIO(json.dumps(payload)), output, io.StringIO(), []) == 0
+    return json.loads(output.getvalue())
+
+
+def _doctor(root: Path) -> dict[str, Any]:
+    return CodexTruck().check_setup({"project_root": root})
+
+
 def _unlink_dir(link: Path) -> None:
     if os.name == "nt":
         link.rmdir()
@@ -87,7 +97,7 @@ def _link_dir(link: Path, destination: Path) -> None:
 
 class CodexTruckTests(unittest.TestCase):
     def assert_patch(self, payload: dict[str, object], expected: str | None) -> None:
-        result = dispatch_hook_payload(payload)
+        result = _ask(payload)
         if expected is None:
             self.assertEqual(result, {})
             return
@@ -114,7 +124,7 @@ class CodexTruckTests(unittest.TestCase):
             }
             hooks_path.write_text(json.dumps(existing, separators=(",", ":")), encoding="utf-8")
 
-            self.assertEqual(plan_codex_setup(SetupContext(root, project.state_dir, mode="local")), [])
+            self.assertEqual(CodexTruck().plan_setup(SetupContext(root, project.state_dir, mode="local")), [])
             plan = project.setup.plan_setup(mode="project")
             self.assertFalse(plan.failures)
             self.assertEqual(
@@ -135,16 +145,16 @@ class CodexTruckTests(unittest.TestCase):
 
             _git(root, "add", "sk8r.toml")
             _git(root, "commit", "--no-gpg-sign", "--allow-empty", "-m", "Confirm setup policy")
-            with mock.patch("sk8r.trucks.codex.setup.find_program", return_value=HOOK_COMMAND):
-                self.assertEqual(check_codex_setup({"project_root": root}), {"status": "ok"})
+            with mock.patch.object(CodexTruck, "_check_program", return_value=None):
+                self.assertEqual(_doctor(root)["status"], "ok")
                 skill = root / SKILL_PATH
                 skill.write_bytes(skill.read_bytes().replace(b"\n", b"\r\n"))
-                self.assertEqual(check_codex_setup({"project_root": root}), {"status": "ok"})
+                self.assertEqual(_doctor(root)["status"], "ok")
             plan = project.setup.plan_setup(mode="project")
             self.assertEqual((plan.failures, [a for a in plan.actions if a.owner == "codex"]), ((), []))
             config["hooks"]["PreToolUse"][1]["matcher"] = "^wrong-tool$"
             hooks_path.write_text(json.dumps(config), encoding="utf-8")
-            self.assertEqual(check_codex_setup({"project_root": root})["status"], "broken")
+            self.assertEqual(_doctor(root)["status"], "broken")
             conflicted = project.setup.plan_setup(mode="project")
             self.assertEqual([failure.owner for failure in conflicted.failures], ["codex"])
             self.assertFalse([action for action in conflicted.actions if action.owner == "codex"])
@@ -162,7 +172,7 @@ class CodexTruckTests(unittest.TestCase):
             plan = project.setup.plan_setup(mode="project")
             self.assertEqual([failure.owner for failure in plan.failures], ["codex"])
             self.assertIn("setup size limit", plan.failures[0].reason)
-            finding = check_codex_setup({"project_root": root})
+            finding = _doctor(root)
             self.assertEqual(finding["status"], "broken")
             self.assertIn("setup size limit", finding["summary"])
             self.assertFalse([action for action in plan.actions if action.owner == "codex"])
@@ -199,7 +209,7 @@ class CodexTruckTests(unittest.TestCase):
                     self.assert_patch(payload, expected)
 
             (root / "AGENTS.md").write_text("Uncommitted changes", encoding="utf-8")
-            result = dispatch_hook_payload(_patch(root, "*** Add File: app.py", "+hello"))
+            result = _ask(_patch(root, "*** Add File: app.py", "+hello"))
             self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
 
     def test_patch_refuses_file_aliases(self) -> None:
@@ -208,7 +218,7 @@ class CodexTruckTests(unittest.TestCase):
             _init_policy(root)
             alias = root / "alias.md"
             os.link(root / "AGENTS.md", alias)
-            result = dispatch_hook_payload(_patch(root, "*** Delete File: alias.md"))
+            result = _ask(_patch(root, "*** Delete File: alias.md"))
             self.assertIn("owner-managed", result["hookSpecificOutput"]["permissionDecisionReason"])
             outside = Path(tmp).resolve().with_name(f"{Path(tmp).name}-alias")
             (root / "src" / "deep").mkdir(parents=True)
@@ -223,7 +233,7 @@ class CodexTruckTests(unittest.TestCase):
             for link in (outside, root / "loop", root / "near"):
                 _unlink_dir(link)
             with mock.patch("sk8r.core.paths.inspect_link_state", return_value=True):
-                result = dispatch_hook_payload(_patch(root, "*** Add File: linked/file.md", "+hello"))
+                result = _ask(_patch(root, "*** Add File: linked/file.md", "+hello"))
             self.assertIn("link", result["hookSpecificOutput"]["permissionDecisionReason"])
 
     def test_session_context_is_read_only_and_main_blocks_malformed_input(self) -> None:
@@ -238,15 +248,15 @@ class CodexTruckTests(unittest.TestCase):
             state_before = sorted(project.state_dir.rglob("*"))
             output = io.StringIO()
             payload = {"hook_event_name": "SessionStart", "cwd": str(root)}
-            self.assertEqual(main(io.StringIO(json.dumps(payload)), output, []), 0)
+            self.assertEqual(main(io.StringIO(json.dumps(payload)), output, argv=[]), 0)
             context = json.loads(output.getvalue())["hookSpecificOutput"]["additionalContext"]
             self.assertIn("Check the build", context)
             self.assertIn("1 open handoff", context)
-            self.assertEqual(dispatch_hook_payload({**payload, "source": "compact"}), {})
+            self.assertEqual(_ask({**payload, "source": "compact"}), {})
             self.assertEqual(sorted(project.state_dir.rglob("*")), state_before)
 
         errors = io.StringIO()
-        self.assertEqual(main(io.StringIO("{"), io.StringIO(), [], errors), 2)
+        self.assertEqual(main(io.StringIO("{"), io.StringIO(), errors, []), 2)
         self.assertIn("could not check", errors.getvalue())
 
 
