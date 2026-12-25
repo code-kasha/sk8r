@@ -23,9 +23,8 @@ def _normalize_segment(segment: str, *, case_insensitive: bool) -> str:
 
 
 def _same_rel_path(left: str, right: str) -> bool:
-    if os.name == "nt":
-        return left.casefold() == right.casefold()
-    return left == right
+    fold = os.name == "nt"
+    return _normalize_segment(left, case_insensitive=fold) == _normalize_segment(right, case_insensitive=fold)
 
 
 def _match_segments(

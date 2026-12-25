@@ -215,6 +215,16 @@ class GuardCommandsTests(unittest.TestCase):
             ):
                 with self.subTest(command=command):
                     self.assertNotEqual(self._check(command, shell="powershell"), "allow")
+        share = f"\\\\localhost\\{drive[0]}$\\"
+        for provider in ("", "FileSystem::", "filesystem::", "Microsoft.PowerShell.Core\\FileSystem::"):
+            for start in (drive, f"\\\\?\\{drive}", share, f"\\\\?\\UNC\\{share[2:]}", volume):
+                for path in (f"{start}{rest}\\sk8r.toml", f"{start}{rest}", f"{start}{rest}\\*"):
+                    for named in (f"{provider}{path}", f"{provider}{path}".replace("\\", "/")):
+                        with self.subTest(named=named):
+                            self.assertNotEqual(self._check(f"Remove-Item -Recurse '{named}'", shell="powershell"), "allow")
+            fine = f"Remove-Item -Recurse '{provider}\\\\?\\{self.repo}\\build'"
+            self.assertEqual(self._check(fine, shell="powershell"), "allow")
+        for start in (volume, f"\\\\.\\{drive}"):
             slashes = f"{start}{rest}".replace("\\", "/")
             self.assertNotEqual(self._check(f"rm -rf '{slashes}'", shell="bash"), "allow")
 

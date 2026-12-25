@@ -19,8 +19,8 @@ from sk8r.guard.commands.context import (
     is_non_fs_provider,
     normalize_shell_path,
     parts_ancestor,
+    plain_path_text,
     same_path,
-    strip_extended_prefix,
 )
 from sk8r.guard.commands.decisions import stop_decision, unclear_decision, unclear_folder_decision
 from sk8r.guard.commands.nested import (
@@ -278,7 +278,7 @@ def evaluate_command_target(
 ) -> GuardDecision | None:
     if not raw_path or not raw_path.strip() or (shell == "powershell" and is_non_fs_provider(raw_path)):
         return None
-    if is_device_path(raw_path):
+    if is_device_path(raw_path, shell=shell):
         return unclear_decision("The command names a drive in a way sk8r can't check. Use the usual path.", raw_path)
     if UNKNOWN in raw_path:
         segments = re.split(r"[\\/]+", raw_path)
@@ -292,7 +292,7 @@ def evaluate_command_target(
         if prefix_path is None:
             return unclear_folder_decision(raw_path, shell=shell)
         return _check_exact_path(prefix_path, ctx, prefix_raw, is_destination=False)
-    if any(char in (cleaned := strip_extended_prefix(raw_path.strip())) for char in GLOB_CHARS):
+    if any(char in (cleaned := plain_path_text(raw_path, shell=shell)) for char in GLOB_CHARS):
         return _check_wildcard(cleaned, cwd=cwd, shell=shell, ctx=ctx)
     normalized = normalize_shell_path(cleaned, shell=shell, cwd=cwd)
     if normalized is None:

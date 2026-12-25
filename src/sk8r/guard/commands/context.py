@@ -88,10 +88,14 @@ def strip_extended_prefix(raw: str) -> str:
     return norm[4:] if _DRIVE_PATH_RE.match(norm) else raw
 
 
-def is_device_path(raw: str) -> bool:
+def plain_path_text(raw: str, *, shell: str) -> str:
+    return strip_extended_prefix(_strip_fs_provider(raw)[0] if shell == "powershell" else raw.strip())
+
+
+def is_device_path(raw: str, *, shell: str) -> bool:
     if os.name != "nt":
         return False
-    plain = strip_extended_prefix(_strip_fs_provider(raw)[0]).replace("/", "\\")
+    plain = plain_path_text(raw, shell=shell).replace("/", "\\")
     return plain.startswith(("\\\\?\\", "\\\\.\\", "\\??\\"))
 
 
@@ -177,7 +181,7 @@ def build_protected_context(
 
 def normalize_shell_path(raw: str, *, shell: str, cwd: Path | None) -> Path | None:
     text = raw.strip()
-    if not text or is_device_path(text):
+    if not text or is_device_path(text, shell=shell):
         return None
     if shell == "powershell":
         text, is_fs = _strip_fs_provider(text)

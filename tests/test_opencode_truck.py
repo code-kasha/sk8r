@@ -122,7 +122,8 @@ class OpenCodeTruckTests(unittest.TestCase):
         )
         self.assert_denied(_write_event(root, "a.py", model={"providerID": "opencode", "id": "other"}), _MODEL_SLUG)
         self.assert_denied(_write_event(root, "a.py", model={"providerID": "opencode", "id": "deepseek"}), _MODEL_SLUG)
-        for model in (None, "", {}):
+        broken = tuple({"providerID": value, "id": _MODEL_SLUG} for value in ("", "  ", 5))
+        for model in (None, "", {}, *broken):
             self.assert_denied(_write_event(root, "a.py", model=model), "did not report the active model")
         for name in ("sk8r.toml", "AGENTS.md", ".env", "certs/dev.pem", ".git/config"):
             with self.subTest(name=name):

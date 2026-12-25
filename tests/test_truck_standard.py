@@ -112,11 +112,11 @@ def _git(cwd: Path, *args: str) -> None:
     subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
 
 
-def _project(root: Path, policy: str = _POLICY) -> Path:
+def _project(root: Path, policy: str = _POLICY, agreement: str = "AGENTS.md") -> Path:
     root.mkdir(parents=True)
     _git(root, "init")
     (root / "sk8r.toml").write_text(policy, encoding="utf-8")
-    (root / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
+    (root / agreement).write_text("# Agreement\n", encoding="utf-8")
     _git(root, "add", ".")
     _git(root, "commit", "-m", "policy")
     return root
@@ -174,6 +174,8 @@ class TruckStandardTests(unittest.TestCase):
 
     def test_every_truck_sees_both_spellings_of_an_accent(self) -> None:
         self.assert_every_truck("deny", self.root / unicodedata.normalize("NFD", "sécret.txt"))
+        inner = _project(self.root / "inner", _POLICY.replace("AGENTS.md", "règles.md"), "règles.md")
+        self.assert_every_truck("deny", inner / unicodedata.normalize("NFD", "règles.md"))
 
     def test_every_truck_accepts_a_teammates_short_name(self) -> None:
         for shown in ("The Lead's Model", "", "  "):

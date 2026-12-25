@@ -125,12 +125,14 @@ class OpenCodeTruck(EditGuard, SessionNotes, ProjectFiles):
             return (model.strip(),) if model.strip() else ()
         if not isinstance(model, dict):
             return ()
-        provider = model.get("providerID") or model.get("provider")
+        provider = model.get("providerID", model.get("provider"))
         model_id = model.get("id") or model.get("modelID")
         if not isinstance(model_id, str) or not model_id.strip():
             return ()
+        if provider is not None and not (isinstance(provider, str) and provider.strip()):
+            return ()
         name = model_id.strip()
-        if isinstance(provider, str) and provider.strip():
+        if provider is not None:
             full = f"{provider.strip()}/{name}"
             return (full,) if "/" in name else (full, name)
         return (name,)
