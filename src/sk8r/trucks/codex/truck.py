@@ -102,8 +102,8 @@ class CodexTruck(StandardTruck):
         return command if isinstance(command, str) else None
 
     def command_shells(self, event: Event) -> tuple[str, ...]:
-        """Codex names every shell tool Bash, even on Windows where PowerShell may run."""
-        return ("powershell", "bash") if sys.platform == "win32" else ("bash",)
+        """Codex names every shell tool Bash, even on Windows where PowerShell or cmd may run."""
+        return ("powershell", "bash", "cmd") if sys.platform == "win32" else ("bash",)
 
     def edited_files(self, event: Event) -> tuple[str, ...]:
         """Every file in the patch, and both ends of a move."""

@@ -9,7 +9,15 @@ from __future__ import annotations
 
 import re
 
-from sk8r.guard.commands import cmd_parse, collect, find_handler, handlers, ps_handlers, statements, wrappers
+from sk8r.guard.commands import (
+    cmd_parse,
+    collect,
+    find_handler,
+    handlers,
+    ps_handlers,
+    statements,
+    wrappers,
+)
 from sk8r.guard.commands.tokens import UNKNOWN, VARIABLE, Token, tokenize
 
 _REAL_CMD_RE = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._-]*$")
@@ -78,7 +86,7 @@ def _scan_tokens(tokens: list[Token], *, shell: str, flag_unknown_cmd: bool, dep
                 return True
     prev_cmd: list[Token] = []
     piped = False
-    for item in statements.iter_statements(tokens, powershell=ps, cmd_mode=cmd_mode):
+    for item in statements.iter_statements(tokens, powershell=ps or cmd_mode, cmd_mode=cmd_mode):
         if item.kind == "subshell":
             if not ps and not cmd_mode and prev_cmd and wrappers.check_process_input(prev_cmd, item.tokens) is not None:
                 return True

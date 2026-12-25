@@ -93,11 +93,23 @@ class CodexCommandsTests(unittest.TestCase):
                 self.assertEqual(reply["hookSpecificOutput"]["permissionDecision"], "deny")
 
         with mock.patch("sk8r.trucks.codex.truck.sys.platform", "win32"):
-            for bad in ("Remove-Item -Recurse -Force .git", "Move-Item sk8r.toml x", "unlink sk8r.toml"):
+            for bad in (
+                "Remove-Item -Recurse -Force .git",
+                "Move-Item sk8r.toml x",
+                "unlink sk8r.toml",
+                "del/q sk8r.toml",
+                "rd/s/q .git",
+                "d^el sk8r.toml",
+                "del^ sk8r.toml",
+                "del %X%",
+                "del,sk8r.toml",
+                "call del %X%",
+            ):
                 with self.subTest(win_bad=bad):
                     code, reply = self._run_cmd(bad)
                     self.assertEqual(code, 0)
                     self.assertEqual(reply["hookSpecificOutput"]["permissionDecision"], "deny")
+            self.assertEqual(self._run_cmd("del /q %TEMP%\\sk8r_temp_junk_file"), (0, {}))
         with mock.patch("sk8r.trucks.codex.truck.sys.platform", "linux"):
             self.assertEqual(self._run_cmd("unlink sk8r.toml")[1]["hookSpecificOutput"]["permissionDecision"], "deny")
             self.assertEqual(self._run_cmd("git status"), (0, {}))

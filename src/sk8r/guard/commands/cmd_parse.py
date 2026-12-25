@@ -64,6 +64,16 @@ def _read_cmd_var(text: str, at: int) -> tuple[str, int]:
     return "%", at + 1
 
 
+def _in_cmd_builtin_stmt(tokens: list[Token], parts: list[str] | None, *, quoted: bool) -> bool:
+    idx = len(tokens)
+    while idx > 0 and not (tokens[idx - 1].operator and tokens[idx - 1].text in ("\n", "&&", "||", "|", "&", "(", ")")):
+        idx -= 1
+    if idx < len(tokens):
+        first = tokens[idx]
+        return not first.operator and not first.quoted and first.text.lower() in _CMD_BUILTINS
+    return parts is not None and not quoted and "".join(parts).lower() in _CMD_BUILTINS
+
+
 def tokenize_cmd(text: str) -> list[Token]:
     cleaned = text.replace(UNKNOWN, "").replace(VARIABLE, "").replace(DEFAULT_SEP, "").replace(REQUIRED, "")
     src = cleaned.replace("\r\n", "\n").replace("\r", "\n")
@@ -119,8 +129,14 @@ def tokenize_cmd(text: str) -> list[Token]:
             finish()
             tokens.append(Token("\n", operator=True))
             at += 1
-        elif ch in " \t,;=":
+        elif ch in " \t":
             finish()
+            at += 1
+        elif ch in ",;=":
+            if _in_cmd_builtin_stmt(tokens, parts, quoted=quoted):
+                finish()
+            else:
+                add(ch)
             at += 1
         elif match := _CMD_OP_RE.match(src, at):
             if parts is not None and match[0][0].isdigit():
