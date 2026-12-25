@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
 
@@ -172,7 +172,7 @@ class ClaudeCommandsTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("sk8r.toml", err)
 
-        with mock.patch("sk8r.trucks.claude.hook.check_rule_changes", side_effect=RuntimeError("boom")):
+        with mock.patch("sk8r.trucks.shared.rule_watch.check_rule_changes", side_effect=RuntimeError("boom")):
             self.assertEqual(_run_hook(post, self.repo), (0, {}, ""))
 
         code, response, _ = _run_hook(start, self.repo)
@@ -218,7 +218,7 @@ class ClaudeCommandsTests(unittest.TestCase):
         (self.repo / SETTINGS_PATH).write_bytes(raw_legacy)
         project = Project(self.repo)
         self.assertTrue(project.connection.register(build_claude_extension()))
-        with mock.patch("sk8r.trucks.claude.setup._check_hook_command", return_value=None):
+        with mock.patch("sk8r.trucks.claude.ClaudeTruck._check_program", return_value=None):
             findings = [f for f in project.doctor.run(quick=False).findings if f.code == "claude.hooks"]
         self.assertEqual(findings[0].group, "tidy")
         self.assertIn("older version", findings[0].summary)
