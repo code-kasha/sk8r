@@ -36,6 +36,15 @@ description: Use when picking up, recording or handing off work in a project con
 """
 
 HOOK_TIMEOUT_SECONDS = 15
+_KNOWN_SESSION_MATCHERS = (
+    "^(startup|resume|clear|compact|fork)$",
+    "^(startup|resume|clear|fork)$",
+)
+
+
+def _known_session_groups() -> tuple[list[dict[str, Any]], ...]:
+    handler = {"type": "command", "command": HOOK_COMMAND, "timeout": HOOK_TIMEOUT_SECONDS}
+    return tuple([{"matcher": matcher, "hooks": [dict(handler)]}] for matcher in _KNOWN_SESSION_MATCHERS)
 
 
 def expected_groups() -> dict[str, list[dict[str, Any]]]:
@@ -79,9 +88,13 @@ def hooks_state(existing: bytes | None) -> str:
         return "missing"
     if owned == expected_groups():
         return "ready"
+    if not owned.keys() <= {"PreToolUse", "PostToolUse", "SessionStart"}:
+        return "changed"
     pre = owned.get("PreToolUse", [])
     post = owned.get("PostToolUse", [])
+    session = owned.get("SessionStart")
     has_patch = any(group.get("matcher") == PATCH_MATCHER for group in pre)
     pre_ok = bool(pre) and has_patch and all(_valid_group(g, (PATCH_MATCHER, SHELL_MATCHER)) for g in pre)
     post_ok = all(_valid_group(g, (SHELL_MATCHER,), allow_async=True) for g in post)
-    return "outdated" if pre_ok and post_ok else "changed"
+    session_ok = session in _known_session_groups()
+    return "outdated" if pre_ok and post_ok and session_ok else "changed"

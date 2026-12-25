@@ -1,6 +1,6 @@
 """
-Written by: GPT-6.2 Sol, Claude Opus 5.6
-Reviewed by: Gemini Helium (High)
+Written by: GPT-6.2 Sol, Claude Opus 5.6, Gemini 4 Neon
+Reviewed by: pending
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/codex.md
 """
@@ -156,6 +156,25 @@ class CodexSetupTests(unittest.TestCase):
         shared = {"type": "command", "command": "mine", "command_windows": HOOK_COMMAND}
         with self.assertRaisesRegex(SetupError, "another program"):
             merge_hooks(json.dumps({"hooks": {"PreToolUse": [{"hooks": [shared]}]}}).encode())
+
+        v050 = expected_groups()
+        v050["SessionStart"] = [
+            {"matcher": "^(startup|resume|clear|fork)$", "hooks": [{"type": "command", "command": HOOK_COMMAND, "timeout": 15}]}
+        ]
+        self.assertEqual(hooks_state(json.dumps({"hooks": v050}).encode()), "outdated")
+        for label, mutate in (
+            ("matcher", lambda h: h["SessionStart"][0].update(matcher="^startup$")),
+            ("timeout", lambda h: h["SessionStart"][0]["hooks"][0].update(timeout=10)),
+            ("async", lambda h: h["SessionStart"][0]["hooks"][0].update({"async": True})),
+            ("path", lambda h: h["SessionStart"][0]["hooks"][0].update(command=f"/bad/{HOOK_COMMAND}")),
+            ("extra_handler", lambda h: h["SessionStart"][0]["hooks"].append(dict(h["SessionStart"][0]["hooks"][0]))),
+            ("missing", lambda h: h.pop("SessionStart")),
+            ("unexpected_event", lambda h: h.setdefault("Stop", [{"hooks": [dict(h["SessionStart"][0]["hooks"][0])]}])),
+        ):
+            broken = expected_groups()
+            mutate(broken)
+            with self.subTest(session_change=label):
+                self.assertEqual(hooks_state(json.dumps({"hooks": broken}).encode()), "changed")
 
     def test_doctor_says_when_codex_hooks_are_off_and_mentions_trust(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
