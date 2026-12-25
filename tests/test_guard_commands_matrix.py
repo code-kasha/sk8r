@@ -133,6 +133,12 @@ class GuardCommandsMatrixTests(unittest.TestCase):
             "Remove-Item \u2018dist\u2019",
             "Remove-Item\u00a0\u2013Path:dist",
             "Write-Output \u201chello\u201d",
+            'rg "rm -rf" src',
+            'grep "rm -rf" src',
+            'egrep "rm -rf" src',
+            'fgrep "rm -rf" src',
+            'ag "rm -rf" src',
+            'ack "rm -rf" src',
         ):
             with self.subTest(ok=ok):
                 self.assertTrue(self._allowed(ok, "powershell"), f"Denied harmless PowerShell command: {ok!r}")

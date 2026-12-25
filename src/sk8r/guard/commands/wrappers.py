@@ -59,7 +59,7 @@ _PS_TEXT_CMDS = frozenset({
     "gc", "get-childitem", "gci", "dir", "ls", "get-item", "gi", "test-path",
     "join-path", "split-path", "resolve-path", "select-object", "select",
     "where-object", "where", "format-table", "format-list", "new-item", "ni",
-    "mkdir", "md", "git",
+    "mkdir", "md", "git", "rg", "grep", "egrep", "fgrep", "ag", "ack",
 })
 _BASH_ARG_DELETE_NAMES = handlers.BASH_DELETE | handlers.BASH_MOVE | frozenset({
     "remove-item", "move-item", "rename-item",
