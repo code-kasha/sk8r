@@ -264,7 +264,7 @@ class OpenCodeTruckTests(unittest.TestCase):
         context = _run_hook(context_event)[1]["context"]
         self.assertIn("Build OpenCode truck", context)
         self.assertIn("1 open handoff", context)
-        with mock.patch("sk8r.trucks.opencode.hook.session_summary", side_effect=RuntimeError("boom")):
+        with mock.patch("sk8r.trucks.shared.session_notes.session_summary", side_effect=RuntimeError("boom")):
             self.assertEqual(_run_hook(context_event), (0, {}, ""))
 
 

@@ -1,12 +1,14 @@
 """
-Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon
-Reviewed by: Gemini Helium (Medium), GPT-6.3 Astra, Claude Opus 5.6
-Date: 2026-12-24
+Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon, Claude Opus 5.6
+Reviewed by: pending
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/opencode.md
 """
 
 from __future__ import annotations
 
-from sk8r.trucks.opencode.extension import build_opencode_extension
+from sk8r.trucks.opencode.truck import OpenCodeTruck
 
-__all__ = ["build_opencode_extension"]
+build_opencode_extension = OpenCodeTruck().extension
+
+__all__ = ["OpenCodeTruck", "build_opencode_extension"]

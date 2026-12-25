@@ -1,7 +1,7 @@
 """
 Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (Medium), GPT-6.3 Astra, Claude Opus 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/opencode.md
 """
 
@@ -159,11 +159,11 @@ class OpenCodeSetupTests(unittest.TestCase):
         _git(root, "commit", "--allow-empty", "-m", "setup")
 
         def doctor(executable: str | None = "git") -> list[tuple[str, str]]:
-            with mock.patch("sk8r.trucks.opencode.setup.find_program", return_value=executable):
+            with mock.patch("sk8r.trucks.shared.project_files.find_program", return_value=executable):
                 findings = project.doctor.run(quick=False).findings
             return [(f.group, f.summary) for f in findings if f.code == "opencode.plugin"]
 
-        with mock.patch("sk8r.trucks.opencode.setup._check_hook_command", return_value=None):
+        with mock.patch("sk8r.trucks.opencode.OpenCodeTruck._check_program", return_value=None):
             self.assertEqual(doctor(), [])
             (root / "opencode.jsonc").write_text('// comment\n{"plugins": ["-sk8r",],}\n', encoding="utf-8")
             self.assertEqual(doctor()[0][0], "broken")
@@ -183,7 +183,7 @@ class OpenCodeSetupTests(unittest.TestCase):
         self.assertEqual(doctor()[0][0], "broken")
         (root / PLUGIN_PATH).write_bytes(installed)
         (root / SKILL_PATH).unlink()
-        with mock.patch("sk8r.trucks.opencode.setup._check_hook_command", return_value=None):
+        with mock.patch("sk8r.trucks.opencode.OpenCodeTruck._check_program", return_value=None):
             self.assertEqual(doctor()[0][0], "tidy")
         (root / PLUGIN_PATH).unlink()
         self.assertEqual(doctor()[0][0], "tidy")

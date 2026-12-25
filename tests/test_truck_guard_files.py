@@ -7,22 +7,25 @@ Docs: src/sk8r/docs/code/guard.md
 
 from __future__ import annotations
 
+import io
+import json
 import os
 import subprocess
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
 from sk8r.trucks.antigravity import config as antigravity
-from sk8r.trucks.antigravity.hook import handle_pre_tool_use as antigravity_check
+from sk8r.trucks.antigravity.hook import main as antigravity_main
 from sk8r.trucks.claude import config as claude
-from sk8r.trucks.claude.hook import handle_pre_tool_use as claude_check
+from sk8r.trucks.claude.hook import main as claude_main
 from sk8r.trucks.codex import config as codex
-from sk8r.trucks.codex.hook import dispatch_hook_payload as codex_check
+from sk8r.trucks.codex.hook import main as codex_main
 from sk8r.trucks.opencode import config as opencode
-from sk8r.trucks.opencode.hook import handle_tool_execute_before as opencode_check
+from sk8r.trucks.opencode.hook import main as opencode_main
 from sk8r.trucks.shared.protected_files import GUARD_FILES
 
 _MODEL = "test-model"
@@ -48,6 +51,15 @@ def _git(cwd: Path, *args: str) -> None:
     subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
 
 
+def _ask(main: Callable[..., int], payload: dict[str, Any]) -> str:
+    out = io.StringIO()
+    if main(stdin=io.StringIO(json.dumps(payload)), stdout=out, argv=[]) != 0:
+        return "failed"
+    answer = json.loads(out.getvalue())
+    details = answer.get("hookSpecificOutput", answer)
+    return details.get("permissionDecision") or details.get("decision") or "allow"
+
+
 class TruckGuardFileTests(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -67,33 +79,20 @@ class TruckGuardFileTests(unittest.TestCase):
     def _antigravity(self, relative: str, model: str = _MODEL) -> str:
         call = {"name": "write_to_file", "args": {"TargetFile": str(self.root / relative)}}
         root = str(self.root)
-        return antigravity_check({"workspacePaths": [root], "cwd": root, "modelName": model, "toolCall": call})["decision"]
+        payload = {"hookEventName": "PreToolUse", "workspacePaths": [root], "cwd": root, "modelName": model}
+        return _ask(antigravity_main, {**payload, "toolCall": call})
 
     def _decisions(self, relative: str) -> dict[str, str]:
         root, path = str(self.root), str(self.root / relative)
         patch = f"*** Begin Patch\n*** Update File: {relative}\n@@\n-a\n+b\n*** End Patch"
-        hooks: dict[str, dict[str, Any]] = {
-            "claude": claude_check(
-                {"tool_name": "Write", "tool_input": {"file_path": path}, "cwd": root, "model": _MODEL}
-            ),
-            "codex": codex_check(
-                {
-                    "hook_event_name": "PreToolUse",
-                    "tool_name": "apply_patch",
-                    "tool_input": {"command": patch},
-                    "cwd": root,
-                    "model": _MODEL,
-                }
-            ),
-            "opencode": opencode_check(
-                {"tool": "write", "input": {"filePath": path}, "cwd": root, "worktree": root, "model": _MODEL}
-            ),
+        common = {"hook_event_name": "PreToolUse", "cwd": root, "model": _MODEL}
+        opencode_event = {"event": "tool.execute.before", "cwd": root, "worktree": root, "model": _MODEL}
+        return {
+            "antigravity": self._antigravity(relative),
+            "claude": _ask(claude_main, {**common, "tool_name": "Write", "tool_input": {"file_path": path}}),
+            "codex": _ask(codex_main, {**common, "tool_name": "apply_patch", "tool_input": {"command": patch}}),
+            "opencode": _ask(opencode_main, {**opencode_event, "tool": "write", "input": {"filePath": path}}),
         }
-        found = {"antigravity": self._antigravity(relative)}
-        for name, answer in hooks.items():
-            details = answer.get("hookSpecificOutput", answer)
-            found[name] = details.get("permissionDecision") or details.get("decision") or "allow"
-        return found
 
     def test_antigravity_denies_hard_links_to_protected_files(self) -> None:
         plugin = self.root / antigravity.PLUGIN_HOOKS_REL

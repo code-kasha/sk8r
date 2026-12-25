@@ -6,7 +6,7 @@
 
 Verified against **OpenCode `v2.6.7`** on 2026-12-24 using only OpenCode's official documented [plugins](https://opencode.ai/docs/plugins), [tools](https://opencode.ai/docs/tools), [skills](https://opencode.ai/docs/skills), and [configuration](https://opencode.ai/docs/config) surfaces, and checked against [opencode.ai/legal](https://opencode.ai/legal) (open-source local CLI; no private endpoints, no credential collection, no network calls).
 
-**Layout:** `config.py` (paths, JS plugin template, skill text), `hook.py` (the `sk8r-opencode-hook` runner), `setup.py` (setup plan and Doctor check), `extension.py` (registration). The file-edit check itself is shared by all trucks: [shared.md](shared.md).
+**Layout:** `config.py` (paths, JS plugin template, skill text), `truck.py` (`OpenCodeTruck`, everything that differs from other tools), `doctor.py` (OpenCode settings that switch the plugin off), `hook.py` (starts the `sk8r-opencode-hook` program). The rest is shared by all trucks: [shared.md](shared.md).
 
 ## Minimal runnable example
 
@@ -35,19 +35,22 @@ print(connection.run_command("opencode-info", ()))
 | `PROTECTED_FILES` | `config.py` | OPENCODE-D3 |
 | `PLUGIN_CONTENT` | `config.py` | OPENCODE-D1, OPENCODE-D2, Q1 |
 | `SKILL_CONTENT` | `config.py` | OPENCODE-D1, Q3 |
-| `is_current_asset` | `config.py` | OPENCODE-D1, Q3 |
-| `handle_tool_execute_before` | `hook.py` | OPENCODE-D2, OPENCODE-D3, Q1 |
-| `handle_session_context` | `hook.py` | OPENCODE-D4 |
+| `OpenCodeTruck` | `truck.py` | OPENCODE-D1, OPENCODE-D2, OPENCODE-D3 |
+| `OpenCodeTruck.read_event` | `truck.py` | OPENCODE-D3, Q1 |
+| `OpenCodeTruck.edited_files` | `truck.py` | OPENCODE-D3 |
+| `OpenCodeTruck.model_names` | `truck.py` | OPENCODE-D3, Q1 |
+| `OpenCodeTruck.allow` | `truck.py` | OPENCODE-D3 |
+| `OpenCodeTruck.deny` | `truck.py` | OPENCODE-D3 |
+| `OpenCodeTruck.add_note` | `truck.py` | OPENCODE-D4 |
+| `OpenCodeTruck.find_problem` | `truck.py` | OPENCODE-D2 |
+| `find_disabled_plugin` | `doctor.py` | OPENCODE-D2 |
 | `main` | `hook.py` | OPENCODE-D2, Q2 |
-| `plan_opencode_setup` | `setup.py` | OPENCODE-D1 |
-| `check_opencode_setup` | `setup.py` | OPENCODE-D1, OPENCODE-D2 |
-| `build_opencode_extension` | `extension.py` | OPENCODE-D1 |
 
 ## Conscious decisions
 
 ### OPENCODE-D1: Install a zero-dependency local V2 plugin without editing `opencode.json`
 
-- **Where:** `config.py`, `setup.py`, `extension.py`.
+- **Where:** `config.py`, `truck.py`.
 - **Problem:** OpenCode v2 supports both JSON and JSONC (`opencode.json` / `opencode.jsonc`) with comments and trailing commas that a naive JSON rewrite could corrupt, and OpenCode v2.6.7 rejects legacy V1 plugin exports.
 - **Chosen design:** OpenCode v2 automatically discovers `.opencode/plugins/*.js` files exporting a default `{ id, setup(ctx) }` object, and natively discovers `.opencode/skills/sk8r/SKILL.md`. Setup writes only those two files in project mode, keeping any user `opencode.json` or `opencode.jsonc` byte-for-byte untouched. Local mode (`--mode local`) writes no project files. `[Tested: test_opencode_setup_and_doctor_verify_plugin_and_policy]`
 - **Ruled out:** Rewriting `opencode.json` / `opencode.jsonc` or adding a `package.json` dependency on `@opencode/plugin`.
@@ -55,7 +58,7 @@ print(connection.run_command("opencode-info", ()))
 
 ### OPENCODE-D2: Fail closed when the write check cannot run
 
-- **Where:** `config.py` (`PLUGIN_CONTENT`), `hook.py` (`main`), `setup.py` (`check_opencode_setup`).
+- **Where:** `config.py` (`PLUGIN_CONTENT`), `hook.py` (`main`), `doctor.py` (`find_disabled_plugin`).
 - **Problem:** A missing `sk8r-opencode-hook` binary, timeout, crash, or invalid JSON must not let file edits pass silently.
 - **Chosen design:** The JS shim looks for `sk8r-opencode-hook` on `PATH` outside the project, by the same rules as [`PROG-D1`](../core/programs.md), and spawns it by its full path asynchronously with `execFile` (15s timeout, 1 MiB buffer, UTF-8 stdin/stdout, slimmed input containing only path/patch/edit-target fields) and throws an `Error` on any spawn error, timeout, non-zero exit, malformed JSON, or missing `"allow"` decision. `main()` exits `2` on unexpected write-check errors. Doctor reports `broken` when the plugin differs from the template, when project `opencode.json`/`opencode.jsonc` disables `-sk8r`/`-*` or another plugin shadows `id: "sk8r"`, when `sk8r-opencode-hook --check` fails, or when the committed policy is not ready. `[Tested: test_opencode_hook_fails_closed_for_writes_and_silent_for_session]` `[Tested: test_opencode_setup_and_doctor_verify_plugin_and_policy]` `[Tested: test_opencode_js_plugin_contract_under_node]` `[Tested: test_opencode_plugin_skips_a_hook_program_from_the_project]`
 - **Ruled out:** Failing open with a warning.
@@ -63,15 +66,15 @@ print(connection.run_command("opencode-info", ()))
 
 ### OPENCODE-D3: Guard file-editing tools without skipping OpenCode permissions
 
-- **Where:** `hook.py` (`handle_tool_execute_before`), and the shared check in `trucks/shared/` ([shared.md](shared.md)).
+- **Where:** `truck.py` (`OpenCodeTruck`), and the shared check in `trucks/shared/` ([shared.md](shared.md)).
 - **Problem:** OpenCode v2.6.7 exposes `write`, `edit`, and `patch` (all under the `edit` permission umbrella), and other versions or models may use `apply_patch` or `multiedit`.
-- **Chosen design:** `ctx.tool.hook("execute.before", ...)` intercepts `WRITE_TOOLS` (case-insensitive) and any tool with `info.options.permission === "edit"`. Passing checks return normally without altering OpenCode's own permission prompts (`allow`/`ask`/`deny`). Denied checks throw `new Error("sk8r: ...")`, which stops the tool before it writes. The hook checks active teammate `model` values (matching `providerID/id` or explicitly configured bare `id`, never teammate table keys alone), validates every declared path across `path`/`filePath`/`file_path` and `multiedit` `edits` entries (entries without a path inherit a valid top-level path and fail closed if none is present), rejects ambiguous leading/trailing whitespace, bare `\r`, or BOM in patch targets, checks `sk8r.guard` policy paths, owner-managed `sk8r.toml` and agreement files, and OpenCode guard/config paths at any depth (`.opencode/plugin/`, `.opencode/plugins/`, `.opencode/skills/sk8r/`, `opencode.json`, `opencode.jsonc`), the guard files of the other tools (GUARD-D7 in [guard.md](../guard.md)), and rejects hard-linked or non-regular write targets, symlinks, junctions, relative `..` escapes, and ambiguous Windows names. `[Tested: test_opencode_hook_checks_tools_models_and_protected_paths]` `[Tested: test_opencode_hook_checks_patch_and_multiedit_targets]` `[Tested: test_opencode_hook_denies_links_and_unverifiable_targets]`
+- **Chosen design:** `ctx.tool.hook("execute.before", ...)` intercepts `WRITE_TOOLS` (case-insensitive) and any tool with `info.options.permission === "edit"`, also when that tool has no name. Passing checks return normally without altering OpenCode's own permission prompts (`allow`/`ask`/`deny`). Denied checks throw `new Error("sk8r: ...")`, which stops the tool before it writes. The hook checks active teammate `model` values (matching `providerID/id` or explicitly configured bare `id`, never teammate table keys alone), validates every declared path across `path`/`filePath`/`file_path` and `multiedit` `edits` entries (entries without a path inherit a valid top-level path and fail closed if none is present), rejects ambiguous leading/trailing whitespace, bare `\r`, or BOM in patch targets, checks `sk8r.guard` policy paths, owner-managed `sk8r.toml` and agreement files, and OpenCode guard/config paths at any depth (`.opencode/plugin/`, `.opencode/plugins/`, `.opencode/skills/sk8r/`, `opencode.json`, `opencode.jsonc`), the guard files of the other tools (GUARD-D7 in [guard.md](../guard.md)), and rejects hard-linked or non-regular write targets, symlinks, junctions, relative `..` escapes, and ambiguous Windows names. `[Tested: test_opencode_hook_checks_tools_models_and_protected_paths]` `[Tested: test_opencode_hook_checks_patch_and_multiedit_targets]` `[Tested: test_opencode_hook_denies_links_and_unverifiable_targets]`
 - **Ruled out:** Auto-approving through `ctx.permission` or parsing shell commands.
 - **Limits & failure modes:** Shell commands (`shell`), MCP tools without `permission: "edit"`, direct file writes outside `edit` tools (`generate_image`, `generate_video`, or `Bun.write` under `full_codemode`), global `~/.config/opencode/` config/plugins, and external processes are outside this guard. Under OpenCode's `machines` flag, `cd` can change relative path resolution relative to `ctx.location.directory`. Tools with `permission: "edit"` that do not pass a file path (such as `worktree_remove`) are denied conservatively. POSIX-style `/c/...` or `/mnt/c/...` paths are rejected on native Windows.
 
 ### OPENCODE-D4: Inject read-only session context on startup and after compaction
 
-- **Where:** `config.py` (`PLUGIN_CONTENT`), `hook.py` (`handle_session_context`).
+- **Where:** `config.py` (`PLUGIN_CONTENT`), `truck.py` (`OpenCodeTruck.add_note`).
 - **Chosen design:** `ctx.session.hook("context", ...)` calls `sk8r-opencode-hook` once per session to fetch the shared bounded Pulse and open-handoff summary from `sk8r.trucks.shared.session_summary.session_summary` and appends it to `event.system` as reference text. `ctx.session.hook("compaction", ...)` clears the cached summary for that session so the next turn after compaction refreshes it. All context errors fail silently without caching an empty result so sessions are never blocked. `[Tested: test_opencode_hook_fails_closed_for_writes_and_silent_for_session]` `[Tested: test_opencode_js_plugin_contract_under_node]`
 - **Ruled out:** Duplicating Pulse/handoff parsing or mutating session storage on startup.
 - **Limits & failure modes:** Context injection depends on `event.system` being a mutable array in OpenCode v2's `session.context` hook.
@@ -80,6 +83,6 @@ print(connection.run_command("opencode-info", ()))
 
 | ID | Symbol | Quirk | Why |
 | --- | --- | --- | --- |
-| Q1 | `PLUGIN_CONTENT`, `handle_tool_execute_before` | Active model is cached during `session.context` and forwarded to `tool.execute.before` | OpenCode v2.6.7 provides `event.model` (`{ providerID, id, variant }`) in `session.context`, not directly on `tool.execute.before` |
+| Q1 | `PLUGIN_CONTENT`, `OpenCodeTruck.model_names` | Active model is cached during `session.context` and forwarded to `tool.execute.before` | OpenCode v2.6.7 provides `event.model` (`{ providerID, id, variant }`) in `session.context`, not directly on `tool.execute.before` |
 | Q2 | `main` | Reads stdin as raw UTF-8 bytes | Prevents Windows code-page corruption of non-ASCII file paths |
-| Q3 | `SKILL_CONTENT`, `is_current_asset` | CRLF and LF copies both count as current | Git on Windows may check out committed `.js` and `.md` files with CRLF line endings |
+| Q3 | `SKILL_CONTENT`, `PLUGIN_CONTENT` | CRLF and LF copies both count as current | Git on Windows may check out committed `.js` and `.md` files with CRLF line endings |

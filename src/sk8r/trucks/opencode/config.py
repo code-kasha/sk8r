@@ -1,7 +1,7 @@
 """
 Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (Medium), GPT-6.3 Astra, Claude Opus 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/opencode.md
 """
 
@@ -269,9 +269,3 @@ description: Use when picking up, recording or handing off work in a project con
 - Use `sk8r --ext opencode doctor` to check setup, and `sk8r undo preview` for
   writes recorded by sk8r.
 """
-
-
-def is_current_asset(data: bytes | None, expected: bytes) -> bool:
-    if data is None:
-        return False
-    return data.replace(b"\r\n", b"\n") == expected.replace(b"\r\n", b"\n")

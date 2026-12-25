@@ -52,3 +52,9 @@ class Reply:
 
 class Blocked(Sk8rError):
     """Raise this while reading an event to block the action with your own words."""
+
+
+def find_moment(moments: dict[str, Moment], name: object) -> Moment:
+    if not isinstance(name, str) or name not in moments:
+        raise Sk8rError(f"unexpected hook event {name!r}")
+    return moments[name]

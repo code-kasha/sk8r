@@ -8,7 +8,7 @@ Docs: src/sk8r/docs/code/trucks/shared.md
 from sk8r.trucks.shared.base import BaseTruck
 from sk8r.trucks.shared.command_guard import CommandGuard
 from sk8r.trucks.shared.edit_guard import EditGuard
-from sk8r.trucks.shared.events import Blocked, Event, Moment, Reply
+from sk8r.trucks.shared.events import Blocked, Event, Moment, Reply, find_moment
 from sk8r.trucks.shared.installed_files import HookFile, SettingsFile, SkillFile
 from sk8r.trucks.shared.project_files import ProjectFiles
 from sk8r.trucks.shared.rule_watch import RuleWatch
@@ -30,4 +30,5 @@ __all__ = [
     "SettingsFile",
     "SkillFile",
     "StandardTruck",
+    "find_moment",
 ]

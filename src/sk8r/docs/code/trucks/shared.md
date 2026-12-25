@@ -44,6 +44,7 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 | `Event` | `events.py` | TRUCK-D8 |
 | `Reply` | `events.py` | TRUCK-D8 |
 | `Blocked` | `events.py` | TRUCK-D8 |
+| `find_moment` | `events.py` | TRUCK-D10 |
 | `BaseTruck` | `base.py` | TRUCK-D8, TRUCK-D9 |
 | `BaseTruck.hook_command` | `base.py` | TRUCK-D8 |
 | `BaseTruck.read_event` | `base.py` | TRUCK-D8 |
