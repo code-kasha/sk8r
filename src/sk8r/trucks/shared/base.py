@@ -1,6 +1,6 @@
 """
-Written by: Claude Opus 5.6
-Reviewed by: Gemini Helium (High), Grok 4.5
+Written by: Claude Opus 5.6, Gemini 4 Neon
+Reviewed by: pending
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/shared.md
 """
@@ -11,11 +11,9 @@ import json
 import sys
 from abc import ABC, abstractmethod
 from contextlib import suppress
-from inspect import getattr_static
 from pathlib import Path
 from typing import Any, BinaryIO, ClassVar, Self, TextIO, final
 
-from sk8r.core.records.models import sanitize_display_text
 from sk8r.trucks.shared.events import Blocked, Event, Moment, Reply, is_list_of
 from sk8r.trucks.shared.targets import find_session_root
 from sk8r.trucks.shared.writes import Refusal
@@ -61,11 +59,13 @@ class BaseTruck(ABC):
         super().__init_subclass__(**kwargs)
         for owner in cls.__mro__:
             for name, value in vars(owner).items():
-                if getattr(value, "__final__", False) and getattr_static(cls, name) is not value:
-                    raise TypeError(
-                        f"{cls.__name__} can't replace `{owner.__name__}.{name}()`, because every truck "
-                        "shares that check. Use `also_refuse()` to add a stricter rule."
-                    )
+                if getattr(value, "__final__", False):
+                    found = next((vars(base)[name] for base in cls.__mro__ if name in vars(base)), None)
+                    if found is not value:
+                        raise TypeError(
+                            f"{cls.__name__} can't replace `{owner.__name__}.{name}()`, because every truck "
+                            "shares that check. Use `also_refuse()` to add a stricter rule."
+                        )
 
     def __new__(cls) -> Self:
         """Name everything that is still missing, in one message."""
@@ -121,6 +121,8 @@ class BaseTruck(ABC):
     @final
     def clean_reason(self, text: str) -> str:
         """A reason that is safe to show: one short text, without control characters."""
+        from sk8r.core.records.models import sanitize_display_text
+
         clean = sanitize_display_text(text)[: self.max_reason_chars]
         return f"sk8r: {clean or 'action denied.'}"
 

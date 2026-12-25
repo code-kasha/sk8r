@@ -8,7 +8,6 @@ Docs: src/sk8r/docs/code/trucks/codex.md
 from __future__ import annotations
 
 import sys
-import tomllib
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -144,6 +143,8 @@ class CodexTruck(StandardTruck):
 
     def find_problem(self, root: Path) -> dict[str, str] | None:
         """Codex can switch all hooks off in its project settings."""
+        import tomllib
+
         raw = read_installed(root, CONFIG_PATH)[1]
         try:
             features = tomllib.loads((raw or b"").decode("utf-8")).get("features")

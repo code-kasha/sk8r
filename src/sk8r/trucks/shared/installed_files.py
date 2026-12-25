@@ -10,10 +10,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from sk8r.core.errors import ConcurrentChangeError, SetupError
 from sk8r.core.paths import resolve_project_path
-from sk8r.core.safewrite.snapshot import FileSnapshot, sha256_bytes, snapshot_file
+
+if TYPE_CHECKING:
+    from sk8r.core.safewrite.snapshot import FileSnapshot
 
 MAX_FILE_BYTES = 1024 * 1024
 READY = "ready"
@@ -23,6 +26,8 @@ CHANGED = "changed"
 
 
 def read_installed(root: Path, relative_path: str) -> tuple[FileSnapshot, bytes | None]:
+    from sk8r.core.safewrite.snapshot import sha256_bytes, snapshot_file
+
     path = resolve_project_path(root, relative_path)
     snapshot = snapshot_file(path, include_hash=False)
     if not snapshot.exists:
@@ -59,6 +64,8 @@ class HookFile:
         normalized = existing.replace(b"\r\n", b"\n")
         if normalized == self.content.replace(b"\r\n", b"\n"):
             return READY
+        from sk8r.core.safewrite.snapshot import sha256_bytes
+
         return OUTDATED if sha256_bytes(normalized) in self.previous_hashes else CHANGED
 
 

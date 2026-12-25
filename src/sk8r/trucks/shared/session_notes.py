@@ -1,19 +1,19 @@
 """
-Written by: Claude Opus 5.6
-Reviewed by: Gemini Helium (High)
+Written by: Claude Opus 5.6, Gemini 4 Neon
+Reviewed by: pending
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/shared.md
 """
 
 from __future__ import annotations
 
+import sys
 from abc import abstractmethod
-from typing import ClassVar, final
+from typing import Any, ClassVar, final
 
 from sk8r.core.errors import Sk8rError
 from sk8r.trucks.shared.base import BaseTruck
 from sk8r.trucks.shared.events import Event, Reply
-from sk8r.trucks.shared.session_summary import session_summary
 
 
 class SessionNotes(BaseTruck):
@@ -29,7 +29,16 @@ class SessionNotes(BaseTruck):
     def _project_note(self, event: Event) -> str:
         try:
             root = self.session_root(event)
-            summary = session_summary(root) if root is not None else ""
+            summary = sys.modules[__name__].session_summary(root) if root is not None else ""
         except (Sk8rError, OSError, ValueError):
             return ""
         return f"{self.note_intro}{summary}" if summary else ""
+
+
+def __getattr__(name: str) -> Any:
+    if name == "session_summary":
+        from sk8r.trucks.shared.session_summary import session_summary
+
+        globals()[name] = session_summary
+        return session_summary
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -1,23 +1,24 @@
 """
-Written by: Claude Opus 5.6
-Reviewed by: Gemini Helium (High), Grok 4.5
+Written by: Claude Opus 5.6, Gemini 4 Neon
+Reviewed by: pending
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/shared.md
 """
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from sk8r.core.errors import UnsafePathError
-from sk8r.guard.baseline import format_leads
-from sk8r.guard.models import AgentPolicy
-from sk8r.guard.policy.loader import load_agent_policy
-from sk8r.guard.policy.paths import evaluate_target_path
 from sk8r.trucks.shared.protected_files import is_guard_file, is_same_file
 from sk8r.trucks.shared.targets import WriteTarget, assert_single_regular_file
+
+if TYPE_CHECKING:
+    from sk8r.guard.models import AgentPolicy
 
 
 @dataclass(frozen=True)
@@ -60,12 +61,12 @@ def _refuse_model(policy: AgentPolicy, claim: ModelClaim) -> Refusal | None:
         return None
     return Refusal(
         f"{claim.names[0]} has no active agreement entry in sk8r.toml.",
-        f"Stop writing. Send a read-only proposal or draft to {format_leads(policy.leads)}.",
+        f"Stop writing. Send a read-only proposal or draft to {sys.modules[__name__].format_leads(policy.leads)}.",
     )
 
 
 def _refuse_path(policy: AgentPolicy, target: WriteTarget, own_files: tuple[str, ...]) -> Refusal | None:
-    _, issue = evaluate_target_path(policy, target.relative_path)
+    _, issue = sys.modules[__name__].evaluate_target_path(policy, target.relative_path)
     if issue is not None:
         return Refusal(issue.reason, issue.next_step)
     for protected in ("sk8r.toml", policy.agreement):
@@ -87,11 +88,12 @@ def _refuse_path(policy: AgentPolicy, target: WriteTarget, own_files: tuple[str,
 def refuse_writes(
     targets: Iterable[WriteTarget], claim: ModelClaim, *, own_files: tuple[str, ...] = ()
 ) -> Refusal | None:
+    load_policy = sys.modules[__name__].load_agent_policy
     policies: dict[Path, AgentPolicy] = {}
     for target in targets:
         policy = policies.get(target.root)
         if policy is None:
-            policy, issue = load_agent_policy(target.root)
+            policy, issue = load_policy(target.root)
             if policy is None:
                 assert issue is not None
                 return Refusal(issue.reason, issue.next_step)
@@ -100,3 +102,22 @@ def refuse_writes(
         if refusal is not None:
             return refusal
     return None
+
+
+def __getattr__(name: str) -> Any:
+    if name == "format_leads":
+        from sk8r.guard.baseline import format_leads
+
+        globals()[name] = format_leads
+        return format_leads
+    if name == "load_agent_policy":
+        from sk8r.guard.policy.loader import load_agent_policy
+
+        globals()[name] = load_agent_policy
+        return load_agent_policy
+    if name == "evaluate_target_path":
+        from sk8r.guard.policy.paths import evaluate_target_path
+
+        globals()[name] = evaluate_target_path
+        return evaluate_target_path
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

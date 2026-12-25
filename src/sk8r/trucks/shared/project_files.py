@@ -1,30 +1,18 @@
 """
-Written by: Claude Opus 5.6
-Reviewed by: Gemini Helium (High), Grok 4.5
+Written by: Claude Opus 5.6, Gemini 4 Neon
+Reviewed by: pending
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/shared.md
 """
 
 from __future__ import annotations
 
-import subprocess
+import sys
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
-from sk8r.core.connection.models import (
-    EXTENSION_API_VERSION,
-    CheckSpec,
-    CommandSpec,
-    Extension,
-    GuideTopic,
-)
 from sk8r.core.errors import Sk8rError
-from sk8r.core.programs import find_program
-from sk8r.core.setup.models import PlannedAction, SetupContext, SetupStep
-from sk8r.guard import check_guard
 from sk8r.trucks.shared.base import BaseTruck
-from sk8r.trucks.shared.coverage import missing_checks, promise_lines
-from sk8r.trucks.shared.edit_guard import EditGuard
 from sk8r.trucks.shared.installed_files import (
     CHANGED,
     MISSING,
@@ -33,6 +21,10 @@ from sk8r.trucks.shared.installed_files import (
     InstalledFile,
     read_installed,
 )
+
+if TYPE_CHECKING:
+    from sk8r.core.connection.models import Extension
+    from sk8r.core.setup.models import PlannedAction, SetupContext
 
 
 class ProjectFiles(BaseTruck):
@@ -65,6 +57,9 @@ class ProjectFiles(BaseTruck):
 
     def plan_setup(self, ctx: SetupContext) -> list[PlannedAction]:
         """What setup would write. Nothing is written here."""
+        from sk8r.core.setup.models import PlannedAction
+        from sk8r.trucks.shared.coverage import promise_lines
+
         if ctx.mode == "local":
             return []
         found = [(file, *read_installed(ctx.project_root, file.path)) for file in self.files]
@@ -90,6 +85,8 @@ class ProjectFiles(BaseTruck):
 
     def check_setup(self, context: dict[str, Any]) -> dict[str, Any]:
         """Doctor's check: the files, the hook program and the agreement."""
+        from sk8r.trucks.shared.coverage import missing_checks
+
         raw_root = context.get("project_root")
         if not isinstance(raw_root, (str, Path)):
             return self.broken("Doctor did not supply a project root.", self.files[0].path)
@@ -111,6 +108,16 @@ class ProjectFiles(BaseTruck):
 
     def extension(self) -> Extension:
         """Everything sk8r needs to offer this truck as `--ext <name>`."""
+        from sk8r.core.connection.models import (
+            EXTENSION_API_VERSION,
+            CheckSpec,
+            CommandSpec,
+            Extension,
+            GuideTopic,
+        )
+        from sk8r.core.setup.models import SetupStep
+        from sk8r.trucks.shared.coverage import promise_lines
+
         step = f"{self.name}.{self.setup_id}"
         paths = " and ".join(f"`{file.path}`" for file in self.files)
         how_to = (
@@ -168,22 +175,26 @@ class ProjectFiles(BaseTruck):
         return None
 
     def _check_program(self, root: Path) -> dict[str, str] | None:
+        mod = sys.modules[__name__]
+        subproc = mod.subprocess
         command, path = self.hook_command, self.files[0].path
         hint = f"Install sk8r so `{command} --check` works in the shell that starts {self.title}."
-        program = find_program(command, project=root)
+        program = mod.find_program(command, project=root)
         if program is None:
             return self.broken(
                 f"`{command}` is not on PATH outside this project, and {self.title} needs it.", path, hint
             )
         try:
-            probe = subprocess.run([program, "--check"], capture_output=True, timeout=5, check=False)
+            probe = subproc.run([program, "--check"], capture_output=True, timeout=5, check=False)
             failure = "" if probe.returncode == 0 else f"exit code {probe.returncode}"
-        except (OSError, subprocess.TimeoutExpired) as error:
+        except (OSError, subproc.TimeoutExpired) as error:
             failure = str(error)
         return self.broken(f"`{command} --check` failed: {failure}", path, hint) if failure else None
 
     def _check_agreement(self, root: Path) -> dict[str, str] | None:
-        policy = check_guard(root) if isinstance(self, EditGuard) else None
+        from sk8r.trucks.shared.edit_guard import EditGuard
+
+        policy = sys.modules[__name__].check_guard(root) if isinstance(self, EditGuard) else None
         if policy is None or policy.allowed:
             return None
         return self.broken(
@@ -191,3 +202,22 @@ class ProjectFiles(BaseTruck):
             policy.agreement_path or "sk8r.toml",
             policy.next_step or "Commit valid sk8r.toml and agreement files.",
         )
+
+
+def __getattr__(name: str) -> Any:
+    if name == "subprocess":
+        import subprocess
+
+        globals()[name] = subprocess
+        return subprocess
+    if name == "find_program":
+        from sk8r.core.programs import find_program
+
+        globals()[name] = find_program
+        return find_program
+    if name == "check_guard":
+        from sk8r.guard import check_guard
+
+        globals()[name] = check_guard
+        return check_guard
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

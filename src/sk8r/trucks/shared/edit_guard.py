@@ -1,20 +1,20 @@
 """
-Written by: Claude Opus 5.6
-Reviewed by: Gemini Helium (High), Grok 4.5
+Written by: Claude Opus 5.6, Gemini 4 Neon
+Reviewed by: pending
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/shared.md
 """
 
 from __future__ import annotations
 
+import sys
 from abc import abstractmethod
 from typing import Any, ClassVar, final
 
 from sk8r.core.errors import UnsafePathError
 from sk8r.trucks.shared.base import BaseTruck
 from sk8r.trucks.shared.events import Blocked, Event, is_list_of
-from sk8r.trucks.shared.targets import resolve_write_target
-from sk8r.trucks.shared.writes import ModelClaim, Refusal, refuse_writes
+from sk8r.trucks.shared.writes import Refusal
 
 _NO_FILE = "could not identify the target file of this write."
 _NOT_ONE_FILE = "could not identify an unambiguous target file path for this write tool call."
@@ -71,6 +71,11 @@ class EditGuard(BaseTruck):
 
     @final
     def _refuse_edit(self, event: Event) -> Refusal | None:
+        mod = sys.modules[__name__]
+        resolve_write_target = mod.resolve_write_target
+        model_claim = mod.ModelClaim
+        refuse_writes = mod.refuse_writes
+
         no_target = Refusal(_NOT_ONE_FILE if self.one_file_per_edit else _NO_FILE)
         cwd = event.cwd if self.accepts_relative_paths else None
         try:
@@ -89,9 +94,24 @@ class EditGuard(BaseTruck):
         targets = [target for target in found if target is not None]
         if self.one_file_per_edit and len({target.path for target in targets}) + found.count(None) != 1:
             return no_target
-        claim = ModelClaim(
+        claim = model_claim(
             _names("model_names", self.model_names(event)),
             self.missing_model,
             is_auto=self.is_auto_model(event),
         )
         return refuse_writes(targets, claim, own_files=self._own_files())
+
+
+def __getattr__(name: str) -> Any:
+    if name == "resolve_write_target":
+        from sk8r.trucks.shared.targets import resolve_write_target
+
+        globals()[name] = resolve_write_target
+        return resolve_write_target
+    if name in ("ModelClaim", "refuse_writes"):
+        from sk8r.trucks.shared import writes
+
+        value = getattr(writes, name)
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

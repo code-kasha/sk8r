@@ -8,13 +8,12 @@ Docs: src/sk8r/docs/code/trucks/shared.md
 from __future__ import annotations
 
 import os
+import sys
 from abc import abstractmethod
 from pathlib import Path
 from typing import Any, ClassVar, final
 
 from sk8r.core.errors import UnsafePathError
-from sk8r.guard.commands import check_command, has_risky_command
-from sk8r.guard.commands.context import same_path
 from sk8r.trucks.shared.base import BaseTruck
 from sk8r.trucks.shared.events import Blocked, Event, is_list_of
 from sk8r.trucks.shared.protected_files import GUARD_FILES, is_guard_path
@@ -60,6 +59,10 @@ class CommandGuard(BaseTruck):
             raise Blocked(
                 "this truck has a mistake. `command_shells()` has to return a list of text, such as ('bash',)."
             )
+        mod = sys.modules[__name__]
+        check_command = mod.check_command
+        same_path = mod.same_path
+
         try:
             root = self.session_root(event)
         except (UnsafePathError, OSError):
@@ -90,8 +93,28 @@ class CommandGuard(BaseTruck):
                     is_guard_path=lambda path: is_guard_path(path) or path.casefold() in names,
                     cwd_known=valid_cwd is not None,
                 )
-                if not decision.allowed and (
-                    idx == 0 or decision.code == "protected_command_target" or has_risky_command(command, shell=norm)
-                ):
-                    return Refusal(decision.reason, decision.next_step)
+                if not decision.allowed:
+                    if idx == 0 or decision.code == "protected_command_target":
+                        return Refusal(decision.reason, decision.next_step)
+                    if mod.has_risky_command(command, shell=norm):
+                        return Refusal(decision.reason, decision.next_step)
         return None
+
+
+def __getattr__(name: str) -> Any:
+    if name == "check_command":
+        from sk8r.guard.commands import check_command
+
+        globals()[name] = check_command
+        return check_command
+    if name == "has_risky_command":
+        from sk8r.guard.commands.risk import has_risky_command
+
+        globals()[name] = has_risky_command
+        return has_risky_command
+    if name == "same_path":
+        from sk8r.guard.commands.context import same_path
+
+        globals()[name] = same_path
+        return same_path
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
