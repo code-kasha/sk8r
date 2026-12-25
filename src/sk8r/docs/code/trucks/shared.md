@@ -67,6 +67,7 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 | `CommandGuard` | `command_guard.py` | TRUCK-D8 |
 | `CommandGuard.command_text` | `command_guard.py` | TRUCK-D8 |
 | `CommandGuard.command_shell` | `command_guard.py` | TRUCK-D8 |
+| `CommandGuard.command_shells` | `command_guard.py` | TRUCK-D8 |
 | `CommandGuard.is_command` | `command_guard.py` | TRUCK-D9 |
 | `RuleWatch` | `rule_watch.py` | TRUCK-D8 |
 | `RuleWatch.add_note` | `rule_watch.py` | TRUCK-D8 |
@@ -148,7 +149,7 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 
 - **Where:** `events.py`, `base.py`, the interface files, `standard.py`.
 - **Problem:** Each truck had its own copy of the same steps, and a new one started from a blank page.
-- **Chosen design:** The model is Django's user classes: `BaseTruck` is the bare minimum, the interfaces add one ability each, and `StandardTruck` has everything. A truck turns its tool's input into an `Event`, and an answer into a `Reply`. Required methods are abstract, so an editor shows what is missing, and Python names all of it in one message. Leaving out an interface is allowed. There is one level of inheritance below `StandardTruck`, and no truck inherits from another. `[Tested: test_an_unfinished_truck_names_everything_that_is_missing]` `[Tested: test_a_new_truck_gets_the_whole_check]`
+- **Chosen design:** The model is Django's user classes: `BaseTruck` is the bare minimum, the interfaces add one ability each, and `StandardTruck` has everything. A truck turns its tool's input into an `Event`, and an answer into a `Reply`. Required methods are abstract, so an editor shows what is missing, and Python names all of it in one message. Leaving out an interface is allowed. There is one level of inheritance below `StandardTruck`, and no truck inherits from another. `CommandGuard.command_shells()` lets a truck check more than one shell language when the tool doesn't say which one runs, and refuses relative delete or move commands when the working folder isn't an existing absolute path. `[Tested: test_an_unfinished_truck_names_everything_that_is_missing]` `[Tested: test_a_new_truck_gets_the_whole_check]` `[Tested: test_command_shells_unclear_cwd_and_previous_hook_hash]`
 - **Functions or classes:** Start with the problem, then pick the tool that fits it. The core uses functions, because a path goes in and an answer comes out. Trucks use classes, because they are many things of the same kind.
 - **Guide:** [Write a truck](../../using/new-truck.md) has a complete example. `[Tested: test_the_example_in_the_guide_works]`
 
@@ -167,7 +168,7 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 ### TRUCK-D11: One setup and one Doctor check for every truck
 
 - **Where:** `installed_files.py`, `project_files.py`.
-- **Chosen design:** A `HookFile` or `SkillFile` belongs to sk8r and is written whole. A `SettingsFile` belongs to the person, and sk8r merges its part. Windows line endings count as current. Doctor reports a missing hook file as tidy (not installed), and a changed one as broken. It then runs the hook program with `--check` and checks the committed agreement. An old or missing skill is tidy, because the guard works without it. `find_problem()` is the place for settings that switch hooks off, and `doctor_notes()` for what sk8r can't see. `[Tested: test_setup_doctor_and_guide_say_what_the_class_leaves_out]`
+- **Chosen design:** A `HookFile` or `SkillFile` belongs to sk8r and is written whole. A `SettingsFile` belongs to the person, and sk8r merges its part. Windows line endings count as current. `HookFile.previous_hashes` lets Doctor call an untouched earlier hook file out of date (`"from an older version"`) instead of broken, so setup updates it cleanly. Doctor reports a missing hook file as tidy (not installed), and a changed one as broken. It then runs the hook program with `--check` and checks the committed agreement. An old or missing skill is tidy, because the guard works without it. `find_problem()` is the place for settings that switch hooks off, and `doctor_notes()` for what sk8r can't see. `[Tested: test_setup_doctor_and_guide_say_what_the_class_leaves_out]` `[Tested: test_command_shells_unclear_cwd_and_previous_hook_hash]`
 
 ### TRUCK-D12: Add hooks to a person's settings without disturbing them
 

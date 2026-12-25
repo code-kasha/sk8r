@@ -1,6 +1,6 @@
 """
-Written by: Claude Opus 5.6
-Reviewed by: Gemini Helium (High)
+Written by: Claude Opus 5.6, Gemini 4 Neon
+Reviewed by: pending
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/shared.md
 """
@@ -207,6 +207,35 @@ class TruckBlueprintTests(unittest.TestCase):
         self.assertTrue((self.root / ".example" / "skills" / "sk8r.md").is_file())
         (finding,) = [item for item in project.doctor.run().findings if item.code == "example.setup"]
         self.assertIn("`sk8r-example-hook` is not on PATH", finding.summary)
+
+    def test_command_shells_unclear_cwd_and_previous_hook_hash(self) -> None:
+        from sk8r.core.safewrite.snapshot import sha256_bytes
+
+        project_folder = str(self.root)
+
+        class _DualTruck(_FullTruck):
+            def command_shells(self, event: Event) -> tuple[str, ...]:
+                return ("powershell", "bash")
+
+            def read_event(self, payload: dict[str, Any]) -> Event:
+                raw_cwd = payload.get("cwd")
+                cwd = Path(raw_cwd) if isinstance(raw_cwd, str) and raw_cwd else None
+                return Event(Moment[payload["when"]], payload, payload.get("tool", ""), folder=project_folder, cwd=cwd)
+
+        truck = _DualTruck()
+        self.assertEqual(self._run(truck, tool="shell", command="Remove-Item .git")[1]["answer"], "deny")
+        self.assertEqual(self._run(truck, tool="shell", command="unlink sk8r.toml")[1]["answer"], "deny")
+        self.assertEqual(self._run(truck, tool="shell", command="echo ok")[1]["answer"], "allow")
+        for bad_cwd in ("", "relative/dir", str(self.root / "missing")):
+            with self.subTest(bad_cwd=bad_cwd):
+                self.assertEqual(self._run(truck, cwd=bad_cwd, tool="shell", command="rm -rf build")[1]["answer"], "deny")
+                self.assertEqual(self._run(truck, cwd=bad_cwd, tool="shell", command="echo ok")[1]["answer"], "allow")
+
+        old_bytes = b'{"old": true}\n'
+        hook = HookFile(_HOOKS, b'{"new": true}\n', previous_hashes=(sha256_bytes(old_bytes),))
+        self.assertEqual(hook.state_of(old_bytes), "outdated")
+        self.assertEqual(hook.state_of(old_bytes.replace(b"\n", b"\r\n")), "outdated")
+        self.assertEqual(hook.state_of(b'{"tampered": true}\n'), "changed")
 
 
 if __name__ == "__main__":

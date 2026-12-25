@@ -1,6 +1,6 @@
 """
-Written by: Claude Opus 5.6
-Reviewed by: Gemini Helium (High)
+Written by: Claude Opus 5.6, Gemini 4 Neon
+Reviewed by: pending
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/shared.md
 """
@@ -46,17 +46,20 @@ class HookFile:
     description: str = "Write the sk8r hook file"
     is_guard: bool = True
     update_note: str = "Replace the existing file"
+    previous_hashes: tuple[str, ...] = ()
 
     def wanted(self, existing: bytes | None) -> bytes:
         """What the file should hold. A copy with Windows line endings is fine as it is."""
         return existing if existing is not None and self.state_of(existing) == READY else self.content
 
     def state_of(self, existing: bytes | None) -> str:
-        """Whether the installed copy is ready, missing or changed."""
+        """Whether the installed copy is ready, missing, outdated or changed."""
         if existing is None:
             return MISSING
-        same = existing.replace(b"\r\n", b"\n") == self.content.replace(b"\r\n", b"\n")
-        return READY if same else CHANGED
+        normalized = existing.replace(b"\r\n", b"\n")
+        if normalized == self.content.replace(b"\r\n", b"\n"):
+            return READY
+        return OUTDATED if sha256_bytes(normalized) in self.previous_hashes else CHANGED
 
 
 @dataclass(frozen=True)

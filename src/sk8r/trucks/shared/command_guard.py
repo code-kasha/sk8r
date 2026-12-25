@@ -1,22 +1,30 @@
 """
-Written by: Claude Opus 5.6
-Reviewed by: Gemini Helium (High), Grok 4.5
+Written by: Claude Opus 5.6, Gemini 4 Neon
+Reviewed by: pending
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/shared.md
 """
 
 from __future__ import annotations
 
+import os
 from abc import abstractmethod
 from pathlib import Path
 from typing import Any, ClassVar, final
 
 from sk8r.core.errors import UnsafePathError
 from sk8r.guard.commands import check_command
+from sk8r.guard.commands.context import same_path
 from sk8r.trucks.shared.base import BaseTruck
-from sk8r.trucks.shared.events import Event
+from sk8r.trucks.shared.events import Blocked, Event, is_list_of
 from sk8r.trucks.shared.protected_files import GUARD_FILES, is_guard_path
+from sk8r.trucks.shared.targets import find_session_root
 from sk8r.trucks.shared.writes import Refusal
+
+_UNCLEAR_CWD_PREFIX = {
+    "bash": 'cd "$(__sk8r_unclear_cwd__)"\n',
+    "powershell": "Set-Location $(__sk8r_unclear_cwd__)\n",
+}
 
 
 class CommandGuard(BaseTruck):
@@ -36,6 +44,10 @@ class CommandGuard(BaseTruck):
         """The language of the command: "bash" or "powershell"."""
         return "powershell" if event.tool.lower() in ("powershell", "pwsh") else "bash"
 
+    def command_shells(self, event: Event) -> tuple[str, ...]:
+        """The languages to check the command under. One refusal is enough."""
+        return (self.command_shell(event),)
+
     @final
     def is_command(self, event: Event) -> bool:
         """Whether this call runs a shell command."""
@@ -46,18 +58,42 @@ class CommandGuard(BaseTruck):
         command = self.command_text(event)
         if not isinstance(command, str):
             return Refusal("could not read the shell command.")
+        if not command.strip():
+            return None
+        shells = self.command_shells(event)
+        if not is_list_of(shells, str) or not shells:
+            raise Blocked(
+                "this truck has a mistake. `command_shells()` has to return a list of text, such as ('bash',)."
+            )
         try:
             root = self.session_root(event)
         except (UnsafePathError, OSError):
             root = None
+        raw_cwd = event.cwd
+        valid_cwd = raw_cwd if raw_cwd is not None and raw_cwd.is_absolute() and raw_cwd.is_dir() else None
+        cwd = valid_cwd if valid_cwd is not None else (root if root is not None else Path(os.path.abspath(os.sep)))
+        roots: list[Path | None] = [root]
+        if valid_cwd is not None:
+            try:
+                cwd_root = find_session_root(str(valid_cwd))
+            except (UnsafePathError, OSError):
+                cwd_root = None
+            if cwd_root is not None and (root is None or not same_path(cwd_root, root)):
+                roots.append(cwd_root)
         own = self._own_files()
         names = {name.casefold() for name in own}
-        decision = check_command(
-            command,
-            shell=self.command_shell(event),
-            cwd=event.cwd or (Path(event.folder) if event.folder.strip() else Path.cwd()),
-            project_root=root,
-            protected_files=(*GUARD_FILES, *own),
-            is_guard_path=lambda path: is_guard_path(path) or path.casefold() in names,
-        )
-        return None if decision.allowed else Refusal(decision.reason, decision.next_step)
+        for shell in dict.fromkeys(shells):
+            norm = "powershell" if shell.lower() in ("powershell", "pwsh") else "bash"
+            checked = command if valid_cwd is not None else f"{_UNCLEAR_CWD_PREFIX[norm]}{command}"
+            for project_root in roots:
+                decision = check_command(
+                    checked,
+                    shell=norm,
+                    cwd=cwd,
+                    project_root=project_root,
+                    protected_files=(*GUARD_FILES, *own),
+                    is_guard_path=lambda path: is_guard_path(path) or path.casefold() in names,
+                )
+                if not decision.allowed:
+                    return Refusal(decision.reason, decision.next_step)
+        return None
