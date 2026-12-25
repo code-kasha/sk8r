@@ -130,6 +130,8 @@ class AntigravityTruckTests(unittest.TestCase):
             _git(root, "add", "sk8r.toml")
             _git(root, "commit", "-m", "commit updated sk8r.toml")
 
+            for rel in (PLUGIN_MANIFEST_REL, PLUGIN_HOOKS_REL, PLUGIN_SKILL_REL):
+                (root / rel).write_bytes((root / rel).read_bytes().replace(b"\n", b"\r\n"))
             second_plan = project.setup.plan_setup(mode="project")
             self.assertEqual([a for a in second_plan.actions if a.owner == "antigravity"], [])
             with p_which, p_run:

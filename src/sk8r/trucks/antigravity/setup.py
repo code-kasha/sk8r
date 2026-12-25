@@ -32,6 +32,10 @@ _PROMISE = promise_lines("Antigravity", checks_commands=False, blocks_without_ho
 _FIX_SETUP_HINT = "Run `sk8r --ext antigravity setup plan` and `sk8r --ext antigravity setup apply`."
 
 
+def _is_current(data: bytes | None, expected: bytes) -> bool:
+    return data is not None and data.replace(b"\r\n", b"\n") == expected
+
+
 def plan_antigravity_setup(ctx: SetupContext) -> list[PlannedAction]:
     if ctx.mode == "local":
         return []
@@ -47,7 +51,7 @@ def plan_antigravity_setup(ctx: SetupContext) -> list[PlannedAction]:
                 existing = dest.read_bytes()
             except OSError:
                 existing = None
-        already_done = existing == desired_bytes
+        already_done = _is_current(existing, desired_bytes)
         change_note = "Up to date" if already_done else ("Update file" if snap.exists else "Create file")
         actions.append(
             PlannedAction(
@@ -57,7 +61,7 @@ def plan_antigravity_setup(ctx: SetupContext) -> list[PlannedAction]:
                 kind="write_file",
                 relative_path=rel_path,
                 local_state=False,
-                content=desired_bytes,
+                content=existing if already_done else desired_bytes,
                 before_snapshot=snap,
                 already_done=already_done,
                 changes=(change_note, *(_PROMISE if rel_path == PLUGIN_HOOKS_REL else ())),
@@ -138,7 +142,7 @@ def check_antigravity_plugin(context: dict[str, Any]) -> dict[str, Any]:
                 "path": rel,
                 "fix_hint": _FIX_SETUP_HINT,
             }
-        if actual != desired_bytes:
+        if not _is_current(actual, desired_bytes):
             return {
                 "status": "broken",
                 "group": "broken",
