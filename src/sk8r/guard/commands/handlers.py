@@ -23,6 +23,7 @@ from sk8r.guard.commands.targets import (
     unclear_decision,
     unclear_folder_decision,
 )
+from sk8r.guard.commands.token_helpers import norm_ps_dash
 from sk8r.guard.commands.tokens import UNKNOWN
 from sk8r.guard.models import GuardDecision
 
@@ -188,8 +189,9 @@ def extract_cd_target(args: list[str], *, shell: str, cmd_mode: bool = False) ->
     for idx, arg in enumerate(args):
         if arg == ",":
             continue
-        if arg.startswith("-") and len(arg) > 1:
-            flag, has_colon, inline = arg.partition(":")
+        norm_arg = norm_ps_dash(arg)
+        if norm_arg.startswith("-") and len(norm_arg) > 1:
+            flag, has_colon, inline = norm_arg.partition(":")
             low = flag.lower()
             if low == "-lp" or "-path".startswith(low) or "-literalpath".startswith(low):
                 return inline if has_colon else (args[idx + 1] if idx + 1 < len(args) else None)

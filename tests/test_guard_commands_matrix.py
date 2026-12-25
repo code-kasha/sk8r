@@ -1,5 +1,5 @@
 """
-Written by: Claude Opus 5.6
+Written by: Claude Opus 5.6, Gemini 4 Neon
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
@@ -91,6 +91,50 @@ class GuardCommandsMatrixTests(unittest.TestCase):
             stopped = [text for text in _commands(shell, "dist") if not self._allowed(text, shell)]
             with self.subTest(shell=shell):
                 self.assertEqual(stopped, [])
+
+    def test_powershell_char_traits_whitespace_quotes_dashes_and_escapes(self) -> None:
+        denied = [
+            "rm\x00sk8r.toml",
+            "rm\x0bsk8r.toml",
+            "rm\x0csk8r.toml",
+            "rm\x85sk8r.toml",
+            "rm\xa0sk8r.toml",
+            "rm\u1680sk8r.toml",
+            "rm\u2000sk8r.toml",
+            "rm\u200ask8r.toml",
+            "rm\u2028sk8r.toml",
+            "rm\u2029sk8r.toml",
+            "rm\u202fsk8r.toml",
+            "rm\u205fsk8r.toml",
+            "rm\u3000sk8r.toml",
+            "echo hi\rrm sk8r.toml",
+            "# comment\rrm sk8r.toml",
+            "rm<#hi#>sk8r.toml",
+            "Remove-Item \u2018sk8r.toml\u2019",
+            "Remove-Item \u2018sk8r.toml'",
+            "Remove-Item '\u2018sk8r.toml\u201b",
+            "Remove-Item \u201csk8r.toml\u201d",
+            'Remove-Item \u201csk8r.toml"',
+            'Remove-Item "sk8r.toml\u201e',
+            "Remove-Item \u2013Path:sk8r.toml",
+            "Move-Item dist \u2014Destination:sk8r.toml",
+            "pwsh \u2015EncodedCommand ZABlAGwA",
+            "rm `u{73}k8r.toml",
+            'rm "`u{2e}git"',
+            "Write-Output $( <# ) #> rm sk8r.toml )",
+            "iex @\u2018\nrm sk8r.toml\n\u2019@",
+            "iex @'\rrm sk8r.toml\r'@",
+        ]
+        for cmd in denied:
+            with self.subTest(cmd=cmd):
+                self.assertFalse(self._allowed(cmd, "powershell"), f"Allowed PowerShell bypass: {cmd!r}")
+        for ok in (
+            "Remove-Item \u2018dist\u2019",
+            "Remove-Item\u00a0\u2013Path:dist",
+            "Write-Output \u201chello\u201d",
+        ):
+            with self.subTest(ok=ok):
+                self.assertTrue(self._allowed(ok, "powershell"), f"Denied harmless PowerShell command: {ok!r}")
 
 
 if __name__ == "__main__":

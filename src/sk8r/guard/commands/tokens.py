@@ -10,13 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from sk8r.guard.commands.token_helpers import (
-    read_ansi_c_quoted,
-    read_group,
-    read_heredoc_body,
-    read_member,
-    scan_nested_in_body,
-)
+from sk8r.guard.commands import token_helpers as th
 
 UNKNOWN = "\x00"
 VARIABLE = "\x01"
@@ -48,8 +42,8 @@ class Token:
 
 class _TokenReader:
     def __init__(self, text: str, *, powershell: bool) -> None:
-        cleaned = text.replace(UNKNOWN, "").replace(VARIABLE, "").replace(DEFAULT_SEP, "").replace(REQUIRED, "")
-        self.text = cleaned.replace("\r\n", "\n")
+        cleaned = text.replace(UNKNOWN, " " if powershell else "").replace(VARIABLE, "").replace(DEFAULT_SEP, "").replace(REQUIRED, "")
+        self.text = cleaned.replace("\r\n", "\n").replace("\r", "\n") if powershell else cleaned.replace("\r\n", "\n")
         self.powershell = powershell
         self.escape = "`" if powershell else "\\"
         self.at = self.word_len = 0
@@ -91,19 +85,10 @@ class _TokenReader:
         self.word_quoted = self.word_has_brace = self.word_unquoted_var = False
 
     def _group(self, close: str, opening: str = "") -> str:
-        body, self.at = read_group(
+        body, self.at = th.read_group(
             self.text, self.at, close, opening=opening, escape=self.escape, powershell=self.powershell
         )
         return body
-
-    def _single_quoted(self) -> str:
-        end = self.text.find("'", self.at)
-        end = end if end >= 0 else len(self.text)
-        found, self.at = self.text[self.at : end], end + 1
-        if self.powershell and self.text[self.at : self.at + 1] == "'":
-            self.at += 1
-            return f"{found}'{self._single_quoted()}"
-        return found
 
     def _arithmetic(self, at: int) -> str | None:
         if self.text[at - 1 : at] != "(":
@@ -122,12 +107,12 @@ class _TokenReader:
         if following == "(":
             self.at += 1
             if not self.powershell and (body := self._arithmetic(self.at + 1)) is not None:
-                self.nested.extend(scan_nested_in_body(body, powershell=False))
+                self.nested.extend(th.scan_nested_in_body(body, powershell=False))
                 return UNKNOWN
             self.nested.append(self._group(")", "("))
             return UNKNOWN
         if not self.powershell and following == "'":
-            val, self.at = read_ansi_c_quoted(self.text, self.at + 1)
+            val, self.at = th.read_ansi_c_quoted(self.text, self.at + 1)
             return val
         if not self.powershell and (m := _BRACE_DEFAULT.match(self.text, self.at)):
             self.at = m.end()
@@ -158,12 +143,19 @@ class _TokenReader:
 
     def _double_quoted(self) -> str:
         parts: list[str] = []
+        closers = th.PS_DOUBLE_QUOTES if self.powershell else '"'
         while self.at < len(self.text):
             char, following = self.text[self.at], self.text[self.at + 1 : self.at + 2]
-            if char == '"' and not (self.powershell and following == '"'):
+            if char in closers and not (self.powershell and following and following in closers):
                 self.at += 1
                 break
-            if char == '"' or (char == self.escape and (self.powershell or following in '$`"\\\n')):
+            if char in closers:
+                parts.append(following)
+                self.at += 2
+            elif char == self.escape and self.powershell:
+                val, self.at = th.read_ps_escape(self.text, self.at + 1)
+                parts.append(val)
+            elif char == self.escape and following in '$`"\\\n':
                 parts.append(following.strip("\n"))
                 self.at += 2
             elif char == "$":
@@ -182,10 +174,10 @@ class _TokenReader:
 
     def _skip_documents(self) -> None:
         for mark, strip_tabs, quoted_mark in self.documents:
-            lines, self.at = read_heredoc_body(
+            lines, self.at = th.read_heredoc_body(
                 self.text, self.at, mark, strip_tabs=strip_tabs, keep_lines=not quoted_mark
             )
-            if lines and (found := scan_nested_in_body("\n".join(lines), powershell=False)):
+            if lines and (found := th.scan_nested_in_body("\n".join(lines), powershell=False)):
                 self.tokens.append(Token("", nested=tuple(found)))
         self.documents.clear()
 
@@ -200,15 +192,17 @@ class _TokenReader:
     def _powershell_part(self) -> bool:
         text, char = self.text, self.text[self.at]
         following = text[self.at + 1 : self.at + 2]
-        if self.word_parts is None and char == "@" and following in ("'", '"') and following:
-            end = text.find(f"\n{following}@", self.at)
+        if self.word_parts is None and char == "@" and following and following in (th.PS_SINGLE_QUOTES + th.PS_DOUBLE_QUOTES):
+            is_double = following in th.PS_DOUBLE_QUOTES
+            end = th.find_ps_herestring_end(text, self.at + 2, double=is_double)
             body = text[self.at + 2 : end if end >= 0 else len(text)].lstrip("\n")
-            if following == '"':
-                self.nested.extend(scan_nested_in_body(body, powershell=True))
-            self._add(body if following == "'" else UNKNOWN, quoted=True)
+            if is_double:
+                self.nested.extend(th.scan_nested_in_body(body, powershell=True))
+            self._add(UNKNOWN if is_double else body, quoted=True)
             self.at = end + 3 if end >= 0 else len(text)
         elif text.startswith("<#", self.at):
-            end = text.find("#>", self.at)
+            self._finish()
+            end = text.find("#>", self.at + 2)
             self.at = end + 2 if end >= 0 else len(text)
         elif char == "@" and following == "(":
             self.at += 2
@@ -230,7 +224,7 @@ class _TokenReader:
             not self.powershell and self.word_parts is None and self.text.startswith("((", self.at)
             and (body := self._arithmetic(self.at + 2)) is not None
         ):
-            if found := scan_nested_in_body(body, powershell=False):
+            if found := th.scan_nested_in_body(body, powershell=False):
                 self.tokens.append(Token("", nested=tuple(found)))
             return
         if not self.powershell and char in "!@+?*" and self.text[self.at + 1 : self.at + 2] == "(":
@@ -239,14 +233,19 @@ class _TokenReader:
             self._add(UNKNOWN)
             return
         if char == self.escape:
-            following = self.text[self.at + 1 : self.at + 2]
-            if following != "\n":
-                self._add(following, quoted=self.document_mark is not None)
-            self.at += 2
-        elif char == "'":
-            self.at += 1
-            self._add(self._single_quoted(), quoted=True)
-        elif char == '"':
+            if self.powershell:
+                val, self.at = th.read_ps_escape(self.text, self.at + 1)
+                if val:
+                    self._add(val, quoted=self.document_mark is not None)
+            else:
+                following = self.text[self.at + 1 : self.at + 2]
+                if following != "\n":
+                    self._add(following, quoted=self.document_mark is not None)
+                self.at += 2
+        elif char in (th.PS_SINGLE_QUOTES if self.powershell else "'"):
+            found, self.at = th.read_single_quoted(self.text, self.at + 1, powershell=self.powershell)
+            self._add(found, quoted=True)
+        elif char in (th.PS_DOUBLE_QUOTES if self.powershell else '"'):
             self.at += 1
             self._add(self._double_quoted(), quoted=True)
         elif char == "$":
@@ -254,14 +253,14 @@ class _TokenReader:
             starts_word = self.word_parts is None or self.word_parts[-1].endswith(_STARTS_VALUE)
             if self.powershell and starts_word and val.startswith(VARIABLE):
                 unknown = f"{val[:-1]}{DEFAULT_SEP}{UNKNOWN}{VARIABLE}"
-                val, self.at = read_member(val, self.text, self.at, unknown=unknown)
+                val, self.at = th.read_member(val, self.text, self.at, unknown=unknown)
             self._add(val, unquoted_var=(not self.powershell and VARIABLE in val))
         elif char == "`" and not self.powershell:
             self._add(self._backquoted())
         elif char == "#" and self.word_parts is None:
             end = self.text.find("\n", self.at)
             self.at = end if end >= 0 else len(self.text)
-        elif char in " \t\r\n":
+        elif char == "\n" or (char in th.PS_WHITESPACE if self.powershell else char in " \t\r"):
             self._finish()
             self.at += 1
             if char == "\n":

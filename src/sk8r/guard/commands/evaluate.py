@@ -26,6 +26,7 @@ from sk8r.guard.commands import (
 )
 from sk8r.guard.commands.script_values import split_script_values
 from sk8r.guard.commands.targets import unclear_decision
+from sk8r.guard.commands.token_helpers import norm_ps_dash
 from sk8r.guard.commands.tokens import UNKNOWN, VARIABLE, Token, tokenize
 from sk8r.guard.models import GuardDecision
 
@@ -164,7 +165,7 @@ def _eval_statement(
         )
     ):
         return issue, []
-    if powershell and len(cmd_words) > 1 and cmd_words[1].lower() in ps_handlers.PS_COMPARISONS:
+    if powershell and len(cmd_words) > 1 and norm_ps_dash(cmd_words[1]).lower() in ps_handlers.PS_COMPARISONS:
         return None, []
     is_value = powershell and not (cmd_mode or state.called) and tokens[0].text.startswith(VARIABLE)
     if state.depth > 0 and UNKNOWN in cmd_words[0] and (not is_value or _UNKNOWN_NAME in tokens[0].text):

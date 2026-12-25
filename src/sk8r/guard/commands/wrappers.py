@@ -12,6 +12,7 @@ from collections.abc import Callable
 
 from sk8r.guard.commands import handlers, ps_handlers
 from sk8r.guard.commands.targets import unclear_decision
+from sk8r.guard.commands.token_helpers import norm_ps_dash
 from sk8r.guard.commands.tokens import UNKNOWN, Token, tokenize
 from sk8r.guard.models import GuardDecision
 
@@ -87,7 +88,7 @@ def extract_inline_script(name: str, args: list[str], *, powershell: bool) -> st
         pos = [] if any(a in ("-p", "-l") for a in args) else [a for a in args if not a.startswith("-")]
         return pos[0] if (pos and pos[0] not in ("", "-")) else None
     if powershell and name in ("iex", "invoke-expression"):
-        ps_args = [a for a in args if a != "," and not a.startswith("-")]
+        ps_args = [a for a in args if a != "," and not norm_ps_dash(a).startswith("-")]
         return " ".join(ps_args) if ps_args else None
     return None
 
@@ -118,17 +119,18 @@ def extract_subshell_script(name: str, args: list[str]) -> tuple[str, str | None
             if flag := _CMD_RUN_RE.match(low):
                 return inner, " ".join((args[idx][flag.end() :], *args[idx + 1 :])).strip(), chdir_seen
         else:
-            if low == "-ec" or (len(low) >= 2 and "-encodedcommand".startswith(low)):
+            ps_low = norm_ps_dash(low)
+            if ps_low == "-ec" or (len(ps_low) >= 2 and "-encodedcommand".startswith(ps_low)):
                 return inner, UNKNOWN, chdir_seen
-            if low in ("-wd", "-workingdirectory") or (len(low) >= 3 and "-workingdirectory".startswith(low)):
+            if ps_low in ("-wd", "-workingdirectory") or (len(ps_low) >= 3 and "-workingdirectory".startswith(ps_low)):
                 chdir_seen, idx = True, idx + 2
                 continue
-            if len(low) >= 2 and "-command".startswith(low):
+            if len(ps_low) >= 2 and "-command".startswith(ps_low):
                 return inner, " ".join(args[idx + 1 :]), chdir_seen
-            if low in _PS_VALUE_FLAGS:
+            if ps_low in _PS_VALUE_FLAGS:
                 idx += 2
                 continue
-            if not low.startswith("-"):
+            if not ps_low.startswith("-"):
                 return inner, " ".join(args[idx:]), chdir_seen
         idx += 1
     return inner, None, chdir_seen
