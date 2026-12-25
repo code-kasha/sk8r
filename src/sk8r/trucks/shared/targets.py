@@ -111,8 +111,8 @@ def _check_links(target: Path, root: Path, session_root: Path | None) -> None:
             assert_no_links_within(candidate, target)
 
 
-def _check_session_files(resolved: Path, session_root: Path, raw: str) -> None:
-    for name in ("sk8r.toml", *GUARD_FILES):
+def _check_session_files(resolved: Path, session_root: Path, raw: str, own_files: tuple[str, ...]) -> None:
+    for name in ("sk8r.toml", *GUARD_FILES, *own_files):
         if is_same_file(resolved, session_root, name):
             raise UnsafePathError(f"The target path `{raw}` is a link to this project's {name}.")
 
@@ -136,6 +136,7 @@ def resolve_write_target(
     cwd: Path | None = None,
     *,
     stay_inside: bool = False,
+    own_files: tuple[str, ...] = (),
 ) -> WriteTarget | None:
     target = _absolute_target(raw, cwd)
     resolved = target.resolve(strict=False)
@@ -147,7 +148,7 @@ def resolve_write_target(
     if stay_inside and not _is_inside(resolved, session_root):
         raise UnsafePathError(f"The target path `{raw}` leaves the project.")
     if session_root is not None and (root is None or not _same_dir(root, session_root)):
-        _check_session_files(resolved, session_root, raw)
+        _check_session_files(resolved, session_root, raw, own_files)
     if root is None:
         assert_single_regular_file(resolved)
         return None

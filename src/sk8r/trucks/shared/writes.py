@@ -61,7 +61,7 @@ def _refuse_model(policy: AgentPolicy, claim: ModelClaim) -> Refusal | None:
     )
 
 
-def _refuse_path(policy: AgentPolicy, target: WriteTarget) -> Refusal | None:
+def _refuse_path(policy: AgentPolicy, target: WriteTarget, own_files: tuple[str, ...]) -> Refusal | None:
     _, issue = evaluate_target_path(policy, target.relative_path)
     if issue is not None:
         return Refusal(issue.reason, issue.next_step)
@@ -69,7 +69,7 @@ def _refuse_path(policy: AgentPolicy, target: WriteTarget) -> Refusal | None:
         same_name = target.relative_path.casefold() == protected.casefold()
         if same_name or is_same_file(target.path, target.root, protected):
             return Refusal(f"{target.relative_path} is the owner-managed {protected}.")
-    if is_guard_file(target.root, target.relative_path):
+    if is_guard_file(target.root, target.relative_path, own_files):
         return Refusal(
             f"{target.relative_path} can switch off a sk8r guard, so agents cannot edit it.",
             "Show the user the change and ask them to make it.",
@@ -81,7 +81,9 @@ def _refuse_path(policy: AgentPolicy, target: WriteTarget) -> Refusal | None:
     return None
 
 
-def refuse_writes(targets: Iterable[WriteTarget], claim: ModelClaim) -> Refusal | None:
+def refuse_writes(
+    targets: Iterable[WriteTarget], claim: ModelClaim, *, own_files: tuple[str, ...] = ()
+) -> Refusal | None:
     policies: dict[Path, AgentPolicy] = {}
     for target in targets:
         policy = policies.get(target.root)
@@ -91,7 +93,7 @@ def refuse_writes(targets: Iterable[WriteTarget], claim: ModelClaim) -> Refusal 
                 assert issue is not None
                 return Refusal(issue.reason, issue.next_step)
             policies[target.root] = policy
-        refusal = _refuse_model(policy, claim) or _refuse_path(policy, target)
+        refusal = _refuse_model(policy, claim) or _refuse_path(policy, target, own_files)
         if refusal is not None:
             return refusal
     return None

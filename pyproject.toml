@@ -64,6 +64,7 @@ target-version = "py311"
 "src/sk8r/trucks/claude/hook.py" = ["BLE001"]
 "src/sk8r/trucks/codex/hook.py" = ["BLE001"]
 "src/sk8r/trucks/opencode/hook.py" = ["BLE001"]
+"src/sk8r/trucks/shared/base.py" = ["BLE001"]
 
 [tool.pyright]
 typeCheckingMode = "standard"

@@ -2,7 +2,7 @@
 
 These companion docs ship inside the `sk8r.docs` Python package (`src/sk8r/docs/`). They explain how `sk8r` is built, how it works, and where its honest limits are.
 
-**Scope of this repo:** `sk8r` is a zero-dependency Python 3.11+ library (`sk8r.core`) with a thin stdlib CLI (`sk8r.cli`) and opt-in client trucks (`sk8r.trucks`). Python files stay comment-free and free of inner docstrings so the code reads cleanly; the conscious choices, ruled-out alternatives, Git/OS quirks, and test gaps live here instead — locked to the exact same commit as the code.
+**Scope of this repo:** `sk8r` is a zero-dependency Python 3.11+ library (`sk8r.core`) with a thin stdlib CLI (`sk8r.cli`) and opt-in client trucks (`sk8r.trucks`). Python files stay comment-free so the code reads cleanly, and only classes and their methods may have docstrings; the conscious choices, ruled-out alternatives, Git/OS quirks, and test gaps live here instead — locked to the exact same commit as the code.
 
 **AI agents:** start with [`agents.md`](agents.md), the short version.
 See the [licensing decision](licensing.md) for the MIT and Apache-2.0 release boundary.
@@ -40,7 +40,7 @@ print(sk8r.docs.read("code/core/git.md"))
 
 | Module | Code | Companion doc | Decision IDs | Status |
 | --- | --- | --- | --- | --- |
-| Shared file-edit check | `src/sk8r/trucks/shared/` | [`code/trucks/shared.md`](code/trucks/shared.md) | `TRUCK-D#` | Ready |
+| Truck blueprint and shared check | `src/sk8r/trucks/shared/` | [`code/trucks/shared.md`](code/trucks/shared.md) | `TRUCK-D#` | Ready |
 | Google Antigravity | `src/sk8r/trucks/antigravity/` | [`code/trucks/antigravity.md`](code/trucks/antigravity.md) | `AGY-D#` | Ready |
 | Claude Code (`claude`) | `src/sk8r/trucks/claude/` | [`code/trucks/claude.md`](code/trucks/claude.md) | `CLAUDE-D#` | Ready |
 | Codex (`codex`) | `src/sk8r/trucks/codex/` | [`code/trucks/codex.md`](code/trucks/codex.md) | `CODEX-D#` | Ready |

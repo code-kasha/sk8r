@@ -1,10 +1,26 @@
-# Shared truck base (`sk8r.trucks.shared`)
+# Truck blueprint and shared check (`sk8r.trucks.shared`)
 
 ## Summary
 
 `sk8r.trucks.shared` holds the file-edit check that every client truck uses. A truck reads its own tool's hook payload and hands over the target paths and the model name. The shared code finds the project that owns each file, checks that project's committed agreement, and returns a refusal or nothing. The truck then answers in its tool's own format.
 
-**Layout:** `targets.py` (which project and path a write belongs to), `patches.py` (file paths in a patch), `protected_files.py` (the guard files of every tool), `writes.py` (the decision), `session_summary.py` (the note at the start of a chat), `promise.py` (what setup tells the person).
+Around that check sits the blueprint: classes to build a truck from. You fill in how your AI tool talks, and sk8r does the rest. Import them from `sk8r.trucks`.
+
+**The names may change until sk8r 2.0.0.**
+
+| Class | You fill in | You get |
+| --- | --- | --- |
+| `BaseTruck` | `name`, `title`, `blocks_without_hook`, `read_event()`, `allow()`, `deny()` | The hook program, `--check`, and blocking when something goes wrong |
+| `EditGuard` | `edit_tools`, `edited_files()`, `model_names()` | The file-edit check |
+| `CommandGuard` | `command_tools`, `command_text()` | The delete and move check |
+| `RuleWatch` | `add_note()` | A notice when a command changes the project's rules |
+| `SessionNotes` | `add_note()` | The Pulse and open handoffs in a new chat |
+| `ProjectFiles` | `files` | Setup, updates, repair and Doctor |
+| `StandardTruck` | All of the above | Everything put together |
+
+**Layout:** `targets.py` (which project and path a write belongs to), `patches.py` (file paths in a patch), `protected_files.py` (the guard files of every tool), `writes.py` (the decision), `session_summary.py` (the note at the start of a chat), `promise.py` and `coverage.py` (what sk8r tells the person about the guard).
+
+**Blueprint:** `events.py` (what a truck reads and answers), `base.py`, one file for each interface (`edit_guard.py`, `command_guard.py`, `rule_watch.py`, `session_notes.py`, `project_files.py`), `installed_files.py` (the files setup writes), `standard.py`.
 
 ## Symbol map
 
@@ -24,6 +40,57 @@
 | `is_guard_file` | `protected_files.py` | TRUCK-D5 |
 | `session_summary` | `session_summary.py` | TRUCK-D6 |
 | `promise_lines` | `promise.py` | TRUCK-D7 |
+| `Moment` | `events.py` | TRUCK-D8 |
+| `Event` | `events.py` | TRUCK-D8 |
+| `Reply` | `events.py` | TRUCK-D8 |
+| `Blocked` | `events.py` | TRUCK-D8 |
+| `BaseTruck` | `base.py` | TRUCK-D8, TRUCK-D9 |
+| `BaseTruck.hook_command` | `base.py` | TRUCK-D8 |
+| `BaseTruck.read_event` | `base.py` | TRUCK-D8 |
+| `BaseTruck.allow` | `base.py` | TRUCK-D8 |
+| `BaseTruck.deny` | `base.py` | TRUCK-D8 |
+| `BaseTruck.ask` | `base.py` | TRUCK-D8 |
+| `BaseTruck.add_note` | `base.py` | TRUCK-D8 |
+| `BaseTruck.failed` | `base.py` | TRUCK-D10 |
+| `BaseTruck.session_root` | `base.py` | TRUCK-D1 |
+| `BaseTruck.also_refuse` | `base.py` | TRUCK-D9 |
+| `BaseTruck.is_command` | `base.py` | TRUCK-D9 |
+| `BaseTruck.is_edit` | `base.py` | TRUCK-D9 |
+| `BaseTruck.main` | `base.py` | TRUCK-D10 |
+| `EditGuard` | `edit_guard.py` | TRUCK-D8, TRUCK-D9 |
+| `EditGuard.edited_files` | `edit_guard.py` | TRUCK-D9 |
+| `EditGuard.model_names` | `edit_guard.py` | TRUCK-D5 |
+| `EditGuard.is_auto_model` | `edit_guard.py` | TRUCK-D5 |
+| `EditGuard.is_edit` | `edit_guard.py` | TRUCK-D9 |
+| `CommandGuard` | `command_guard.py` | TRUCK-D8 |
+| `CommandGuard.command_text` | `command_guard.py` | TRUCK-D8 |
+| `CommandGuard.command_shell` | `command_guard.py` | TRUCK-D8 |
+| `CommandGuard.is_command` | `command_guard.py` | TRUCK-D9 |
+| `RuleWatch` | `rule_watch.py` | TRUCK-D8 |
+| `RuleWatch.add_note` | `rule_watch.py` | TRUCK-D8 |
+| `SessionNotes` | `session_notes.py` | TRUCK-D6 |
+| `SessionNotes.add_note` | `session_notes.py` | TRUCK-D6 |
+| `StandardTruck` | `standard.py` | TRUCK-D8 |
+| `StandardTruck.add_note` | `standard.py` | TRUCK-D8 |
+| `promise_lines` | `coverage.py` | TRUCK-D7 |
+| `missing_checks` | `coverage.py` | TRUCK-D7 |
+| `ProjectFiles` | `project_files.py` | TRUCK-D11 |
+| `ProjectFiles.find_problem` | `project_files.py` | TRUCK-D11 |
+| `ProjectFiles.doctor_notes` | `project_files.py` | TRUCK-D11 |
+| `ProjectFiles.broken` | `project_files.py` | TRUCK-D11 |
+| `ProjectFiles.tidy` | `project_files.py` | TRUCK-D11 |
+| `ProjectFiles.plan_setup` | `project_files.py` | TRUCK-D11 |
+| `ProjectFiles.check_setup` | `project_files.py` | TRUCK-D11 |
+| `ProjectFiles.extension` | `project_files.py` | TRUCK-D11 |
+| `HookFile` | `installed_files.py` | TRUCK-D11 |
+| `SkillFile` | `installed_files.py` | TRUCK-D11 |
+| `SettingsFile` | `installed_files.py` | TRUCK-D11 |
+| `read_installed` | `installed_files.py` | TRUCK-D11 |
+| `MAX_FILE_BYTES` | `installed_files.py` | TRUCK-D11 |
+| `READY` | `installed_files.py` | TRUCK-D11 |
+| `MISSING` | `installed_files.py` | TRUCK-D11 |
+| `OUTDATED` | `installed_files.py` | TRUCK-D11 |
+| `CHANGED` | `installed_files.py` | TRUCK-D11 |
 
 ## Conscious decisions
 
@@ -71,3 +138,26 @@
 - **Where:** `promise.py` (`promise_lines`), shown in every truck's setup preview.
 - **Problem:** Only Claude Code's setup explained the guard. In the others, people had to find its limits in the docs.
 - **Chosen design:** Before anything is written, the preview says what the guard checks in this tool, what happens if it can't start, and what stays the person's responsibility. It ends with a suggestion to try sk8r in a practice project first. The words follow from what the truck can do, so a truck can't promise more than it checks. `[Tested: test_every_setup_preview_tells_the_person_what_to_expect]`
+
+### TRUCK-D8: Trucks are classes, built from interfaces you pick
+
+- **Where:** `events.py`, `base.py`, the interface files, `standard.py`.
+- **Problem:** Each truck had its own copy of the same steps, and a new one started from a blank page.
+- **Chosen design:** The model is Django's user classes: `BaseTruck` is the bare minimum, the interfaces add one ability each, and `StandardTruck` has everything. A truck turns its tool's input into an `Event`, and an answer into a `Reply`. Required methods are abstract, so an editor shows what is missing, and Python names all of it in one message. Leaving out an interface is allowed. There is one level of inheritance below `StandardTruck`, and no truck inherits from another. `[Tested: test_an_unfinished_truck_names_everything_that_is_missing]` `[Tested: test_a_new_truck_gets_the_whole_check]`
+- **Ruled out:** Classes in the core. There, a path goes in and an answer comes out, so functions fit better.
+
+### TRUCK-D9: A truck can change how a tool talks, not the decision
+
+- **Where:** `base.py` (`BaseTruck.__init_subclass__`), `edit_guard.py`, `command_guard.py`.
+- **Chosen design:** The parts that decide are `@final`. Type checkers report a class that replaces one, and Python refuses to create it, also when the replacement comes from a second parent class. To be stricter, a truck returns a reason from `also_refuse()`, which runs after the shared check. The optional settings start strict. A truck's own files count as guard files in its own session, even when sk8r doesn't know the tool. `[Tested: test_a_truck_cannot_replace_the_shared_check]` `[Tested: test_a_new_truck_gets_the_whole_check]`
+- **Limits & failure modes:** This stops accidents, not intent. A truck that reports the wrong file in `edited_files()` gets an answer about the wrong file, so add every truck to the shared tests. Other trucks protect a tool's files only when they are in `GUARD_FILES`.
+
+### TRUCK-D10: Block when the check goes wrong
+
+- **Where:** `base.py` (`BaseTruck.main`, `BaseTruck.failed`).
+- **Chosen design:** Any error before a tool runs, or before the event is known, blocks the action. Errors at the start of a chat or after a tool stay silent. The usual way to block is exit code 2. A tool that lets edits through on an error code replaces `failed()` and answers with a denial instead. `[Tested: test_anything_that_goes_wrong_blocks_the_action_but_not_the_chat]`
+
+### TRUCK-D11: One setup and one Doctor check for every truck
+
+- **Where:** `installed_files.py`, `project_files.py`.
+- **Chosen design:** A `HookFile` or `SkillFile` belongs to sk8r and is written whole. A `SettingsFile` belongs to the person, and sk8r merges its part. Windows line endings count as current. Doctor reports a missing hook file as tidy (not installed), and a changed one as broken. It then runs the hook program with `--check` and checks the committed agreement. An old or missing skill is tidy, because the guard works without it. `find_problem()` is the place for settings that switch hooks off, and `doctor_notes()` for what sk8r can't see. `[Tested: test_setup_doctor_and_guide_say_what_the_class_leaves_out]`
