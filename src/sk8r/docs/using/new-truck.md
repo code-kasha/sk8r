@@ -116,6 +116,14 @@ Install the package next to sk8r. After that, `sk8r --ext example setup plan --m
 | needs a step that sk8r can't see, such as trust | Mention it in `doctor_notes()` |
 | picks the model itself | Return True from `is_auto_model()`, and let the person decide in `ask()` |
 
+**Easy mistakes**
+
+- **One item needs a comma:** `("write",)` is a list with one item, and `("write")` is only text. sk8r blocks or refuses the second one.
+- **`failed()` replaces an error code:** if your tool lets edits through on an error code, return `Reply(...)` with your denial and leave `exit_code` at 0.
+- **`sees_every_tool = True` skips tools you didn't list:** a new or renamed edit tool goes unchecked until you add it to `edit_tools`. Set `edits_files` on the `Event` if the tool tells you that a call edits files.
+- **`stays_in_project = False` skips files outside every sk8r project:** your tool's own permissions decide there. Claude Code and OpenCode work this way. Codex and Antigravity refuse those files.
+- **Files with hard links are refused** in every truck.
+
 **Want a stricter rule?** Return a reason from `also_refuse()`:
 
 ```python
@@ -123,15 +131,16 @@ def also_refuse(self, event):
     return "Ask before changing the database." if "migrations/" in str(event.payload) else None
 ```
 
-You can't replace the check itself. Python refuses a class that tries, so a truck can't become looser by accident.
+You can't replace the check itself. Python refuses a class that tries, which prevents accidents. It can't stop code that changes sk8r's classes on purpose.
 
 ## Test it before you trust it
 
 - `sk8r-example-hook --check` prints `ok`.
 - In a practice project, ask your AI to change `sk8r.toml`. It has to be denied.
 - Ask for an ordinary edit. It has to go through, and your tool's own permission questions still have to appear.
+- Move a file onto a protected one, edit a file with accents in its name, and send an edit without a model. The first and the last have to be denied, and the accents have to come through correctly.
 - Make the hook fail, for example with a broken input. The edit has to be blocked.
-- For a truck inside sk8r itself, add it to the lists in `tests/test_truck_standard.py` and its files to `GUARD_FILES`. It then gets the same tests as the others, and the other trucks protect its files too.
+- For a truck inside sk8r itself, add it to the lists in `tests/test_truck_standard.py` and its files to `GUARD_FILES`. That is required. It then gets the same tests as the others, and the other trucks protect its files too.
 
 **Working with an AI?** Give it this page, your tool's hook documentation, and the truck in `sk8r/trucks/` that is most like your tool. Test the result yourself.
 

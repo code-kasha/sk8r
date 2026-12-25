@@ -8,16 +8,22 @@ Docs: src/sk8r/docs/code/trucks/shared.md
 from __future__ import annotations
 
 from abc import abstractmethod
-from typing import ClassVar, final
+from typing import Any, ClassVar, final
 
 from sk8r.core.errors import UnsafePathError
 from sk8r.trucks.shared.base import BaseTruck
-from sk8r.trucks.shared.events import Event
+from sk8r.trucks.shared.events import Blocked, Event, is_list_of
 from sk8r.trucks.shared.targets import resolve_write_target
 from sk8r.trucks.shared.writes import ModelClaim, Refusal, refuse_writes
 
 _NO_FILE = "could not identify the target file of this write."
 _NOT_ONE_FILE = "could not identify an unambiguous target file path for this write tool call."
+
+
+def _names(method: str, value: tuple[str, ...]) -> tuple[str, ...]:
+    if not is_list_of(value, str):
+        raise Blocked(f"this truck has a mistake. `{method}()` has to return a list of text, such as (value,).")
+    return tuple(value)
 
 
 class EditGuard(BaseTruck):
@@ -41,7 +47,7 @@ class EditGuard(BaseTruck):
         "The AI tool did not report the active model.",
         "Ask the user to update it or start a new session.",
     )
-    _needs: ClassVar[tuple[str, ...]] = ("edit_tools",)
+    _needs: ClassVar[dict[str, Any]] = {"edit_tools": str}
 
     @abstractmethod
     def edited_files(self, event: Event) -> tuple[str, ...]:
@@ -69,7 +75,7 @@ class EditGuard(BaseTruck):
         no_target = Refusal(_NOT_ONE_FILE if self.one_file_per_edit else _NO_FILE)
         cwd = event.cwd if self.accepts_relative_paths else None
         try:
-            paths = self.edited_files(event)
+            paths = _names("edited_files", self.edited_files(event))
             if not paths:
                 return no_target
             root = self.session_root(event)
@@ -85,7 +91,7 @@ class EditGuard(BaseTruck):
         if self.one_file_per_edit and len({target.path for target in targets}) != 1:
             return no_target
         claim = ModelClaim(
-            self.model_names(event),
+            _names("model_names", self.model_names(event)),
             self.missing_model,
             values_only=self.matches_model_value_only,
             is_auto=self.is_auto_model(event),

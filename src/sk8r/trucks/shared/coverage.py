@@ -27,7 +27,8 @@ _TRY_FIRST = (
 def _start_note(truck: BaseTruck) -> str:
     if not isinstance(truck, (EditGuard, CommandGuard)):
         return ""
-    checked = "file edits" if isinstance(truck, EditGuard) else "commands"
+    kinds = ((EditGuard, "file edits"), (CommandGuard, "delete or move commands"))
+    checked = " and ".join(words for kind, words in kinds if isinstance(truck, kind))
     if truck.blocks_without_hook:
         return f"If the guard can't start: {truck.title} blocks {checked} until it works again."
     return (

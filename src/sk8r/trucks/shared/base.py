@@ -10,14 +10,33 @@ from __future__ import annotations
 import json
 import sys
 from abc import ABC, abstractmethod
+from contextlib import suppress
 from inspect import getattr_static
 from pathlib import Path
 from typing import Any, BinaryIO, ClassVar, Self, TextIO, final
 
 from sk8r.core.records.models import sanitize_display_text
-from sk8r.trucks.shared.events import Blocked, Event, Moment, Reply
+from sk8r.trucks.shared.events import Blocked, Event, Moment, Reply, is_list_of
 from sk8r.trucks.shared.targets import find_session_root
 from sk8r.trucks.shared.writes import Refusal
+
+
+def _render(reply: Reply) -> tuple[Reply, str]:
+    if not isinstance(reply, Reply) or type(reply.exit_code) is not int or not isinstance(reply.error, str):
+        raise TypeError("A truck has to answer with a Reply.")
+    return reply, "" if reply.body is None else json.dumps(reply.body, ensure_ascii=True) + "\n"
+
+
+def _write(stream: TextIO, text: str) -> bool:
+    try:
+        try:
+            stream.write(text)
+        except UnicodeEncodeError:
+            stream.write(text.encode("ascii", "backslashreplace").decode("ascii"))
+        stream.flush()
+    except (OSError, ValueError):
+        return not text
+    return True
 
 
 class BaseTruck(ABC):
@@ -35,7 +54,7 @@ class BaseTruck(ABC):
     max_input_bytes: ClassVar[int | None] = None
     max_reason_chars: ClassVar[int] = 600
     failure_note: ClassVar[str] = "the guard check failed, so this action is blocked ({kind}: {detail})."
-    _needs: ClassVar[tuple[str, ...]] = ("name", "title", "blocks_without_hook")
+    _needs: ClassVar[dict[str, Any]] = {"name": None, "title": None, "blocks_without_hook": None}
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """Refuse a class that replaces a part of the check that all trucks share."""
@@ -50,12 +69,24 @@ class BaseTruck(ABC):
 
     def __new__(cls) -> Self:
         """Name everything that is still missing, in one message."""
-        needs = dict.fromkeys(name for owner in reversed(cls.__mro__) for name in vars(owner).get("_needs", ()))
-        missing = [f"`{name}`" for name in needs if getattr(cls, name, None) in (None, "", (), {})]
+        needs = {k: kind for owner in reversed(cls.__mro__) for k, kind in vars(owner).get("_needs", {}).items()}
+        missing = [f"`{name}`" for name in needs if getattr(cls, name, None) in (None, "", (), [])]
         missing += [f"`{name}()`" for name in sorted(cls.__abstractmethods__)]
         if missing:
             raise TypeError(f"{cls.__name__} isn't finished. Still missing: {', '.join(missing)}.")
+        for name, kind in needs.items():
+            if kind is not None and not is_list_of(getattr(cls, name), kind):
+                raise TypeError(
+                    f"`{name}` in {cls.__name__} has to be a list. Even one item needs a comma: "
+                    f"{name} = (value,)"
+                )
         return super().__new__(cls)
+
+    def __setattr__(self, name: str, value: object) -> None:
+        """Settings and methods belong in the class, where they are checked."""
+        if hasattr(type(self), name):
+            raise TypeError(f"Set `{name}` in the class {type(self).__name__}, not on the finished truck.")
+        super().__setattr__(name, value)
 
     @property
     def hook_command(self) -> str:
@@ -85,7 +116,13 @@ class BaseTruck(ABC):
     def failed(self, error: Exception) -> Reply:
         """Block, because the check itself went wrong. Exit code 2 blocks in most tools."""
         note = self.failure_note.format(kind=type(error).__name__, detail=error)
-        return Reply(exit_code=2, error=f"sk8r: {note}\n")
+        return Reply(exit_code=2, error=f"{self.clean_reason(note)}\n")
+
+    @final
+    def clean_reason(self, text: str) -> str:
+        """A reason that is safe to show: one short text, without control characters."""
+        clean = sanitize_display_text(text)[: self.max_reason_chars]
+        return f"sk8r: {clean or 'action denied.'}"
 
     def session_root(self, event: Event) -> Path | None:
         """The project folder the chat belongs to."""
@@ -138,8 +175,7 @@ class BaseTruck(ABC):
         except Blocked as blocked:
             refusal = Refusal(str(blocked))
         if refusal is not None:
-            reason = sanitize_display_text(refusal.text())[: self.max_reason_chars]
-            return self.deny(event, f"sk8r: {reason or 'action denied.'}")
+            return self.deny(event, self.clean_reason(refusal.text()))
         return self.ask(event) if self._must_ask(event) else self.allow(event)
 
     @final
@@ -181,11 +217,20 @@ class BaseTruck(ABC):
         try:
             event = self.read_event(self._read_payload(sys.stdin.buffer if stdin is None else stdin))
             moment = event.moment
-            reply = self._answer(event)
-            text = "" if reply.body is None else json.dumps(reply.body, ensure_ascii=True) + "\n"
-        except Exception as error:
-            reply = self.failed(error) if moment in (None, Moment.BEFORE_TOOL) else Reply({})
-            text = "" if reply.body is None else json.dumps(reply.body, ensure_ascii=True) + "\n"
-        output.write(text)
-        (sys.stderr if stderr is None else stderr).write(reply.error)
-        return reply.exit_code
+            reply, text = _render(self._answer(event))
+        except (Exception, SystemExit) as error:
+            may_block = moment in (None, Moment.BEFORE_TOOL)
+            reply, text = self._block_after(error) if may_block else _render(Reply({}))
+        _write(sys.stderr if stderr is None else stderr, reply.error)
+        return reply.exit_code if _write(output, text) else 2
+
+    @final
+    def _block_after(self, error: BaseException) -> tuple[Reply, str]:
+        reason = "the guard check failed, so this action is blocked."
+        for block in (
+            lambda: self.failed(error if isinstance(error, Exception) else RuntimeError(repr(error))),
+            lambda: self.deny(Event(Moment.BEFORE_TOOL), f"sk8r: {reason}"),
+        ):
+            with suppress(Exception, SystemExit):
+                return _render(block())
+        return Reply(exit_code=2, error=f"sk8r: {reason}\n"), ""

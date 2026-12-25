@@ -49,7 +49,10 @@ def merge_hooks(existing: bytes | None) -> bytes:
 def _still_checks_edits(group: dict[str, Any]) -> bool:
     if group.keys() != {"matcher", "hooks"} or group["matcher"] != PATCH_MATCHER:
         return False
-    handler = group["hooks"][0]
+    return all(_handler_works(handler) for handler in group["hooks"])
+
+
+def _handler_works(handler: dict[str, Any]) -> bool:
     timeout = handler.get("timeout", HOOK_TIMEOUT_SECONDS)
     has_time = isinstance(timeout, int) and not isinstance(timeout, bool) and timeout > 0
     return has_time and handler.keys() <= {"type", "command", "timeout"}
@@ -61,5 +64,5 @@ def hooks_state(existing: bytes | None) -> str:
         return "missing"
     if owned == expected_groups():
         return "ready"
-    works = any(_still_checks_edits(group) for group in owned.get("PreToolUse", []))
-    return "outdated" if works else "changed"
+    groups = owned.get("PreToolUse", [])
+    return "outdated" if groups and all(map(_still_checks_edits, groups)) else "changed"

@@ -37,8 +37,8 @@ Codex discovers `.codex/hooks.json` and repository skills under `.agents/skills/
 Setup uses the normal snapshot and plan digest checks before writing either file.
 It adds its hook groups to the existing JSON, or replaces an older copy of them, and keeps the rest
 and its formatting (TRUCK-D12 in [shared.md](shared.md)). An older copy of the skill is replaced too,
-and the preview says so. Doctor calls an entry that still checks patches out of date, and one that
-doesn't broken. Up to 0.5.0, setup stopped at any entry of its own that differed, so it couldn't
+and the preview says so. Doctor calls an older entry out of date when every
+sk8r handler for patches still works, and broken otherwise. Up to 0.5.0, setup stopped at any entry of its own that differed, so it couldn't
 update itself. `[Tested: test_setup_updates_its_own_hooks_and_keeps_the_persons_formatting]` Local mode skips the two project files.
 Doctor checks the expected definitions, skill, that `sk8r-codex-hook --check` runs from a PATH folder
 outside the project ([`PROG-D1`](../core/programs.md)), and committed agreement. Hook loading and trust still belong to Codex.

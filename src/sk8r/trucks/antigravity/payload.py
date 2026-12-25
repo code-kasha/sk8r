@@ -23,6 +23,15 @@ _PATH_ARG_KEYS = (
 )
 
 
+def _absolute_folder(raw: object) -> Path | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    folder = Path(raw)
+    if not folder.is_absolute():
+        raise UnsafePathError("Antigravity did not report an absolute folder.")
+    return folder if folder.is_dir() else None
+
+
 def _is_within(child: Path, parent: Path) -> bool:
     try:
         child.resolve(strict=False).relative_to(parent.resolve(strict=False))
@@ -47,10 +56,8 @@ def resolve_hook_project_root(payload: dict[str, Any]) -> Path | None:
     raw_ws = payload.get("workspacePaths")
     if isinstance(raw_ws, list):
         for item in raw_ws:
-            if isinstance(item, str) and item.strip():
-                ws_path = Path(item)
-                if ws_path.is_dir():
-                    workspaces.append(ws_path.resolve(strict=False))
+            if (folder := _absolute_folder(item)) is not None:
+                workspaces.append(folder.resolve(strict=False))
 
     raw_cwd = find_hook_cwd(payload)
     cwd_path = None if raw_cwd is None else raw_cwd.resolve(strict=False)
@@ -75,10 +82,7 @@ def resolve_hook_project_root(payload: dict[str, Any]) -> Path | None:
 
 
 def find_hook_cwd(payload: dict[str, Any]) -> Path | None:
-    raw_cwd = payload.get("cwd")
-    if not isinstance(raw_cwd, str) or not raw_cwd.strip() or not Path(raw_cwd).is_dir():
-        return None
-    return Path(raw_cwd)
+    return _absolute_folder(payload.get("cwd"))
 
 
 def extract_target_paths(tool_args: dict[str, Any]) -> tuple[str, ...]:

@@ -142,6 +142,16 @@ class CodexSetupTests(unittest.TestCase):
             broken["PreToolUse"][0]["hooks"][0].update(change)
             with self.subTest(change=change):
                 self.assertEqual(hooks_state(json.dumps({"hooks": broken}).encode()), "changed")
+        for extra in ("handler", "group"):
+            broken = expected_groups()
+            groups = broken["PreToolUse"]
+            handler = {**groups[0]["hooks"][0], "async": True}
+            if extra == "handler":
+                groups[0]["hooks"].append(handler)
+            else:
+                groups.append({**groups[0], "hooks": [handler]})
+            with self.subTest(extra=extra):
+                self.assertEqual(hooks_state(json.dumps({"hooks": broken}).encode()), "changed")
         shared = {"type": "command", "command": "mine", "command_windows": HOOK_COMMAND}
         with self.assertRaisesRegex(SetupError, "another program"):
             merge_hooks(json.dumps({"hooks": {"PreToolUse": [{"hooks": [shared]}]}}).encode())

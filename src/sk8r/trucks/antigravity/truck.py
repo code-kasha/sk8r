@@ -118,7 +118,10 @@ class AntigravityTruck(EditGuard, SessionNotes, ProjectFiles):
     def failed(self, error: Exception) -> Reply:
         """An error code would let the edit through, so this answers with a denial instead."""
         return Reply(
-            {"decision": "deny", "reason": f"sk8r: hook failed safely ({type(error).__name__}): {error}"}
+            {
+                "decision": "deny",
+                "reason": self.clean_reason(f"hook failed safely ({type(error).__name__}): {error}"),
+            }
         )
 
     def add_note(self, event: Event, note: str) -> Reply:

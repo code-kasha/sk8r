@@ -45,7 +45,7 @@ class ProjectFiles(BaseTruck):
     files: ClassVar[tuple[InstalledFile, ...]]
     setup_id: ClassVar[str] = "setup"
     info: ClassVar[dict[str, object]] = {}
-    _needs: ClassVar[tuple[str, ...]] = ("files",)
+    _needs: ClassVar[dict[str, Any]] = {"files": InstalledFile}
 
     def find_problem(self, root: Path) -> dict[str, str] | None:
         """Look for other things that switch the guard off, such as a setting. See `broken()`."""

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from abc import abstractmethod
 from pathlib import Path
-from typing import ClassVar, final
+from typing import Any, ClassVar, final
 
 from sk8r.core.errors import UnsafePathError
 from sk8r.guard.commands import check_command
@@ -26,7 +26,7 @@ class CommandGuard(BaseTruck):
     """
 
     command_tools: ClassVar[tuple[str, ...]]
-    _needs: ClassVar[tuple[str, ...]] = ("command_tools",)
+    _needs: ClassVar[dict[str, Any]] = {"command_tools": str}
 
     @abstractmethod
     def command_text(self, event: Event) -> str | None:

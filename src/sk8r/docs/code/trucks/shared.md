@@ -44,6 +44,7 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 | `Reply` | `events.py` | TRUCK-D8 |
 | `Blocked` | `events.py` | TRUCK-D8 |
 | `find_moment` | `events.py` | TRUCK-D10 |
+| `is_list_of` | `events.py` | TRUCK-D9 |
 | `BaseTruck` | `base.py` | TRUCK-D8, TRUCK-D9 |
 | `BaseTruck.hook_command` | `base.py` | TRUCK-D8 |
 | `BaseTruck.read_event` | `base.py` | TRUCK-D8 |
@@ -52,6 +53,7 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 | `BaseTruck.ask` | `base.py` | TRUCK-D8 |
 | `BaseTruck.add_note` | `base.py` | TRUCK-D8 |
 | `BaseTruck.failed` | `base.py` | TRUCK-D10 |
+| `BaseTruck.clean_reason` | `base.py` | TRUCK-D10 |
 | `BaseTruck.session_root` | `base.py` | TRUCK-D1 |
 | `BaseTruck.also_refuse` | `base.py` | TRUCK-D9 |
 | `BaseTruck.is_command` | `base.py` | TRUCK-D9 |
@@ -153,13 +155,14 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 ### TRUCK-D9: A truck can change how a tool talks, not the decision
 
 - **Where:** `base.py` (`BaseTruck.__init_subclass__`), `edit_guard.py`, `command_guard.py`.
-- **Chosen design:** The parts that decide are `@final`. Type checkers report a class that replaces one, and Python refuses to create it, also when the replacement comes from a second parent class. To be stricter, a truck returns a reason from `also_refuse()`, which runs after the shared check. The optional settings start strict. A truck's own files count as guard files in its own session, even when sk8r doesn't know the tool. `[Tested: test_a_truck_cannot_replace_the_shared_check]` `[Tested: test_a_new_truck_gets_the_whole_check]`
-- **Limits & failure modes:** This stops accidents, not intent. A truck that reports the wrong file in `edited_files()` gets an answer about the wrong file, so add every truck to the shared tests. Other trucks protect a tool's files only when they are in `GUARD_FILES`.
+- **Chosen design:** The parts that decide are `@final`. Type checkers report a class that replaces one, and Python refuses to create it, also when the replacement comes from a second parent class. To be stricter, a truck returns a reason from `also_refuse()`, which runs after the shared check. The optional settings start strict. A forgotten comma, as in `("write")`, is an error when the truck is made, and blocks the edit when a method returns it. Settings can't change on a finished truck. `[Tested: test_a_forgotten_comma_in_an_answer_blocks_the_edit]` `[Tested: test_a_forgotten_comma_in_a_setting_is_refused_with_an_example]` `[Tested: test_settings_cannot_change_after_the_truck_is_made]` A truck's own files count as guard files in its own session, even when sk8r doesn't know the tool. `[Tested: test_a_truck_cannot_replace_the_shared_check]` `[Tested: test_a_new_truck_gets_the_whole_check]`
+- **Limits & failure modes:** This stops accidents, not intent. Code that changes the class itself afterwards isn't caught. A truck that reports the wrong file in `edited_files()` gets an answer about the wrong file, so add every truck to the shared tests. Other trucks protect a tool's files only when they are in `GUARD_FILES`.
 
 ### TRUCK-D10: Block when the check goes wrong
 
 - **Where:** `base.py` (`BaseTruck.main`, `BaseTruck.failed`).
-- **Chosen design:** Any error before a tool runs, or before the event is known, blocks the action. Errors at the start of a chat or after a tool stay silent. The usual way to block is exit code 2. A tool that lets edits through on an error code replaces `failed()` and answers with a denial instead. `[Tested: test_anything_that_goes_wrong_blocks_the_action_but_not_the_chat]` `[Tested: test_every_truck_blocks_an_edit_when_its_check_crashes]`
+- **Limits & failure modes:** For a tool that lets edits through on an error code, nothing helps once `failed()` and `deny()` both fail.
+- **Chosen design:** Any error before a tool runs, or before the event is known, blocks the action. Errors at the start of a chat or after a tool stay silent. The usual way to block is exit code 2. A tool that lets edits through on an error code replaces `failed()` and answers with a denial instead. If `failed()` goes wrong too, the truck's own `deny()` is used, and exit code 2 after that. Characters the console can't show are written as codes. `[Tested: test_nothing_crashes_after_an_error]` `[Tested: test_the_last_resort_still_blocks]` `[Tested: test_anything_that_goes_wrong_blocks_the_action_but_not_the_chat]` `[Tested: test_every_truck_blocks_an_edit_when_its_check_crashes]`
 
 ### TRUCK-D11: One setup and one Doctor check for every truck
 
