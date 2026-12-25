@@ -7,9 +7,12 @@ Docs: src/sk8r/docs/code/guard.md
 
 from __future__ import annotations
 
-from sk8r.guard.commands import cmd_parse, find_handler, handlers, ps_handlers, statements, wrappers
+import re
+
+from sk8r.guard.commands import cmd_parse, collect, find_handler, handlers, ps_handlers, statements, wrappers
 from sk8r.guard.commands.tokens import UNKNOWN, VARIABLE, Token, tokenize
 
+_REAL_CMD_RE = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._-]*$")
 _BASH_DIRECT_RISK = handlers.BASH_DELETE | handlers.BASH_MOVE | frozenset({"eval", "trap"})
 _PS_DIRECT_RISK = (
     ps_handlers.PS_DELETE
@@ -18,6 +21,12 @@ _PS_DIRECT_RISK = (
     | frozenset({"iex", "invoke-expression"})
 )
 _CMD_DIRECT_RISK = handlers.CMD_DELETE | handlers.CMD_MOVE | handlers.BASH_DELETE | handlers.BASH_MOVE
+
+
+def _assign_is_risky(val: str, direct: frozenset[str]) -> bool:
+    if handlers.cmd_name(val, powershell=False).lower() in (direct | handlers.SHELLS):
+        return True
+    return wrappers.check_unknown_command("__assign__", [val], powershell=False) is not None
 
 
 def _shell_arg_is_risky(
@@ -93,9 +102,7 @@ def _scan_tokens(tokens: list[Token], *, shell: str, flag_unknown_cmd: bool, dep
         while idx < len(words):
             word = words[idx]
             if not ps and not cmd_mode and (handlers.ASSIGN_RE.match(word) or handlers.COMPOUND_ASSIGN_RE.match(word)):
-                if (m := handlers.ASSIGN_RE.match(word)) and handlers.cmd_name(
-                    m.group(2), powershell=False
-                ).lower() in (direct | handlers.SHELLS):
+                if (m := handlers.ASSIGN_RE.match(word)) and _assign_is_risky(m.group(2), direct):
                     return True
                 idx += 1
                 continue
@@ -106,6 +113,17 @@ def _scan_tokens(tokens: list[Token], *, shell: str, flag_unknown_cmd: bool, dep
                 return True
             name = handlers.cmd_name(word, powershell=ps or cmd_mode).lower()
             rest = words[idx + 1 :]
+            if (ps or cmd_mode) and name in ("return", "call"):
+                idx += 1
+                continue
+            if not ps and not cmd_mode and name in collect.BASH_ASSIGN_BUILTINS:
+                if any(
+                    _assign_is_risky(m.group(2), direct)
+                    for arg in rest
+                    if not arg.startswith("-") and (m := handlers.ASSIGN_RE.match(arg))
+                ):
+                    return True
+                break
             if name in direct:
                 return True
             if name in handlers.SHELLS:
@@ -130,6 +148,12 @@ def _scan_tokens(tokens: list[Token], *, shell: str, flag_unknown_cmd: bool, dep
             if name == "timeout":
                 idx = _skip_timeout_flags(words, idx)
                 continue
+            if (
+                not cmd_mode
+                and _REAL_CMD_RE.match(name)
+                and wrappers.check_unknown_command(name, rest, powershell=ps) is not None
+            ):
+                return True
             first_tok = next((t for t in stmt_tokens if not t.operator), None)
             if (
                 first_tok is not None
