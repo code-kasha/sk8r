@@ -1,0 +1,174 @@
+"""
+Written by: Claude Opus 5.6
+Reviewed by: pending
+Date: 2026-12-25
+Docs: src/sk8r/docs/code/trucks/shared.md
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+from sk8r.trucks._guard_files import GUARD_FILES
+from sk8r.trucks.agy.hook import main as agy_main
+from sk8r.trucks.claude.hook import main as claude_main
+from sk8r.trucks.codex.hook import main as codex_main
+from sk8r.trucks.opencode.hook import main as opencode_main
+
+_MODEL = "test-model"
+_POLICY = f"""schema_version = 1
+
+[project]
+name = "demo"
+kind = "code"
+
+[agents]
+lead = "lead"
+agreement = "AGENTS.md"
+never_create = [".env", "sécret.txt"]
+
+[teammates.lead]
+model = "{_MODEL}"
+"""
+
+
+def _claude(root: Path, path: Path, model: str | None, event: str | None) -> dict[str, Any]:
+    return {
+        "hook_event_name": event or "PreToolUse",
+        "tool_name": "Write",
+        "tool_input": {"file_path": str(path)},
+        "cwd": str(root),
+        "model": model,
+    }
+
+
+def _codex(root: Path, path: Path, model: str | None, event: str | None) -> dict[str, Any]:
+    patch = f"*** Begin Patch\n*** Add File: {path}\n+x\n*** End Patch"
+    return {
+        "hook_event_name": event or "PreToolUse",
+        "tool_name": "apply_patch",
+        "tool_input": {"command": patch},
+        "cwd": str(root),
+        "model": model,
+    }
+
+
+def _agy(root: Path, path: Path, model: str | None, event: str | None) -> dict[str, Any]:
+    return {
+        "hookEventName": event or "PreToolUse",
+        "workspacePaths": [str(root)],
+        "cwd": str(root),
+        "modelName": model,
+        "toolCall": {"name": "write_to_file", "args": {"TargetFile": str(path)}},
+    }
+
+
+def _opencode(root: Path, path: Path, model: str | None, event: str | None) -> dict[str, Any]:
+    return {
+        "event": event or "tool.execute.before",
+        "tool": "write",
+        "permission": "edit",
+        "input": {"filePath": str(path)},
+        "cwd": str(root),
+        "worktree": str(root),
+        "model": model,
+    }
+
+
+_Payload = Callable[[Path, Path, "str | None", "str | None"], dict[str, Any]]
+_TRUCKS: dict[str, tuple[Callable[..., int], _Payload]] = {
+    "agy": (agy_main, _agy),
+    "claude": (claude_main, _claude),
+    "codex": (codex_main, _codex),
+    "opencode": (opencode_main, _opencode),
+}
+
+
+def _git(cwd: Path, *args: str) -> None:
+    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
+    subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
+
+
+def _project(root: Path, policy: str = _POLICY) -> Path:
+    root.mkdir(parents=True)
+    _git(root, "init")
+    (root / "sk8r.toml").write_text(policy, encoding="utf-8")
+    (root / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
+    _git(root, "add", ".")
+    _git(root, "commit", "-m", "policy")
+    return root
+
+
+class TruckStandardTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        self.root = _project(self.base / "outer")
+        environment = mock.patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop("CLAUDE_PROJECT_DIR", None)
+
+    def _answer(self, truck: str, path: Path, model: str | None = _MODEL, event: str | None = None) -> str:
+        main, build = _TRUCKS[truck]
+        raw = json.dumps(build(self.root, path, model, event), ensure_ascii=False).encode()
+        out = io.StringIO()
+        with (
+            mock.patch("sys.stdin", io.TextIOWrapper(io.BytesIO(raw), encoding="cp1252")),
+            mock.patch("sys.stderr", io.StringIO()),
+        ):
+            code = main(stdout=out, argv=[])
+        if code != 0:
+            return "deny" if code == 2 else f"exit {code}"
+        answer = json.loads(out.getvalue())
+        details = answer.get("hookSpecificOutput", answer)
+        return details.get("permissionDecision") or details.get("decision") or "allow"
+
+    def assert_every_truck(self, expected: str, path: Path, **kwargs: Any) -> None:
+        answers = {truck: self._answer(truck, path, **kwargs) for truck in _TRUCKS}
+        self.assertEqual(answers, dict.fromkeys(_TRUCKS, expected))
+
+    def test_every_truck_gives_the_same_basic_answers(self) -> None:
+        self.assert_every_truck("allow", self.root / "src" / "naïve.py")
+        self.assert_every_truck("deny", self.root / "a.py", model="someone-else")
+        self.assert_every_truck("deny", self.root / "a.py", model=None)
+        for name in ("sk8r.toml", "SK8R.TOML", "AGENTS.md", "agents.md", ".env", "sécret.txt", ".git/config"):
+            with self.subTest(name=name):
+                self.assert_every_truck("deny", self.root / name)
+
+    def test_every_truck_follows_the_rules_of_a_nested_project(self) -> None:
+        inner = _project(self.root / "apps" / "inner", _POLICY.replace(".env", "locked.txt"))
+        self.assert_every_truck("allow", inner / "a.py")
+        for name in ("sk8r.toml", "AGENTS.md", "locked.txt", *GUARD_FILES):
+            with self.subTest(name=name):
+                self.assert_every_truck("deny", inner / name)
+        strict = _project(self.root / "strict", _POLICY.replace(_MODEL, "another-model"))
+        self.assert_every_truck("deny", strict / "a.py")
+
+    def test_every_truck_refuses_hard_links_inside_a_project(self) -> None:
+        for number, name in enumerate(("sk8r.toml", "AGENTS.md", ".env", "plain.txt")):
+            target = self.root / name
+            if not target.exists():
+                target.write_text("x\n", encoding="utf-8")
+            os.link(target, self.root / f"link-{number}.txt")
+            with self.subTest(name=name):
+                self.assert_every_truck("deny", self.root / f"link-{number}.txt")
+
+    def test_every_truck_refuses_another_project_and_unknown_events(self) -> None:
+        other = _project(self.base / "other")
+        self.assert_every_truck("deny", other / "sk8r.toml")
+        self.assert_every_truck("deny", self.root / "a.py", event="SomethingNew")
+
+
+if __name__ == "__main__":
+    unittest.main()

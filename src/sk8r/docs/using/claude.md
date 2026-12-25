@@ -41,6 +41,7 @@ Before Claude uses `Write`, `Edit` or `NotebookEdit`, the hook checks:
 - the model is an active teammate in the committed `sk8r.toml`
 - the file isn't `sk8r.toml`, the agreement file, or a `never_create` match
 - the file isn't a guard file: the project settings, hooks, plugins or sk8r skills of Claude Code, Codex, Antigravity or OpenCode. Changing those could switch a check off
+- the file has no other names through hard links
 
 Before Claude runs a delete or move command in Bash or PowerShell, the hook checks the command targets and stops commands that would delete or move the project folder, its Git history (including a linked worktree's shared Git folder), the home folder, the owner's rule files, any tool's guard files, or another sk8r project, also when it's deeper inside the folder. When the guard isn't sure, it says no rather than guessing:
 

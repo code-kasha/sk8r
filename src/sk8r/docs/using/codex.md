@@ -38,7 +38,8 @@ the CLI or **Settings > Hooks** in the desktop app.
 [Codex hook trust](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks)
 
 Before a patch, the hook also refuses changes to the guard files of Codex, Claude Code, Antigravity
-and OpenCode. Make those changes yourself.
+and OpenCode. Make those changes yourself. A file inside a nested sk8r project follows that project's
+agreement, and files with hard links can't be edited.
 
 ## Work across sessions
 

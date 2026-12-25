@@ -1,7 +1,7 @@
 """
 Written by: GPT-6.2 Sol, Claude Opus 5.6
 Reviewed by: GPT-6.3 Astra, Gemini Helium (High), Gemini Helium (Medium)
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/codex.md
 """
 
@@ -181,7 +181,7 @@ class CodexTruckTests(unittest.TestCase):
                 (_patch(root, "*** Add File: ok.py", "+ok", "  *** Delete File: AGENTS.md"), "AGENTS.md"),
                 (_patch(root, "*** Update File: app.py", "*** Move to: .env"), "never_create"),
                 (_patch(root, "*** Update File: sk8r.toml", "*** Move to: old.toml"), "owner-managed"),
-                (_patch(root, f"*** Delete File: {HOOKS_PATH}"), "managed Codex configuration"),
+                (_patch(root, f"*** Delete File: {HOOKS_PATH}"), "switch off"),
                 (_patch(root, "*** Add File: app.py", "+x", model=None), "active model slug"),
                 (_patch(root, "*** Add File: app.py", "+x", model="unknown"), "active agreement"),
                 (_patch(root, "*** Environment ID: remote", "*** Add File: app.py", "+x"), "directive"),
@@ -209,7 +209,7 @@ class CodexTruckTests(unittest.TestCase):
             alias = root / "alias.md"
             os.link(root / "AGENTS.md", alias)
             result = dispatch_hook_payload(_patch(root, "*** Delete File: alias.md"))
-            self.assertIn("hard links", result["hookSpecificOutput"]["permissionDecisionReason"])
+            self.assertIn("owner-managed", result["hookSpecificOutput"]["permissionDecisionReason"])
             outside = Path(tmp).resolve().with_name(f"{Path(tmp).name}-alias")
             (root / "src" / "deep").mkdir(parents=True)
             for link, destination in ((outside, root), (root / "loop", root), (root / "near", root / "src" / "deep")):

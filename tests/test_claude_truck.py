@@ -1,7 +1,7 @@
 """
 Written by: Claude Opus 5.6
 Reviewed by: GPT-6.3 Astra, Gemini Helium (High), Gemini Helium (Medium), Claude Sonnet 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
 
@@ -182,7 +182,7 @@ class ClaudeTruckTests(unittest.TestCase):
             for tool in ("Bash", "PowerShell"):
                 shell = {"hook_event_name": event, "tool_name": tool, "tool_input": {"command": "rm a"}}
                 self.assertEqual(_run_hook(shell, root), (0, {}, ""))
-        with mock.patch("sk8r.trucks.claude.hook.load_agent_policy", side_effect=RuntimeError("boom")):
+        with mock.patch("sk8r.trucks.shared.writes.load_agent_policy", side_effect=RuntimeError("boom")):
             self.assertEqual(_run_hook(_write(root / "a.py"))[0], 2)
 
         start = {"hook_event_name": "SessionStart", "cwd": str(root)}

@@ -13,6 +13,13 @@ Use this checklist for each code and public docs release until sk8r 2.0 has a de
 `v0.5.0` at `a764738` pairs with [public docs at `d13e09d`](https://github.com/code-kasha/sk8r-docs/tree/d13e09d).
 The suite ran 220 tests on Python 3.11–3.14, including Windows CI on Python 3.12, with no failures and 2 skipped on each. `ruff`, `pyright`, and the wheel build were green. All nine public examples passed on Windows with Python 3.14.5.
 
+## Unreleased
+
+- **Security fix, nested projects:** the Codex and Antigravity guards now follow the rules of the project that owns the file. Before, a session in an outer project could edit a nested project's `sk8r.toml`, agreement and guard files. [Reference](code/trucks/shared.md)
+- **Security fix, Antigravity on Windows:** file names with accents are read correctly, so `never_create` covers them.
+- **Hard links and look-alikes:** every truck now refuses to edit a file that has another name through a hard link, and `agents.md` counts as `AGENTS.md` on every system. [Reference](code/trucks/shared.md)
+- **One shared check:** all four trucks use the same code and the same tests for file edits.
+
 ## v0.5.0
 
 - **Guard for commands in Claude Code:** delete and move commands are checked before they run, and Claude is told when a command changes the project's rules. Run `sk8r --ext claude setup` again to get it. Teammates on 0.4.1 can keep working, but their commands aren't checked. [Guide](using/claude.md) · [Reference](code/guard.md)

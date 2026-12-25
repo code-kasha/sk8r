@@ -6,7 +6,7 @@
 
 Verified against **OpenCode `v2.6.7`** on 2026-12-24 using only OpenCode's official documented [plugins](https://opencode.ai/docs/plugins), [tools](https://opencode.ai/docs/tools), [skills](https://opencode.ai/docs/skills), and [configuration](https://opencode.ai/docs/config) surfaces, and checked against [opencode.ai/legal](https://opencode.ai/legal) (open-source local CLI; no private endpoints, no credential collection, no network calls).
 
-**Layout:** `config.py` (paths, JS plugin template, skill text), `targets.py` (path normalization, patch parser, link checks), `hook.py` (the `sk8r-opencode-hook` runner), `setup.py` (setup plan and Doctor check), `extension.py` (registration).
+**Layout:** `config.py` (paths, JS plugin template, skill text), `hook.py` (the `sk8r-opencode-hook` runner), `setup.py` (setup plan and Doctor check), `extension.py` (registration). The file-edit check itself is shared by all trucks: [shared.md](shared.md).
 
 ## Minimal runnable example
 
@@ -36,10 +36,6 @@ print(connection.run_command("opencode-info", ()))
 | `PLUGIN_CONTENT` | `config.py` | OPENCODE-D1, OPENCODE-D2, Q1 |
 | `SKILL_CONTENT` | `config.py` | OPENCODE-D1, Q3 |
 | `is_current_asset` | `config.py` | OPENCODE-D1, Q3 |
-| `WriteTarget` | `targets.py` | OPENCODE-D3 |
-| `find_session_root` | `targets.py` | OPENCODE-D3 |
-| `extract_patch_paths` | `targets.py` | OPENCODE-D3 |
-| `resolve_write_target` | `targets.py` | OPENCODE-D3 |
 | `handle_tool_execute_before` | `hook.py` | OPENCODE-D2, OPENCODE-D3, Q1 |
 | `handle_session_context` | `hook.py` | OPENCODE-D4 |
 | `main` | `hook.py` | OPENCODE-D2, Q2 |
@@ -67,7 +63,7 @@ print(connection.run_command("opencode-info", ()))
 
 ### OPENCODE-D3: Guard file-editing tools without skipping OpenCode permissions
 
-- **Where:** `hook.py` (`handle_tool_execute_before`), `targets.py`.
+- **Where:** `hook.py` (`handle_tool_execute_before`), and the shared check in `trucks/shared/` ([shared.md](shared.md)).
 - **Problem:** OpenCode v2.6.7 exposes `write`, `edit`, and `patch` (all under the `edit` permission umbrella), and other versions or models may use `apply_patch` or `multiedit`.
 - **Chosen design:** `ctx.tool.hook("execute.before", ...)` intercepts `WRITE_TOOLS` (case-insensitive) and any tool with `info.options.permission === "edit"`. Passing checks return normally without altering OpenCode's own permission prompts (`allow`/`ask`/`deny`). Denied checks throw `new Error("sk8r: ...")`, which stops the tool before it writes. The hook checks active teammate `model` values (matching `providerID/id` or explicitly configured bare `id`, never teammate table keys alone), validates every declared path across `path`/`filePath`/`file_path` and `multiedit` `edits` entries (entries without a path inherit a valid top-level path and fail closed if none is present), rejects ambiguous leading/trailing whitespace, bare `\r`, or BOM in patch targets, checks `sk8r.guard` policy paths, owner-managed `sk8r.toml` and agreement files, and OpenCode guard/config paths at any depth (`.opencode/plugin/`, `.opencode/plugins/`, `.opencode/skills/sk8r/`, `opencode.json`, `opencode.jsonc`), the guard files of the other tools (GUARD-D7 in [guard.md](../guard.md)), and rejects hard-linked or non-regular write targets, symlinks, junctions, relative `..` escapes, and ambiguous Windows names. `[Tested: test_opencode_hook_checks_tools_models_and_protected_paths]` `[Tested: test_opencode_hook_checks_patch_and_multiedit_targets]` `[Tested: test_opencode_hook_denies_links_and_unverifiable_targets]`
 - **Ruled out:** Auto-approving through `ctx.permission` or parsing shell commands.

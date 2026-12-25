@@ -1,7 +1,7 @@
 """
 Written by: Claude Opus 5.6, Gemini 4 Neon
 Reviewed by: GPT-6.3 Astra, Gemini Helium (High), Claude Sonnet 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
 
@@ -15,22 +15,21 @@ from typing import Any, BinaryIO, TextIO
 
 from sk8r.core.errors import Sk8rError, UnsafePathError
 from sk8r.core.records.models import sanitize_display_text
-from sk8r.guard.baseline import format_leads
 from sk8r.guard.commands import check_command
-from sk8r.guard.policy.loader import is_active_member, load_agent_policy
-from sk8r.guard.policy.paths import evaluate_target_path
 from sk8r.guard.watch import check_rule_changes, check_session_rules, record_rule_state
-from sk8r.trucks._guard_files import GUARD_FILES, is_guard_file, is_guard_path, is_same_file
+from sk8r.trucks._guard_files import GUARD_FILES, is_guard_path
 from sk8r.trucks.agy.hook import handle_session_start as shared_session_start
-from sk8r.trucks.claude.targets import (
-    find_session_root,
-    resolve_write_target,
-)
+from sk8r.trucks.shared.targets import find_session_root, resolve_write_target
+from sk8r.trucks.shared.writes import ModelClaim, refuse_writes
 
 _PATH_KEYS = {"Write": "file_path", "Edit": "file_path", "NotebookEdit": "notebook_path"}
 _SHELL_TOOLS = frozenset({"Bash", "PowerShell"})
 _LONG_CONTEXT_SUFFIX = "[1m]"
 _MAX_REASON_CHARS = 600
+_MISSING_MODEL = (
+    "Claude Code did not report the active model.",
+    "Ask the user to update to Claude Code 2.1.345 or later.",
+)
 
 
 def _deny(*parts: str | None) -> dict[str, Any]:
@@ -78,6 +77,12 @@ def _handle_shell_pre_tool_use(payload: dict[str, Any], tool_name: str) -> dict[
     return {}
 
 
+def _model_claim(model: Any) -> ModelClaim:
+    if not isinstance(model, str) or not model.strip():
+        return ModelClaim((), _MISSING_MODEL)
+    return ModelClaim((model, model.removesuffix(_LONG_CONTEXT_SUFFIX)), _MISSING_MODEL)
+
+
 def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
     tool_name = payload.get("tool_name")
     if isinstance(tool_name, str) and tool_name in _SHELL_TOOLS:
@@ -89,46 +94,13 @@ def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
         return _deny("could not identify the target file of this write.")
 
     try:
-        session_root = _session_root(payload)
-        target = resolve_write_target(raw_path, session_root)
+        target = resolve_write_target(raw_path, _session_root(payload))
     except (UnsafePathError, OSError) as exc:
         return _deny("unsafe write target.", str(exc))
     if target is None:
         return {}
-
-    policy, issue = load_agent_policy(target.root)
-    if policy is None:
-        assert issue is not None
-        return _deny(issue.reason, issue.next_step)
-
-    leads = format_leads(policy.leads)
-    model = payload.get("model")
-    if not isinstance(model, str) or not model.strip():
-        return _deny(
-            "Claude Code did not report the active model.",
-            "Ask the user to update to Claude Code 2.1.345 or later.",
-        )
-    if not any(
-        is_active_member(policy.teammates, name)
-        for name in (model, model.removesuffix(_LONG_CONTEXT_SUFFIX))
-    ):
-        return _deny(
-            f"{model} has no active agreement entry in sk8r.toml.",
-            f"Stop writing. Send a read-only proposal or draft to {leads}.",
-        )
-
-    _, path_issue = evaluate_target_path(policy, target.relative_path)
-    if path_issue is not None:
-        return _deny(path_issue.reason, path_issue.next_step)
-    for protected in ("sk8r.toml", policy.agreement):
-        if is_same_file(target.path, target.root, protected):
-            return _deny(f"{target.relative_path} is the owner-managed {protected}.")
-    if is_guard_file(target.root, target.relative_path):
-        return _deny(
-            f"{target.relative_path} can switch off the sk8r guard, so agents cannot edit it.",
-            "Show the user the change and ask them to make it.",
-        )
-    return {}
+    refusal = refuse_writes((target,), _model_claim(payload.get("model")))
+    return {} if refusal is None else _deny(refusal.text())
 
 
 def handle_post_tool_use(payload: dict[str, Any]) -> tuple[int, str]:

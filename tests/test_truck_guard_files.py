@@ -1,7 +1,7 @@
 """
 Written by: Claude Opus 5.6
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -107,8 +107,9 @@ class TruckGuardFileTests(unittest.TestCase):
                 with self.subTest(name=name, model=model):
                     self.assertEqual(self._agy(link, model), "deny")
         os.link(self.root / "plain.txt", self.root / "plain-link.txt")
-        self.assertEqual(self._agy("plain-link.txt"), "allow")
-        self.assertEqual(self._agy("plain.txt", "auto"), "ask")
+        for model in (_MODEL, "auto"):
+            self.assertEqual(self._agy("plain-link.txt", model), "deny")
+        self.assertEqual(self._agy("other.txt", "auto"), "ask")
 
     def test_every_tool_protects_the_guard_files_of_all_tools(self) -> None:
         extra = (

@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (Medium)
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/agy.md
 """
 
@@ -286,7 +286,8 @@ class AgyTruckTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0)
             self.assertEqual(proc.stderr, "")
             self.assertEqual(json.loads(proc.stdout), {"decision": "allow"})
-            self.assertEqual(dispatch_hook_payload({"hookEventName": "Stop"}), {})
+            with self.assertRaises(ValueError):
+                dispatch_hook_payload({"hookEventName": "Stop"})
 
 
 if __name__ == "__main__":

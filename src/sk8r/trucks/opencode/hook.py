@@ -1,7 +1,7 @@
 """
 Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (Medium), GPT-6.3 Astra, Claude Opus 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/opencode.md
 """
 
@@ -14,22 +14,20 @@ from typing import Any, BinaryIO, TextIO
 
 from sk8r.core.errors import Sk8rError, UnsafePathError
 from sk8r.core.records.models import sanitize_display_text
-from sk8r.guard.baseline import format_leads
-from sk8r.guard.policy.loader import load_agent_policy
-from sk8r.guard.policy.paths import evaluate_target_path
-from sk8r.trucks._guard_files import is_guard_file, is_same_file
 from sk8r.trucks._session_context import session_summary
 from sk8r.trucks.opencode.config import WRITE_TOOLS
-from sk8r.trucks.opencode.targets import (
-    extract_patch_paths,
-    find_session_root,
-    resolve_write_target,
-)
+from sk8r.trucks.shared.patches import extract_patch_paths
+from sk8r.trucks.shared.targets import find_session_root, resolve_write_target
+from sk8r.trucks.shared.writes import ModelClaim, refuse_writes
 
 _MAX_INPUT = 1024 * 1024
 _MAX_REASON_CHARS = 600
 _PATH_KEYS = ("path", "filePath", "file_path")
 _PATCH_KEYS = ("patchText", "patch", "command", "input")
+_MISSING_MODEL = (
+    "OpenCode did not report the active model.",
+    "Start a fresh session or confirm the sk8r OpenCode plugin is up to date.",
+)
 
 
 def _allow() -> dict[str, Any]:
@@ -102,17 +100,6 @@ def _model_candidates(model: Any) -> tuple[str, ...]:
     return ()
 
 
-def _is_active_model(teammates: dict[str, dict[str, Any]], candidates: tuple[str, ...]) -> bool:
-    active_models = {
-        model.strip()
-        for member in teammates.values()
-        if member.get("active", True)
-        and isinstance((model := member.get("model")), str)
-        and model.strip()
-    }
-    return any(name in active_models for name in candidates)
-
-
 def handle_tool_execute_before(payload: dict[str, Any]) -> dict[str, Any]:
     raw_tool = payload.get("tool")
     tool = raw_tool.lower() if isinstance(raw_tool, str) else ""
@@ -139,38 +126,9 @@ def handle_tool_execute_before(payload: dict[str, Any]) -> dict[str, Any]:
         ]
     except (UnsafePathError, OSError) as exc:
         return _deny("unsafe write target.", str(exc))
-    if not targets:
-        return _allow()
-
-    candidates = _model_candidates(payload.get("model"))
-    for target in targets:
-        policy, issue = load_agent_policy(target.root)
-        if policy is None:
-            assert issue is not None
-            return _deny(issue.reason, issue.next_step)
-        leads = format_leads(policy.leads)
-        if not candidates:
-            return _deny(
-                "OpenCode did not report the active model.",
-                "Start a fresh session or confirm the sk8r OpenCode plugin is up to date.",
-            )
-        if not _is_active_model(policy.teammates, candidates):
-            return _deny(
-                f"{candidates[0]} has no active agreement entry in sk8r.toml.",
-                f"Stop writing. Send a read-only proposal or draft to {leads}.",
-            )
-        _, path_issue = evaluate_target_path(policy, target.relative_path)
-        if path_issue is not None:
-            return _deny(path_issue.reason, path_issue.next_step)
-        for protected in ("sk8r.toml", policy.agreement):
-            if is_same_file(target.path, target.root, protected):
-                return _deny(f"{target.relative_path} is the owner-managed {protected}.")
-        if is_guard_file(target.root, target.relative_path):
-            return _deny(
-                f"{target.relative_path} can switch off the sk8r guard, so agents cannot edit it.",
-                "Show the user the change and ask them to make it.",
-            )
-    return _allow()
+    claim = ModelClaim(_model_candidates(payload.get("model")), _MISSING_MODEL, values_only=True)
+    refusal = refuse_writes(targets, claim)
+    return _allow() if refusal is None else _deny(refusal.text())
 
 
 def handle_session_context(payload: dict[str, Any]) -> dict[str, Any]:

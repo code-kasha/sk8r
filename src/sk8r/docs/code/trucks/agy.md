@@ -6,7 +6,7 @@
 
 **Compliance boundary:** Official documented Antigravity plugin, hook, and skill surfaces only (per Antigravity's documented plugin and lifecycle hooks schemas: top-level named hook entry in root `hooks.json`, grouped `PreToolUse` with `matcher` + `hooks`, flat `SessionStart` handler list, camelCase protojson payloads, and `injectSteps[].systemMessage.systemMessage`). Local-only, zero runtime dependencies, zero credential access, and zero quota or limit workarounds. `sk8r.core` remains strictly acyclic and unaware of `sk8r.trucks`.
 
-**Layout:** Package (`trucks/agy/`) split into plugin asset templates (`assets.py`), the lifecycle hook runner (`hook.py`), setup planning and Doctor health checks (`setup_and_checks.py`), extension registration (`extension.py`), and curated re-exports (`__init__.py`).
+**Layout:** Package (`trucks/agy/`) split into plugin asset templates (`assets.py`), the lifecycle hook runner (`hook.py`), payload reading (`hook_paths.py`), setup planning and Doctor health checks (`setup_and_checks.py`), extension registration (`extension.py`), and curated re-exports (`__init__.py`).
 
 ## Minimal runnable example
 
@@ -37,8 +37,8 @@ print(connection.run_command("agy-info", ()))
 | `render_skill_markdown` | `assets.py` | AGY-D1 |
 | `expected_plugin_files` | `assets.py` | AGY-D1 |
 | `resolve_hook_project_root` | `hook_paths.py` | AGY-D4 |
-| `collect_raw_root_aliases` | `hook_paths.py` | AGY-D2, AGY-D4 |
-| `extract_target_path` | `hook_paths.py` | AGY-D2, AGY-D3 |
+| `find_hook_cwd` | `hook_paths.py` | AGY-D4 |
+| `extract_target_paths` | `hook_paths.py` | AGY-D2, AGY-D3 |
 | `handle_pre_tool_use` | `hook.py` | AGY-D2, AGY-D3, Q2 |
 | `handle_session_start` | `hook.py` | AGY-D3, Q3 |
 | `dispatch_hook_payload` | `hook.py` | AGY-D3, AGY-D4 |
@@ -65,9 +65,9 @@ print(connection.run_command("agy-info", ()))
 
 ### AGY-D2: `PreToolUse` hard-denies protected/forbidden/unverified paths and asks on `modelName: "auto"`
 
-- **Where:** `hook.py`, `hook_paths.py` (`handle_pre_tool_use`, `extract_target_path`).
+- **Where:** `hook.py`, `hook_paths.py` (`handle_pre_tool_use`, `extract_target_paths`), and the shared check in `trucks/shared/` ([shared.md](shared.md)).
 - **Decision (2026-12-23):**
-  - Always hard-`deny` missing/ambiguous write targets, conflicting multi-key path arguments, missing/`null`/empty/non-string `modelName`, relative targets when `cwd` is outside the project root, symlink/junction components or escapes outside the project root, writes inside `.agents/plugins/sk8r/` (preventing self-disabling), the guard files of the other tools (GUARD-D7 in [guard.md](../guard.md)), protected files (`sk8r.toml`, `AGENTS.md`) and hard links to them, `never_create` patterns, and missing/tampered policies.
+  - Always hard-`deny` missing/ambiguous write targets, conflicting multi-key path arguments, missing/`null`/empty/non-string `modelName`, relative targets when `cwd` is outside the project root, symlink/junction components or escapes outside the project root, writes inside `.agents/plugins/sk8r/` (preventing self-disabling), the guard files of the other tools (GUARD-D7 in [guard.md](../guard.md)), protected files (`sk8r.toml`, `AGENTS.md`), files with hard links (TRUCK-D3), `never_create` patterns, and missing/tampered policies.
   - When Antigravity explicitly reports `modelName: "auto"` on a clean, verified path, return `decision: "ask"` so Antigravity prompts the user instead of silently allowing or hard-blocking auto-routed sessions.
   - Concrete model names are checked against `[teammates]` and hard-denied if unlisted.
 - **Why:** Antigravity's hook stdin sends `modelName: "auto"` whenever auto-routing is enabled. Hard-denying every auto-routed write would break normal workflows, while allowing unverified targets or self-modification would weaken the agreement boundary. `[Intent]` `[Tested: test_agy_pre_tool_use_auto_model_asks_on_normal_and_denies_protected]` `[Tested: test_agy_pre_tool_use_enforces_listed_unlisted_and_forbidden_paths]` `[Tested: test_agy_pre_tool_use_denies_unknown_ambiguous_symlink_and_self_writes]` `[Tested: test_antigravity_denies_hard_links_to_protected_files]`
@@ -84,11 +84,11 @@ print(connection.run_command("agy-info", ()))
 
 ### AGY-D4: Dedicated console script hook command (`sk8r-agy-hook`)
 
-- **Where:** `assets.py` (`HOOK_COMMAND`), `hook.py` (`main`), `hook_paths.py` (`resolve_hook_project_root`, `collect_raw_root_aliases`), `pyproject.toml`.
+- **Where:** `assets.py` (`HOOK_COMMAND`), `hook.py` (`main`), `hook_paths.py` (`resolve_hook_project_root`, `find_hook_cwd`), `pyproject.toml`.
 - **Decision (2026-12-23):** Ship a dedicated minimal console script `sk8r-agy-hook = "sk8r.trucks.agy.hook:main"` and invoke `sk8r-agy-hook` directly from `hooks.json` rather than routing every tool call through `sk8r --ext agy ext run ...` or relying on global `python` on `PATH`.
 - **Why:** `PreToolUse` runs synchronously on the critical path of every file edit. A dedicated console script avoids full CLI parsing and `importlib.metadata` entry-point scanning on every edit, works cleanly under isolated tool installs (`uv tool install sk8r`, `pipx install sk8r`), `python3`-only POSIX systems, and Windows without colliding with the Windows Store `python` alias, and does not prepend the repository or `.agents/plugins/sk8r/` CWD to `sys.path`. `sk8r.trucks.agy.__init__` also avoids eagerly importing `hook` so `python -P -m sk8r.trucks.agy.hook` still runs without a `runpy` warning. `[Intent]` `[Tested: test_agy_hook_cli_main_roundtrip_and_fail_closed_errors]`
 - **Ruled out:** `sk8r --ext agy ext run agy-hook` on every tool call, bare `python -m` (which breaks under `uv tool`/`pipx`/`python3`-only systems), or OS-specific wrapper scripts.
-- **Limits & failure modes:** Because Antigravity user/workspace hooks fail open when a hook process cannot launch or exits non-zero, `sk8r-agy-hook` must be on Antigravity's `PATH`. Doctor looks for `sk8r-agy-hook` on `PATH` outside the project ([`PROG-D1`](../core/programs.md)), probes `sk8r-agy-hook --check`, and reports `broken` if the executable is missing or fails. Inside `main()`, malformed stdin JSON and unexpected runtime exceptions are caught and converted into exit-`0` `{"decision": "deny", "reason": "..."}` responses for `PreToolUse` / unparseable inputs.
+- **Limits & failure modes:** Because Antigravity user/workspace hooks fail open when a hook process cannot launch or exits non-zero, `sk8r-agy-hook` must be on Antigravity's `PATH`. Doctor looks for `sk8r-agy-hook` on `PATH` outside the project ([`PROG-D1`](../core/programs.md)), probes `sk8r-agy-hook --check`, and reports `broken` if the executable is missing or fails. `main()` reads stdin as bytes, because Windows would decode text with the system code page and corrupt non-ASCII paths. `[Tested: test_every_truck_gives_the_same_basic_answers]` Malformed JSON, unknown event names and unexpected exceptions are caught and converted into exit-`0` `{"decision": "deny", "reason": "..."}` responses for `PreToolUse` / unparseable inputs.
 
 ## Subtle invariants & quirks
 

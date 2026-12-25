@@ -17,7 +17,6 @@ check, and the standalone `sk8r-codex-hook` runner. See the [Codex setup guide](
 | `merge_hooks` | `config.py` | CODEX-D1 |
 | `plan_codex_setup` | `setup.py` | CODEX-D1 |
 | `check_codex_setup` | `setup.py` | CODEX-D1 |
-| `verified_patch_paths` | `patch_paths.py` | CODEX-D2 |
 | `dispatch_hook_payload` | `hook.py` | CODEX-D2, CODEX-D3 |
 | `main` | `hook.py` | CODEX-D2, CODEX-D3 |
 
@@ -33,22 +32,18 @@ Doctor checks the expected definitions, skill, executable visibility on the curr
 outside the project ([`PROG-D1`](../core/programs.md)), and committed agreement. Hook loading and trust still belong to Codex.
 [Codex hooks](https://learn.chatgpt.com/docs/hooks#where-codex-looks-for-hooks) · [Codex skill discovery](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills)
 
-### CODEX-D2: Check each patch target against one committed policy
+### CODEX-D2: Check every patch target
 
-`PreToolUse` uses Codex's `model`, `cwd`, and `tool_input.command` fields. The
-nearest Git worktree anchors the policy and relative patches use the hook's working
-directory. The patch reader recognizes add, update, delete, and move directives, and checks
-both ends of a move. Like Codex, it treats a line that starts with a space inside an `Update File` section as text,
-and an indented directive after `Add File` or `Delete File` as a real directive. It rejects
-directives that would make the target uncertain, including environment selection headers, and accepts plain patches up to the hook's 1 MiB JSON input
-limit. A relative path may start with `..` when the result stays inside the project and the
-session's folder isn't a link. An absolute path may spell the project folder differently, such as
-with a Windows short name. `..` anywhere else is denied. It checks containment, link and regular-file state, and then loads the committed
-policy once for the whole patch. The active model must be an exact active teammate match.
-The project `.codex/` directory, sk8r skill directory, policy, agreement, and
-`never_create` paths are protected, and so are the guard files of the other tools (GUARD-D7 in [guard.md](../guard.md)). A denial uses Codex's `permissionDecision` output.
-A successful check leaves Codex's normal approval flow in place. Malformed input or an
-unexpected runner exception returns the documented blocking exit code 2.
+`PreToolUse` uses Codex's `model`, `cwd`, and `tool_input.command` fields. The shared
+check ([shared.md](shared.md)) reads the add, update, delete and move directives, covers both ends
+of a move, and applies the agreement of the project that owns each file (TRUCK-D1). Relative patches use the
+hook's working directory. A patch may only touch files inside the session's Git worktree. The
+hook accepts plain patches up to its 1 MiB JSON input limit. The active model must be an exact active
+teammate match. The policy, agreement, `never_create` paths and the guard files of every tool are
+protected (GUARD-D7 in [guard.md](../guard.md)), and files with hard links are refused (TRUCK-D3).
+A denial uses Codex's `permissionDecision` output. A successful check leaves Codex's normal
+approval flow in place. Malformed input or an unexpected runner exception returns the documented
+blocking exit code 2.
 
 The matcher covers Codex's `apply_patch` tool. Shell writes, later hook rewrites, other tools, secondary
 execution environments, untrusted or disabled hooks, and hook launch failures are outside

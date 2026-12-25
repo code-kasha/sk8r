@@ -1,106 +1,65 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Carbon (High), Gemini Helium (High)
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/agy.md
 """
 
 from __future__ import annotations
 
 import json
-import os
 import sys
-from pathlib import Path
 from typing import Any, TextIO
 
 from sk8r.core.errors import UnsafePathError
-from sk8r.guard import GuardDecision, check_guard
-from sk8r.trucks._guard_files import is_guard_file, is_same_file
+from sk8r.core.records.models import sanitize_display_text
 from sk8r.trucks._session_context import session_summary
-from sk8r.trucks.agy.assets import PLUGIN_REL_DIR
 from sk8r.trucks.agy.hook_paths import (
-    collect_raw_root_aliases,
-    extract_target_path,
+    extract_target_paths,
+    find_hook_cwd,
     resolve_hook_project_root,
+)
+from sk8r.trucks.shared.targets import resolve_write_target
+from sk8r.trucks.shared.writes import ModelClaim, refuse_writes
+
+_MAX_REASON_CHARS = 600
+_MISSING_MODEL = (
+    "missing, null, or non-string modelName in hook payload.",
+    "Ask the user to update Antigravity or start a new session.",
 )
 
 
-def _is_plugin_self_path(rel_path: str) -> bool:
-    norm = rel_path.lower() if os.name == "nt" else rel_path
-    prefix = PLUGIN_REL_DIR.lower() if os.name == "nt" else PLUGIN_REL_DIR
-    return norm == prefix or norm.startswith(f"{prefix}/")
-
-
-def _format_guard_reason(decision: GuardDecision) -> str:
-    parts = [decision.reason]
-    if decision.next_step:
-        parts.append(decision.next_step)
-    return " ".join(part.strip() for part in parts if part and part.strip())
+def _deny(reason: str) -> dict[str, Any]:
+    return {"decision": "deny", "reason": f"sk8r: {sanitize_display_text(reason)[:_MAX_REASON_CHARS]}"}
 
 
 def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
     project_root = resolve_hook_project_root(payload)
     if project_root is None:
-        return {
-            "decision": "deny",
-            "reason": "sk8r could not resolve a workspace directory from the hook payload.",
-        }
-
+        return _deny("could not resolve a workspace directory from the hook payload.")
     raw_model = payload.get("modelName")
-    if not isinstance(raw_model, str) or not raw_model.strip():
-        return {
-            "decision": "deny",
-            "reason": "sk8r: missing, null, or non-string modelName in hook payload.",
-        }
-    model_name = raw_model.strip()
-    is_auto = model_name.lower() == "auto"
-
-    cwd_val = payload.get("cwd")
-    cwd_path = Path(cwd_val) if isinstance(cwd_val, str) and cwd_val.strip() and Path(cwd_val).is_dir() else None
+    names = (raw_model.strip(),) if isinstance(raw_model, str) and raw_model.strip() else ()
+    is_auto = bool(names) and names[0].lower() == "auto"
 
     tool_call = payload.get("toolCall")
     tool_args = tool_call.get("args") if isinstance(tool_call, dict) else None
     if not isinstance(tool_args, dict):
-        return {
-            "decision": "deny",
-            "reason": "sk8r: write tool call is missing structured arguments; refusing unverified write.",
-        }
-
-    raw_roots = collect_raw_root_aliases(payload, project_root)
+        return _deny("write tool call is missing structured arguments; refusing unverified write.")
     try:
-        target_path = extract_target_path(tool_args, project_root, cwd=cwd_path, raw_roots=raw_roots)
-    except UnsafePathError as exc:
-        return {"decision": "deny", "reason": f"sk8r: unsafe write target: {exc}"}
-
-    if target_path is None:
-        base_check = check_guard(project_root, model=None if is_auto else model_name, target_path=None)
-        if not base_check.allowed:
-            return {"decision": "deny", "reason": _format_guard_reason(base_check)}
-        return {
-            "decision": "deny",
-            "reason": "sk8r: could not identify an unambiguous target file path for this write tool call.",
-        }
-
-    if _is_plugin_self_path(target_path):
-        return {
-            "decision": "deny",
-            "reason": (
-                f"sk8r: writes inside `{PLUGIN_REL_DIR}` are blocked to prevent disabling "
-                "the Antigravity sk8r guard."
-            ),
-        }
-
-    decision = check_guard(project_root, model=None if is_auto else model_name, target_path=target_path)
-    if not decision.allowed:
-        return {"decision": "deny", "reason": _format_guard_reason(decision)}
-    for protected in filter(None, ("sk8r.toml", decision.agreement_path)):
-        if is_same_file(project_root / target_path, project_root, protected):
-            return {"decision": "deny", "reason": f"sk8r: {target_path} is the owner-managed {protected}."}
-    if is_guard_file(project_root, target_path):
-        return {
-            "decision": "deny",
-            "reason": f"sk8r: {target_path} can switch off a sk8r guard. Ask the user to make this change.",
-        }
+        raw_paths = extract_target_paths(tool_args)
+        cwd = find_hook_cwd(payload) or project_root
+        targets = [
+            target
+            for raw in raw_paths
+            if (target := resolve_write_target(raw, project_root, cwd, stay_inside=True)) is not None
+        ]
+    except (UnsafePathError, OSError) as exc:
+        return _deny(f"unsafe write target: {exc}")
+    if len({target.path for target in targets}) != 1:
+        return _deny("could not identify an unambiguous target file path for this write tool call.")
+    refusal = refuse_writes(targets, ModelClaim(names, _MISSING_MODEL, is_auto=is_auto))
+    if refusal is not None:
+        return _deny(refusal.text())
     if is_auto:
         return {
             "decision": "ask",
@@ -127,7 +86,7 @@ def dispatch_hook_payload(payload: dict[str, Any]) -> dict[str, Any]:
         return handle_pre_tool_use(payload)
     if event_name == "SessionStart":
         return handle_session_start(payload)
-    return {}
+    raise ValueError(f"unexpected hook event {event_name!r}")
 
 
 def main(
@@ -135,7 +94,7 @@ def main(
     stdout: TextIO | None = None,
     argv: list[str] | None = None,
 ) -> int:
-    in_stream = sys.stdin if stdin is None else stdin
+    in_stream = sys.stdin.buffer if stdin is None else stdin
     out_stream = sys.stdout if stdout is None else stdout
     cli_args = sys.argv[1:] if argv is None else argv
     if "--check" in cli_args:
