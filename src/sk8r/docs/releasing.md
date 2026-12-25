@@ -15,6 +15,9 @@ The suite ran 220 tests on Python 3.11–3.14, including Windows CI on Python 3.
 
 ## Unreleased
 
+- **Security fix, Windows:** another name for a drive, such as `\\?\Volume{...}`, is refused. Before, it could lead past the check to protected files, for edits in OpenCode and for delete and move commands in Claude Code. [Reference](code/guard.md)
+- **Security fix, OpenCode:** a model from another provider can't pass as yours by putting your provider in its name. [Reference](code/trucks/opencode.md)
+- **Security fix, accents:** `never_create` covers both ways of writing an accented letter, which are the same file on macOS.
 - **Security fix, nested projects:** the Codex and Antigravity guards now follow the rules of the project that owns the file. Before, a session in an outer project could edit a nested project's `sk8r.toml`, agreement and guard files. [Reference](code/trucks/shared.md)
 - **Security fix, Antigravity on Windows:** file names with accents are read correctly, so `never_create` covers them.
 - **Hard links and look-alikes:** every truck now refuses to edit a file that has another name through a hard link, and `agents.md` counts as `AGENTS.md` on every system. [Reference](code/trucks/shared.md)
@@ -26,7 +29,7 @@ The suite ran 220 tests on Python 3.11–3.14, including Windows CI on Python 3.
 - **One shared check:** all four trucks use the same code and the same tests for file edits.
 - **Every truck works the same:** a file in another sk8r project follows that project's rules, and files outside every sk8r project are left to your AI tool. Antigravity and Codex refused both before. **OpenCode edits files outside a project without asking,** unless you add a rule. [Guide](using/opencode.md)
 - **Security fix, Antigravity:** without a working folder, a relative path is refused. Before, it could be checked against the wrong open project. [Reference](code/trucks/antigravity.md)
-- **Codex:** Doctor calls a hook broken when it starts the wrong program, and the project notes come back after Codex compacts a chat. **Setup changes the hooks, so trust them again in Codex.** Until then, nothing is checked. [Guide](using/codex.md)
+- **Codex:** Doctor calls the patch hook broken when it starts the wrong program, and the project notes come back after Codex compacts a chat. **Setup changes the hooks, so trust them again in Codex.** Until then, nothing is checked. [Guide](using/codex.md)
 - **OpenCode:** a teammate's short name from `[teammates]` works, like in the other trucks. If you name a provider, only that provider is accepted. [Guide](using/opencode.md)
 - **Truck blueprint:** classes to build a truck for another AI tool from. The names may change until 2.0.0. [Guide](using/new-truck.md) · [Reference](code/trucks/shared.md)
 

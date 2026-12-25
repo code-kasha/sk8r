@@ -13,6 +13,7 @@ import json
 import os
 import subprocess
 import tempfile
+import unicodedata
 import unittest
 from collections.abc import Callable
 from pathlib import Path
@@ -161,11 +162,25 @@ class TruckStandardTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assert_every_truck("deny", self.root / name)
 
+    @unittest.skipUnless(os.name == "nt", "Windows device paths")
+    def test_every_truck_refuses_another_name_for_the_drive(self) -> None:
+        drive, rest = str(self.root)[:3], str(self.root)[3:]
+        volume = subprocess.run(["mountvol", drive, "/L"], check=True, capture_output=True, text=True).stdout.strip()
+        self.assertTrue(Path(f"{volume}{rest}\\sk8r.toml").exists())
+        for start in (volume, volume.replace("\\", "/"), "\\\\?\\GLOBALROOT\\Device\\", f"\\\\.\\{drive}"):
+            for name in ("sk8r.toml", "a.py"):
+                self.assert_every_truck("deny", Path(f"{start}{rest}\\{name}"))
+        self.assert_every_truck("allow", Path(f"\\\\?\\{self.root}\\a.py"))
+
+    def test_every_truck_sees_both_spellings_of_an_accent(self) -> None:
+        self.assert_every_truck("deny", self.root / unicodedata.normalize("NFD", "sécret.txt"))
+
     def test_every_truck_accepts_a_teammates_short_name(self) -> None:
-        for shown in ("The Lead's Model", ""):
+        for shown in ("The Lead's Model", "", "  "):
             inner = _project(self.root / f"named{len(shown)}", _POLICY.replace(f'model = "{_MODEL}"', f'model = "{shown}"'))
             self.assert_every_truck("allow", inner / "a.py", model="lead")
             self.assert_every_truck("deny", inner / "a.py", model="other")
+            self.assertEqual(self._answer("claude", inner / "a.py", model="[1m]"), "deny")
 
     def test_every_truck_fully_checks_input_with_a_byte_order_mark(self) -> None:
         mark = b"\xef\xbb\xbf"

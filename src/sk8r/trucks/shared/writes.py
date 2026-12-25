@@ -42,11 +42,11 @@ def _is_teammate(policy: AgentPolicy, claim: ModelClaim) -> bool:
         if not member.get("active", True):
             continue
         model = member.get("model")
-        accepted = {model.strip()} if isinstance(model, str) else set()
+        accepted = {model.strip()} if isinstance(model, str) and model.strip() else set()
         wants_provider = any("/" in name for name in accepted)
         if not (says_provider and wants_provider):
             accepted.add(key)
-        if accepted.intersection(claim.names):
+        if any(name.strip() and name in accepted for name in claim.names):
             return True
     return False
 

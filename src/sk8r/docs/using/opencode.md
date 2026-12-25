@@ -4,7 +4,7 @@ The `opencode` extension connects OpenCode v2 to sk8r: it checks file edits agai
 
 You need OpenCode v2 (verified on `v2.6.7`) and an installed sk8r build that includes the `opencode` extension. `sk8r-opencode-hook` must be on the `PATH` of the shell or app that starts OpenCode.
 
-The project owner must also prepare and commit an [agreement](setup.md#check-the-project-agreement): `[agents]` and `[teammates]` in `sk8r.toml`, plus the agreement file. Under `[teammates]`, list the active OpenCode model as `provider/model` (for example `opencode/deepseek-v4.1-flash-free`) or by its bare model ID. With `provider/model`, only that provider is accepted.
+The project owner must also prepare and commit an [agreement](setup.md#check-the-project-agreement): `[agents]` and `[teammates]` in `sk8r.toml`, plus the agreement file. Under `[teammates]`, list the active OpenCode model as `provider/model` (for example `opencode/deepseek-v4.1-flash-free`) or by its bare model ID. With `provider/model`, only that provider is accepted. If the model's own name contains a slash, write all of it, provider first.
 
 ## Preview and install
 

@@ -203,6 +203,21 @@ class GuardCommandsTests(unittest.TestCase):
                 "protected_command_target",
             )
 
+    @unittest.skipUnless(os.name == "nt", "Windows device paths")
+    def test_another_name_for_the_drive_is_never_clear(self) -> None:
+        drive, rest = str(self.repo)[:3], str(self.repo)[3:]
+        volume = subprocess.run(["mountvol", drive, "/L"], check=True, capture_output=True, text=True).stdout.strip()
+        for start in (volume, f"\\\\.\\{drive}", "\\\\?\\GLOBALROOT\\Device\\"):
+            for command in (
+                f"Remove-Item -Recurse '{start}{rest}'",
+                f"Remove-Item '{start}{rest}\\sk8r.toml'",
+                f"Set-Location '{start}{rest}' && Remove-Item *",
+            ):
+                with self.subTest(command=command):
+                    self.assertNotEqual(self._check(command, shell="powershell"), "allow")
+            slashes = f"{start}{rest}".replace("\\", "/")
+            self.assertNotEqual(self._check(f"rm -rf '{slashes}'", shell="bash"), "allow")
+
     def test_custom_agreement_folder_and_temp_project_rule(self) -> None:
         custom = _make_repo(self.base / "custom", _POLICY.replace("AGENTS.md", "docs/our rules.md"))
         (custom / "docs" / "our rules.md").write_text("# Custom\n", encoding="utf-8")

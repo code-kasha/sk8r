@@ -153,7 +153,8 @@ class OpenCodeTruckTests(unittest.TestCase):
         ):
             entry = f'[teammates.flash]\nmodel = "{model}"\n'
             root = _policy_repo(self.base / str(number), f"{_POLICY}\n{entry}")
-            for active, is_allowed in ((wanted, from_wanted), (elsewhere, from_elsewhere)):
+            nested = {"providerID": "elsewhere", "id": "opencode/flash"}
+            for active, is_allowed in ((wanted, from_wanted), (elsewhere, from_elsewhere), (nested, False)):
                 with self.subTest(model=model, active=active):
                     answer = _run_hook(_write_event(root, "a.py", model=active))[1]["decision"]
                     self.assertEqual(answer, "allow" if is_allowed else "deny")

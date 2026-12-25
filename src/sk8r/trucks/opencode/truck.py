@@ -131,7 +131,8 @@ class OpenCodeTruck(EditGuard, SessionNotes, ProjectFiles):
             return ()
         name = model_id.strip()
         if isinstance(provider, str) and provider.strip():
-            return f"{provider.strip()}/{name}", name
+            full = f"{provider.strip()}/{name}"
+            return (full,) if "/" in name else (full, name)
         return (name,)
 
     def allow(self, event: Event) -> Reply:

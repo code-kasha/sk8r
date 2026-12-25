@@ -8,6 +8,7 @@ Docs: src/sk8r/docs/code/trucks/shared.md
 from __future__ import annotations
 
 import os
+import re
 import stat
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +16,8 @@ from pathlib import Path
 from sk8r.core.errors import UnsafePathError
 from sk8r.core.paths import assert_no_links_within, inspect_link_state, validate_relative_path
 from sk8r.trucks.shared.protected_files import GUARD_FILES, is_same_file
+
+_DRIVE_PATH_RE = re.compile(r"\\\\\?\\[A-Za-z]:\\")
 
 
 @dataclass(frozen=True)
@@ -29,9 +32,9 @@ def _plain_path(raw: str) -> Path:
         raw = raw.replace("/", "\\")
         if raw[:8].upper() == "\\\\?\\UNC\\":
             raw = "\\\\" + raw[8:]
-        elif raw.startswith("\\\\?\\"):
+        elif _DRIVE_PATH_RE.match(raw):
             raw = raw[4:]
-        if raw.startswith(("\\\\?\\", "\\\\.\\")):
+        if raw.startswith(("\\\\?\\", "\\\\.\\", "\\??\\")):
             raise UnsafePathError(f"The device path `{raw}` is not supported.")
     return Path(raw)
 

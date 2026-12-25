@@ -85,7 +85,7 @@ print(connection.run_command("opencode-info", ()))
 - **Problem:** Every other truck accepts the short name from `[teammates.<name>]`. Up to 0.5.0, OpenCode didn't, because it can offer the same model through several providers, and a short name doesn't say which one the owner meant.
 - **Decision (2026-12-25):** The short name works like in every truck (Akash: "every truck has same features, and will work the same"). When the tool says which provider it uses, and the owner's `model` names one too (`provider/model`), only that exact pair counts. `[Tested: test_every_truck_accepts_a_teammates_short_name]` `[Tested: test_a_short_name_never_lets_in_another_provider]`
 - **Ruled out:** Ignoring short names, or a setting for it in each truck.
-- **Limits:** A `model` without a provider accepts that model from every provider. Write `provider/model` to allow only one.
+- **Limits:** When a model's own name contains a slash, such as `anthropic/some-model` from another provider, write the full `provider/anthropic/some-model`. If OpenCode ever stops naming the provider, the short name counts on its own; 2.6.7 always names it. A `model` without a provider accepts that model from every provider. Write `provider/model` to allow only one.
 
 ### OPENCODE-D6: OpenCode doesn't ask about files outside the project
 
