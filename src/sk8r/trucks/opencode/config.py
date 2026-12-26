@@ -18,7 +18,10 @@ HOOK_COMMAND = "sk8r-opencode-hook"
 HOOK_TIMEOUT_MS = 15000
 WRITE_TOOLS = ("write", "edit", "patch", "apply_patch", "multiedit")
 SHELL_TOOLS = ("shell", "bash")
-LEGACY_PLUGIN_HASHES = ("d8e64cc2cfc37b007cb53d4f30beea36c359d4135c3b93b65a60ade5fde6172e",)
+LEGACY_PLUGIN_HASHES = (
+    "d8e64cc2cfc37b007cb53d4f30beea36c359d4135c3b93b65a60ade5fde6172e",
+    "9510d750bcf21d74a6870443671cd14179e79fd415a4d7a70f709090ac4ae3af",
+)
 CONFIG_FILES = (
     "opencode.json",
     "opencode.jsonc",

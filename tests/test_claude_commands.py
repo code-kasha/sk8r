@@ -20,11 +20,15 @@ from unittest import mock
 from sk8r.core.project import Project
 from sk8r.trucks.claude import build_claude_extension
 from sk8r.trucks.claude.config import (
+    _LEGACY_0_6_BASH_FILTERS,
+    _LEGACY_0_6_POWERSHELL_FILTERS,
     BASH_COMMAND_FILTERS,
     HOOK_COMMAND,
     HOOK_TIMEOUT_SECONDS,
+    POWERSHELL_COMMAND_FILTERS,
     SETTINGS_PATH,
     WRITE_TOOL_MATCHER,
+    _groups_for_filters,
     expected_groups,
     guard_state,
     merge_settings,
@@ -237,6 +241,38 @@ class ClaudeCommandsTests(unittest.TestCase):
         code, response, _ = _run_hook(start, self.repo)
         self.assertEqual(code, 0)
         self.assertIn("sk8r.toml", response.get("hookSpecificOutput", {}).get("additionalContext", ""))
+
+    def test_claude_filters_cover_git_rg_start_wrappers_and_upgrade_0_6_0(self) -> None:
+        for pattern in (
+            "Bash(git* rm *)", "Bash(git* mv *)", "Bash(git* worktree* remove *)",
+            "Bash(git* submodule* foreach *)", "Bash(git* rebase* -*x*)", "Bash(git* rebase* --exec*)",
+            "Bash(rg* --pre*)", "Bash(start *)", "Bash(sudo *)", "Bash(env *)", "Bash(xargs *)",
+            "Bash(trap *)", "Bash(find *-ok*)", "Bash(cmd.exe *)",
+        ):
+            self.assertIn(pattern, BASH_COMMAND_FILTERS)
+        for pattern in (
+            "PowerShell(git* rm *)", "PowerShell(git* mv *)", "PowerShell(git* worktree* remove *)",
+            "PowerShell(git* submodule* foreach *)", "PowerShell(git* rebase* -*x*)",
+            "PowerShell(git* rebase* --exec*)", "PowerShell(rg* --pre*)", "PowerShell(Start-Process *)",
+            "PowerShell(start *)", "PowerShell(cmd.exe *)",
+        ):
+            self.assertIn(pattern, POWERSHELL_COMMAND_FILTERS)
+        v060 = _groups_for_filters(_LEGACY_0_6_BASH_FILTERS, _LEGACY_0_6_POWERSHELL_FILTERS)
+        raw_v060 = json.dumps({"hooks": v060}, indent=2).encode("utf-8")
+        self.assertEqual(guard_state(raw_v060), "outdated")
+        tampered = json.loads(raw_v060)
+        tampered["hooks"]["PreToolUse"][1]["hooks"].pop()
+        self.assertEqual(guard_state(json.dumps(tampered).encode("utf-8")), "weakened")
+        upgraded = merge_settings(raw_v060)
+        self.assertEqual(guard_state(upgraded), "ready")
+        (self.repo / ".claude").mkdir()
+        (self.repo / SETTINGS_PATH).write_bytes(raw_v060)
+        project = Project(self.repo)
+        self.assertTrue(project.connection.register(build_claude_extension()))
+        with mock.patch("sk8r.trucks.claude.ClaudeTruck._check_program", return_value=None):
+            findings = [f for f in project.doctor.run(quick=False).findings if f.code == "claude.hooks"]
+        self.assertEqual(findings[0].group, "tidy")
+        self.assertIn("older version", findings[0].summary)
 
 
 if __name__ == "__main__":
