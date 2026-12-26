@@ -7,6 +7,7 @@ Docs: src/sk8r/docs/code/core/settings.md
 
 from __future__ import annotations
 
+import importlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -192,6 +193,18 @@ class SettingsAndRecordsTests(unittest.TestCase):
         self.assertLess(bak16 / bak8, 2.3)
         self.assertLess(bak32 / bak16, 2.3)
         self.assertLess(read32 / read16, 2.3)
+
+    def test_lazy_package_exports_expose_dir_and_cache_loaded_names(self) -> None:
+        for mod_name, attr in (
+            ("sk8r.core.records", "RecordsStore"),
+            ("sk8r.guard.commands", "has_risky_command"),
+        ):
+            mod = importlib.import_module(mod_name)
+            mod.__dict__.pop(attr, None)
+            with self.subTest(module=mod_name, attr=attr):
+                self.assertIn(attr, dir(mod))
+                value = getattr(mod, attr)
+                self.assertIs(mod.__dict__.get(attr), value)
 
 
 if __name__ == "__main__":

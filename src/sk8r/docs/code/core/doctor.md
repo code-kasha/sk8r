@@ -47,7 +47,7 @@ Read the seven implementation files in this order:
 5. `state.py` — `check_state_and_undo()` checks state paths, lock diagnostics, unfinished writes, and undo history. It reports unresolved recovery markers as `undo.unresolved_recovery` and leaves locks and markers in place.
 6. `engine.py` — `Doctor`, the public facade orchestrating `quick` vs full runs and dispatching `CoreConnection.checks()` with per-check exception isolation (`DOC-D2`, `DOC-D5`, `Q5`).
 
-External callers import the public API (`VALID_DOCTOR_GROUPS`, `VALID_HOOK_STATES`, `Doctor`, `DoctorFinding`, `DoctorReport`, `HookSpec`, `HookStatus`) from `sk8r.core.doctor` (`__init__.py`).
+External callers import the public API (`VALID_DOCTOR_GROUPS`, `VALID_HOOK_STATES`, `Doctor`, `DoctorFinding`, `DoctorNote`, `DoctorReport`, `HookSpec`, `HookStatus`) from `sk8r.core.doctor` (`__init__.py`).
 
 ## Symbol map
 
@@ -56,6 +56,7 @@ External callers import the public API (`VALID_DOCTOR_GROUPS`, `VALID_HOOK_STATE
 | `VALID_DOCTOR_GROUPS` | `models.py` | DOC-D2 |
 | `VALID_HOOK_STATES` | `models.py` | DOC-D3 |
 | `DoctorFinding` | `models.py` | DOC-D2, Q1 |
+| `DoctorNote` | `models.py` | DOC-D5 |
 | `HookSpec` | `models.py` | DOC-D3 |
 | `HookStatus` | `models.py` | DOC-D3 |
 | `DoctorReport` | `models.py` | DOC-D2, Q1 |
@@ -121,7 +122,7 @@ External callers import the public API (`VALID_DOCTOR_GROUPS`, `VALID_HOOK_STATE
 
 - **Where:** `engine.py` (`Doctor.run`, `_finding_from_extension_result`).
 - **Problem:** Extensions and trucks contribute domain checks through `CoreConnection.checks()`, and a buggy check must not crash the core report.
-- **Chosen design:** In full mode, `Doctor.run()` surfaces `connection.failures()` as `extension.failure` (`broken`) findings and invokes each registered `CheckSpec.run(context)` inside `try / except Exception`, turning crashes and empty/missing `"status"` dicts into `broken` findings owned by the extension while remaining checks continue. `[Intent]` `[Tested: test_undo_corruption_state_artifacts_and_extension_check_isolation]` `[Tested: test_doctor_edge_cases_symlinks_truncation_sanitization_and_failures]`
+- **Chosen design:** In full mode, `Doctor.run()` surfaces `connection.failures()` as `extension.failure` (`broken`) findings and invokes each registered `CheckSpec.run(context)` inside `try / except Exception`, turning crashes and empty/missing `"status"` dicts into `broken` findings owned by the extension while remaining checks continue. A result may also carry `notes`: short lines about what the check can't see or doesn't cover. Doctor shows them even when nothing is broken, and they don't count as findings. `[Tested: test_setup_doctor_and_guide_say_what_the_class_leaves_out]` `[Intent]` `[Tested: test_undo_corruption_state_artifacts_and_extension_check_isolation]` `[Tested: test_doctor_edge_cases_symlinks_truncation_sanitization_and_failures]`
 
 ## Subtle invariants & quirks
 

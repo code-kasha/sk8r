@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: Gemini Helium (High), Claude Sonnet 5.6
+Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Grok 4.5
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -57,6 +57,8 @@ def is_guard_path(relative_path: str) -> bool:
     )
 
 
-def is_guard_file(root: Path, relative_path: str) -> bool:
+def is_guard_file(root: Path, relative_path: str, own_files: tuple[str, ...] = ()) -> bool:
+    if is_guard_path(relative_path) or relative_path.casefold() in {name.casefold() for name in own_files}:
+        return True
     path = root.joinpath(*relative_path.split("/"))
-    return is_guard_path(relative_path) or any(is_same_file(path, root, name) for name in GUARD_FILES)
+    return any(is_same_file(path, root, name) for name in (*GUARD_FILES, *own_files))

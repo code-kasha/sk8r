@@ -1,7 +1,7 @@
 """
-Written by: Claude Opus 5.6
+Written by: Claude Opus 5.6, Gemini 4 Neon
 Reviewed by: GPT-6.3 Astra, Gemini Helium (High), Gemini Helium (Medium), Claude Sonnet 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
 
@@ -180,9 +180,9 @@ class ClaudeTruckTests(unittest.TestCase):
         root = _policy_repo(self.base / "repo")
         for event in ("PreToolUse", "PostToolUse", "PostToolUseFailure"):
             for tool in ("Bash", "PowerShell"):
-                shell = {"hook_event_name": event, "tool_name": tool, "tool_input": {"command": "rm a"}}
+                shell = {"hook_event_name": event, "tool_name": tool, "tool_input": {"command": "rm a"}, "cwd": str(root)}
                 self.assertEqual(_run_hook(shell, root), (0, {}, ""))
-        with mock.patch("sk8r.trucks.claude.hook.load_agent_policy", side_effect=RuntimeError("boom")):
+        with mock.patch("sk8r.trucks.shared.writes.load_agent_policy", side_effect=RuntimeError("boom")):
             self.assertEqual(_run_hook(_write(root / "a.py"))[0], 2)
 
         start = {"hook_event_name": "SessionStart", "cwd": str(root)}
@@ -196,7 +196,7 @@ class ClaudeTruckTests(unittest.TestCase):
         context = _run_hook(start)[1]["hookSpecificOutput"]["additionalContext"]
         self.assertIn("Build the truck", context)
         self.assertIn("1 open handoff", context)
-        with mock.patch("sk8r.trucks.claude.hook.shared_session_start", side_effect=RuntimeError("boom")):
+        with mock.patch("sk8r.trucks.shared.session_notes.session_summary", side_effect=RuntimeError("boom")):
             self.assertEqual(_run_hook(start), (0, {}, ""))
 
     def test_claude_settings_merge_keeps_user_settings(self) -> None:
@@ -259,11 +259,11 @@ class ClaudeTruckTests(unittest.TestCase):
         _git(root, "commit", "--allow-empty", "-m", "setup")
 
         def doctor(executable: str | None = "git") -> list[tuple[str, str]]:
-            with mock.patch("sk8r.trucks.claude.setup.find_program", return_value=executable):
+            with mock.patch("sk8r.trucks.shared.project_files.find_program", return_value=executable):
                 findings = project.doctor.run(quick=False).findings
             return [(f.group, f.summary) for f in findings if f.code == "claude.hooks"]
 
-        with mock.patch("sk8r.trucks.claude.setup._check_hook_command", return_value=None):
+        with mock.patch("sk8r.trucks.claude.ClaudeTruck._check_program", return_value=None):
             self.assertEqual(doctor(), [])
         self.assertIn("not on PATH", doctor(None)[0][1])
         self.assertIn("exit code", doctor("git")[0][1])
@@ -282,12 +282,12 @@ class ClaudeTruckTests(unittest.TestCase):
         shared = json.loads(installed)
         shared["hooks"]["PreToolUse"][0]["hooks"].append({"type": "command", "command": "./audit.sh"})
         (root / SETTINGS_PATH).write_text(json.dumps(shared), encoding="utf-8")
-        with mock.patch("sk8r.trucks.claude.setup._check_hook_command", return_value=None):
+        with mock.patch("sk8r.trucks.claude.ClaudeTruck._check_program", return_value=None):
             self.assertEqual(doctor(), [])
         (root / SETTINGS_PATH).write_text(installed, encoding="utf-8")
         (root / SKILL_PATH).unlink()
         self.assertIn("not on PATH", doctor(None)[0][1])
-        with mock.patch("sk8r.trucks.claude.setup._check_hook_command", return_value=None):
+        with mock.patch("sk8r.trucks.claude.ClaudeTruck._check_program", return_value=None):
             self.assertEqual(doctor()[0][0], "tidy")
         (root / SETTINGS_PATH).write_text("{}", encoding="utf-8")
         self.assertEqual(doctor()[0][0], "tidy")

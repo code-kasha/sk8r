@@ -76,13 +76,27 @@ def is_ancestor(ancestor: Path, descendant: Path) -> bool:
     return same_path(ancestor, descendant) or any(same_path(ancestor, p) for p in descendant.parents)
 
 
+_DRIVE_PATH_RE = re.compile(r"\\\\\?\\[A-Za-z]:\\")
+
+
 def strip_extended_prefix(raw: str) -> str:
     if os.name != "nt":
         return raw
     norm = raw.replace("/", "\\")
     if norm[:8].upper() == "\\\\?\\UNC\\":
         return "\\\\" + norm[8:]
-    return norm[4:] if norm.startswith("\\\\?\\") else raw
+    return norm[4:] if _DRIVE_PATH_RE.match(norm) else raw
+
+
+def plain_path_text(raw: str, *, shell: str) -> str:
+    return strip_extended_prefix(_strip_fs_provider(raw)[0] if shell == "powershell" else raw.strip())
+
+
+def is_device_path(raw: str, *, shell: str) -> bool:
+    if os.name != "nt":
+        return False
+    plain = plain_path_text(raw, shell=shell).replace("/", "\\")
+    return plain.startswith(("\\\\?\\", "\\\\.\\", "\\??\\"))
 
 
 def _strip_fs_provider(raw: str) -> tuple[str, bool]:
@@ -167,7 +181,7 @@ def build_protected_context(
 
 def normalize_shell_path(raw: str, *, shell: str, cwd: Path | None) -> Path | None:
     text = raw.strip()
-    if not text:
+    if not text or is_device_path(text, shell=shell):
         return None
     if shell == "powershell":
         text, is_fs = _strip_fs_provider(text)

@@ -48,6 +48,12 @@ class HookStatus:
 
 
 @dataclass(frozen=True)
+class DoctorNote:
+    code: str
+    text: str
+
+
+@dataclass(frozen=True)
 class DoctorReport:
     project_root: Path
     state_dir: Path
@@ -55,6 +61,7 @@ class DoctorReport:
     findings: tuple[DoctorFinding, ...]
     hook_states: tuple[HookStatus, ...]
     checks_run: tuple[str, ...]
+    notes: tuple[DoctorNote, ...] = ()
 
     @property
     def broken(self) -> tuple[DoctorFinding, ...]:
@@ -80,6 +87,8 @@ class DoctorReport:
                 lines.append(f"[{group_name}] {item.code}{where}: {summary}")
                 if item.fix_hint:
                     lines.append(f"  fix: {sanitize_display_text(item.fix_hint)}")
+        for note in self.notes:
+            lines.append(f"[note] {note.code}: {sanitize_display_text(note.text)}")
         for hook in self.hook_states:
             detail = sanitize_display_text(hook.detail)
             lines.append(f"[hook:{hook.state}] {sanitize_display_text(hook.name)}: {detail}")

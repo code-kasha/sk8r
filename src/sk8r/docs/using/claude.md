@@ -41,6 +41,7 @@ Before Claude uses `Write`, `Edit` or `NotebookEdit`, the hook checks:
 - the model is an active teammate in the committed `sk8r.toml`
 - the file isn't `sk8r.toml`, the agreement file, or a `never_create` match
 - the file isn't a guard file: the project settings, hooks, plugins or sk8r skills of Claude Code, Codex, Antigravity or OpenCode. Changing those could switch a check off
+- the file has no other names through hard links
 
 Before Claude runs a delete or move command in Bash or PowerShell, the hook checks the command targets and stops commands that would delete or move the project folder, its Git history (including a linked worktree's shared Git folder), the home folder, the owner's rule files, any tool's guard files, or another sk8r project, also when it's deeper inside the folder. When the guard isn't sure, it says no rather than guessing:
 
@@ -58,7 +59,7 @@ To change `.claude/settings.json` yourself, edit it in your own editor.
 - **Start Claude Code in the repository's root folder.** Claude Code only loads the shared project settings from the folder it starts in, so a session started in a subfolder runs without the check.
 - The check starts for the usual delete and move commands, also behind `sudo`, `timeout` or `xargs` and inside loops. It also starts for `bash -c`, `eval`, `pwsh`, `cmd` and `find` with `-delete` or `-exec`. Other commands run without it, for example `git clean`, `git rm`, `robocopy /MIR`, `rsync --delete`, `[IO.File]::Delete(...)`, `ssh host "rm ..."` or `python -c "..."`.
 - A script, an interpreter call that deletes files directly (such as Python's `shutil.rmtree`), a custom tool, or an MCP tool can still change or delete files without triggering the pre-command stop.
-- Files that don't belong to a sk8r project, such as Claude's own plans and memory, aren't checked.
+- A file in another sk8r project follows that project's agreement. Files that don't belong to a sk8r project, such as Claude's own plans and memory, aren't checked.
 - Doctor reads the settings files in the project's root folder. It can't see `disableAllHooks` in your user settings, on the command line, or in the main checkout when you work in a worktree.
 
 ## Remove it

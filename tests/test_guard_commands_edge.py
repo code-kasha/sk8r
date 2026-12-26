@@ -200,6 +200,64 @@ class GuardCommandsEdgeTests(unittest.TestCase):
             self.assertFalse(allowed_ps)
             self.assertIn("project's Git history", reason_ps)
 
+    def test_cmd_attached_operand_switches_and_unicode_spaces(self) -> None:
+        denied = [
+            ("cmd", "del sk8r.toml/q"),
+            ("cmd", "2>nul del sk8r.toml/q"),
+            ("cmd", "erase sk8r.toml/f/q"),
+            ("cmd", "rd .git/s/q"),
+            ("cmd", "move sk8r.toml/y out.toml"),
+            ("cmd", "ren sk8r.toml/x out.toml"),
+            ("cmd", "del\u00a0sk8r.toml"),
+            ("cmd", "del\u3000sk8r.toml"),
+            ("cmd", "del\u2003sk8r.toml"),
+            ("cmd", "rd\u000b/s\u000c/q\u00a0.git"),
+            ("powershell", 'cmd /c "del sk8r.toml/q"'),
+            ("powershell", 'cmd /c "2>nul del sk8r.toml/q"'),
+            ("powershell", 'cmd /c "del\u00a0sk8r.toml"'),
+        ]
+        for shell, cmd in denied:
+            with self.subTest(shell=shell, cmd=cmd):
+                self.assertFalse(self._check(cmd, shell=shell)[0])
+        for ok in ("del build/out.txt", "del build/q", "2>nul del build/q"):
+            with self.subTest(ok=ok):
+                self.assertTrue(self._check(ok, shell="cmd")[0])
+
+    def test_rg_pre_is_stopped_while_plain_searches_stay_allowed(self) -> None:
+        for shell in ("bash", "powershell"):
+            for bad in ("rg --pre rm x sk8r.toml", "rg --pre=rm x sk8r.toml", "rg -n --pre=sh x sk8r.toml"):
+                with self.subTest(shell=shell, bad=bad):
+                    self.assertFalse(self._check(bad, shell=shell)[0])
+            for ok in ('rg "rm -rf" src', "rg -- --pre src", "rg -- '--pre=rm' src"):
+                with self.subTest(shell=shell, ok=ok):
+                    self.assertTrue(self._check(ok, shell=shell)[0])
+
+    def test_bash_leading_redirect_preserves_cd_and_command(self) -> None:
+        for bad in (
+            ">/dev/null cd .. && rm -rf repo",
+            "2>/dev/null cd .. && rm -rf repo",
+            ">/dev/null rm -rf .git",
+            "echo ok && >/dev/null rm -rf .git",
+        ):
+            with self.subTest(bad=bad):
+                self.assertFalse(self._check(bad, shell="bash")[0])
+        for ok in (">/dev/null", ">/dev/null rm -rf build", "echo ok && >/dev/null rm -rf build"):
+            with self.subTest(ok=ok):
+                self.assertTrue(self._check(ok, shell="bash")[0])
+
+    def test_start_wrapper_unwraps_inner_command(self) -> None:
+        for shell in ("bash", "cmd", "powershell"):
+            for bad in (
+                "start /b /wait cmd /c del sk8r.toml",
+                'start "" /b /wait cmd /c del,sk8r.toml',
+                "start /d .. /b /wait cmd /c rd /s /q repo",
+            ):
+                with self.subTest(shell=shell, bad=bad):
+                    self.assertFalse(self._check(bad, shell=shell)[0])
+            for ok in ("start /b /wait cmd /c del build/out.txt", "start https://example.com"):
+                with self.subTest(shell=shell, ok=ok):
+                    self.assertTrue(self._check(ok, shell=shell)[0])
+
 
 if __name__ == "__main__":
     unittest.main()

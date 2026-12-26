@@ -1,8 +1,8 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Carbon (High)
-Date: 2026-12-23
-Docs: src/sk8r/docs/code/trucks/agy.md
+Written by: Gemini 4 Neon, Claude Opus 5.6
+Reviewed by: Gemini Helium (High)
+Date: 2026-12-25
+Docs: src/sk8r/docs/code/trucks/antigravity.md
 """
 
 from __future__ import annotations
@@ -14,18 +14,20 @@ PLUGIN_REL_DIR = ".agents/plugins/sk8r"
 PLUGIN_MANIFEST_REL = ".agents/plugins/sk8r/plugin.json"
 PLUGIN_HOOKS_REL = ".agents/plugins/sk8r/hooks.json"
 PLUGIN_SKILL_REL = ".agents/plugins/sk8r/skills/sk8r/SKILL.md"
-HOOK_COMMAND = "sk8r-agy-hook"
+HOOK_COMMAND = "sk8r-antigravity-hook"
 WRITE_TOOL_MATCHER = (
     "write_file|edit_file|replace_file_content|multi_replace_file_content|write_to_file"
 )
+SHELL_TOOL_MATCHER = "run_command"
 HOOK_TIMEOUT_SECONDS = 15
+LEGACY_HOOKS_HASHES = ("28cd960758aaadbc6efa99238eaa1aa6a09406a41fc746e5795c7a81ce664ac5",)
 
 SKILL_MARKDOWN = """---
 name: sk8r
 description: >-
   Use when working in a repository configured with sk8r to check workspace status,
-  verify agreement and write-guard rules, manage session handoffs, inspect project
-  health, or preview and restore safe undo history.
+  verify agreement and guard rules, handle a denied edit or command, manage session
+  handoffs, inspect project health, or preview and restore safe undo history.
 ---
 
 # sk8r Workflow
@@ -42,12 +44,13 @@ Use `sk8r` CLI commands for safe, local-first project continuity:
 4. Leave a handoff before ending a session:
    `sk8r handoff write --from <actor> --summary "<summary>" --next "<step>"`
 5. Inspect project health or undo history when recovering from mistakes:
-   `sk8r doctor`
+   `sk8r --ext antigravity doctor`
    `sk8r undo preview`
 
-Never bypass `sk8r.toml`, `AGENTS.md`, or `never_create` rules. If a write is
-denied by the guard, send a read-only proposal to the project lead(s) named in
-the guard message.
+Never bypass `sk8r.toml`, `AGENTS.md`, or `never_create` rules. If the guard denies
+an edit or command, stop: send a read-only proposal to the project lead(s) named in
+the message, or ask the user to run the command. If sk8r reports that project rule
+files changed after a command, tell the user right away.
 """
 
 
@@ -62,51 +65,19 @@ def render_plugin_manifest() -> str:
 
 
 def render_hooks_config() -> str:
+    handler = {
+        "type": "command",
+        "command": HOOK_COMMAND,
+        "timeout": HOOK_TIMEOUT_SECONDS,
+    }
     payload = {
         PLUGIN_NAME: {
             "PreToolUse": [
-                {
-                    "matcher": WRITE_TOOL_MATCHER,
-                    "hooks": [
-                        {
-                            "type": "command",
-                            "command": HOOK_COMMAND,
-                            "timeout": HOOK_TIMEOUT_SECONDS,
-                        }
-                    ],
-                }
+                {"matcher": WRITE_TOOL_MATCHER, "hooks": [dict(handler)]},
+                {"matcher": SHELL_TOOL_MATCHER, "hooks": [dict(handler)]},
             ],
-            "SessionStart": [
-                {
-                    "type": "command",
-                    "command": HOOK_COMMAND,
-                    "timeout": HOOK_TIMEOUT_SECONDS,
-                }
-            ],
+            "PostInvocation": [dict(handler)],
+            "SessionStart": [dict(handler)],
         }
     }
     return json.dumps(payload, indent=2) + "\n"
-
-
-def render_skill_markdown() -> str:
-    return SKILL_MARKDOWN
-
-
-def expected_plugin_files() -> tuple[tuple[str, bytes, str], ...]:
-    return (
-        (
-            PLUGIN_MANIFEST_REL,
-            render_plugin_manifest().encode("utf-8"),
-            "Write Antigravity sk8r plugin manifest",
-        ),
-        (
-            PLUGIN_HOOKS_REL,
-            render_hooks_config().encode("utf-8"),
-            "Write Antigravity sk8r lifecycle hooks",
-        ),
-        (
-            PLUGIN_SKILL_REL,
-            render_skill_markdown().encode("utf-8"),
-            "Write Antigravity sk8r workflow skill",
-        ),
-    )

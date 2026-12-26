@@ -5,7 +5,21 @@ Date: 2026-12-24
 Docs: src/sk8r/docs/INDEX.md
 """
 
-from sk8r import docs
+from __future__ import annotations
 
-__version__ = "0.5.0"
+from importlib import import_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from sk8r import docs
+
+__version__ = "0.6.0"
 __all__ = ["__version__", "docs"]
+
+
+def __getattr__(name: str) -> object:
+    if name == "docs":
+        module = import_module("sk8r.docs")
+        globals()["docs"] = module
+        return module
+    raise AttributeError(f"module 'sk8r' has no attribute {name!r}")

@@ -1,7 +1,7 @@
 """
-Written by: Claude Opus 5.6
+Written by: Claude Opus 5.6, Gemini 4 Neon
 Reviewed by: GPT-6.3 Astra, Gemini Helium (Medium)
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/core/programs.md
 """
 
@@ -14,23 +14,19 @@ import tempfile
 import unittest
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 from unittest import mock
 
+from sk8r.core.connection import Extension
 from sk8r.core.git import CoreGit
 from sk8r.core.programs import find_program
 from sk8r.core.project import Project
 from sk8r.guard import check_guard
-from sk8r.trucks.agy import build_agy_extension
-from sk8r.trucks.agy.setup_and_checks import check_agy_plugin
+from sk8r.trucks.antigravity import build_antigravity_extension
 from sk8r.trucks.claude import build_claude_extension
-from sk8r.trucks.claude.setup import check_claude_setup
 from sk8r.trucks.codex import build_codex_extension
-from sk8r.trucks.codex.setup import check_codex_setup
 from sk8r.trucks.opencode import build_opencode_extension
 from sk8r.trucks.opencode.config import HOOK_COMMAND as OPENCODE_HOOK
 from sk8r.trucks.opencode.config import PLUGIN_CONTENT
-from sk8r.trucks.opencode.setup import check_opencode_setup
 
 _POLICY = """schema_version = 1
 
@@ -44,11 +40,11 @@ lead = "lead-model"
 [teammates.lead-model]
 model = "lead-model"
 """
-_TRUCKS: tuple[tuple[str, Callable[[], Any], Callable[[dict[str, Any]], dict[str, Any]]], ...] = (
-    ("sk8r-agy-hook", build_agy_extension, check_agy_plugin),
-    ("sk8r-claude-hook", build_claude_extension, check_claude_setup),
-    ("sk8r-codex-hook", build_codex_extension, check_codex_setup),
-    ("sk8r-opencode-hook", build_opencode_extension, check_opencode_setup),
+_TRUCKS: tuple[tuple[str, Callable[[], Extension]], ...] = (
+    ("sk8r-antigravity-hook", build_antigravity_extension),
+    ("sk8r-claude-hook", build_claude_extension),
+    ("sk8r-codex-hook", build_codex_extension),
+    ("sk8r-opencode-hook", build_opencode_extension),
 )
 _GIT = shutil.which("git") or "git"
 _NODE = shutil.which("node")
@@ -59,7 +55,7 @@ let before
 await plugin.setup({
   location: { directory: process.argv[2], project: { directory: process.argv[2] } },
   session: { hook: async () => {} },
-  tool: { hook: async (_name, fn) => { before = fn } },
+  tool: { hook: async (name, fn) => { if (name === "execute.before") before = fn } },
 })
 try { await before({ tool: "write", input: { path: "a.py" } }) } catch (error) { console.log(error.message) }
 """
@@ -157,18 +153,18 @@ class ProgramLookupTests(unittest.TestCase):
                 run.assert_not_called()
 
     def test_truck_checks_skip_a_hook_program_from_the_project(self) -> None:
-        for command, build, check in _TRUCKS:
+        for _, build in _TRUCKS:
             project = Project(self.root, user_data={})
             self.assertTrue(project.connection.register(build()))
             project.setup.apply_setup(project.setup.plan_setup(mode="project"), confirmed=True)
-        places = [self._places_for_truck(command) for command, _, _ in _TRUCKS]
+        places = [self._places_for_truck(command) for command, _ in _TRUCKS]
         self._commit("setup")
         os.chdir(self.root)
-        for (command, _, check), entries_by_place in zip(_TRUCKS, places, strict=True):
+        for (command, build), entries_by_place in zip(_TRUCKS, places, strict=True):
             for place, entries in entries_by_place.items():
                 with self.subTest(command=command, place=place):
                     os.environ["PATH"] = os.pathsep.join([*entries, self.tools])
-                    result = check({"project_root": self.root})
+                    result = build().checks[0].run({"project_root": self.root})
                     self.assertEqual(result["status"], "broken")
                     self.assertIn("PATH", result["summary"])
                     self.assertIn("outside this project", result["summary"])

@@ -10,8 +10,37 @@ Use this checklist for each code and public docs release until sk8r 2.0 has a de
 
 ## Verified baseline
 
-`v0.4.1` at `e561e5e` pairs with [public docs at `22090cc`](https://github.com/code-kasha/sk8r-docs/tree/22090cc).
-The suite passed 138 tests on Python 3.11–3.14, including Windows CI on Python 3.12, with `ruff`, `pyright`, and wheel build green. All nine public examples passed on Windows with Python 3.14.5.
+`v0.5.0` at `a764738` pairs with [public docs at `d13e09d`](https://github.com/code-kasha/sk8r-docs/tree/d13e09d).
+The suite ran 220 tests on Python 3.11–3.14, including Windows CI on Python 3.12, with no failures and 2 skipped on each. `ruff`, `pyright`, and the wheel build were green. All nine public examples passed on Windows with Python 3.14.5.
+
+## v0.6.0
+
+**After you update**
+
+- **Antigravity:** the truck is now called `antigravity`. Use `--ext antigravity` and `sk8r-antigravity-hook` instead of `agy`. **Run setup again and commit the result.** Until then, the old hook can't start, and Antigravity lets edits through. [Guide](using/antigravity.md)
+- **Codex:** file edits stay guarded. To check delete and move commands too, run setup again, then **trust the changed hooks in Codex.** From setup until you trust them, nothing is checked. [Guide](using/codex.md)
+- **OpenCode:** file edits stay guarded. To check delete and move commands too, run setup again and commit the result. [Guide](using/opencode.md)
+- **Claude Code:** nothing to do.
+
+**Security fixes. Please update.**
+
+- **Windows:** another name for a drive, such as `\\?\Volume{...}`, is refused. Before, it could lead past the check to protected files, for edits in OpenCode and for delete and move commands in Claude Code. Paths that start with PowerShell's `FileSystem::` are checked like all others. [Reference](code/guard.md)
+- **Nested projects:** the Codex and Antigravity guards follow the rules of the project that owns the file. Before, a session in an outer project could edit a nested project's `sk8r.toml`, agreement and guard files. [Reference](code/trucks/shared.md)
+- **OpenCode:** a model from another provider can't pass as yours by putting your provider in its name. [Reference](code/trucks/opencode.md)
+- **Antigravity:** without a working folder, a relative path is refused. Before, it could be checked against the wrong open project. File names with accents are read correctly on Windows. [Reference](code/trucks/antigravity.md)
+- **All trucks:** a file that has another name through a hard link can't be edited, `agents.md` counts as `AGENTS.md` on every system, and `never_create` covers both ways of writing an accented letter. [Reference](code/trucks/shared.md)
+
+**New**
+
+- **Delete and move commands are checked in every truck.** Codex, Antigravity and OpenCode now do what Claude Code did in 0.5.0, and tell the AI when a command changed the project's rules. If the check can't start, OpenCode blocks the command, while Antigravity and Codex let it through. [Reference](code/guard.md)
+- **The guard reads commands more like the shell does:** special spaces, curly quotes, `cmd` carets, redirects, `start` and `rg --pre`. Searching for text such as "rm -rf" is no longer stopped in PowerShell. It still doesn't catch scripts, or names that are put together on purpose. [Reference](code/guard.md)
+- **Codex was tested live:** in the CLI 0.180.0 and its app server, with scripted answers instead of a model. The desktop app and macOS weren't tested. [Results](code/trucks/codex.md)
+- **Every truck works the same:** all four use one shared check and the same tests. A file in another sk8r project follows that project's rules, and files outside every sk8r project are left to your AI tool. Antigravity and Codex refused both before. **OpenCode edits files outside a project without asking,** unless you add a rule. [Guide](using/opencode.md)
+- **Truck blueprint:** classes to build a truck for another AI tool from. The names may change until 2.0.0. [Guide](using/new-truck.md) · [Reference](code/trucks/shared.md)
+- **Setup tells you more:** the preview says what the guard checks, what happens if it can't start, and what stays your responsibility. It also suggests trying sk8r in a practice project first. [Guide](using/setup.md)
+- **Doctor tells you more:** short notes name the checks a truck doesn't have. For Codex, Doctor runs the hook program, finds hooks that are switched off, start the wrong program or have settings that Codex rejects, and reminds you about trust. For Antigravity, it accepts Windows line endings.
+- **Codex:** setup can update its own entries and keeps your formatting. The project notes come back after Codex compacts a chat. [Guide](using/codex.md)
+- **OpenCode:** a teammate's short name from `[teammates]` works, like in the other trucks. If you name a provider, only that provider is accepted. [Guide](using/opencode.md)
 
 ## v0.5.0
 
@@ -34,7 +63,7 @@ The suite passed 138 tests on Python 3.11–3.14, including Windows CI on Python
 ## v0.4.0
 
 Added core safety hardening (committed-but-unrecorded undo recovery markers, centralized private-state symlink/reparse protection, lock diagnostics, acyclic `sk8r.core`), the first AI-client truck (`sk8r.trucks.agy`, opt-in via `--ext agy`, with the dedicated `sk8r-agy-hook` console script), Markdown handoff/Pulse/Doctor/Setup hardening, and Windows Python 3.12 CI coverage.
-[Antigravity truck reference](code/trucks/agy.md) · [Antigravity user guide](using/antigravity.md) · [Recovery guide](using/recovery.md)
+[Antigravity truck reference](code/trucks/antigravity.md) · [Antigravity user guide](using/antigravity.md) · [Recovery guide](using/recovery.md)
 
 ## v0.3.1
 

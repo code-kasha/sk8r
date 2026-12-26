@@ -1,10 +1,12 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: GPT-6.3 Astra, Gemini Helium (High)
-Date: 2026-12-23
+Reviewed by: Gemini Helium (High)
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
 
-from sk8r.trucks.claude.extension import build_claude_extension
+from sk8r.trucks.claude.truck import ClaudeTruck
 
-__all__ = ["build_claude_extension"]
+build_claude_extension = ClaudeTruck().extension
+
+__all__ = ["ClaudeTruck", "build_claude_extension"]

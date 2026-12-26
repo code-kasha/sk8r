@@ -16,6 +16,7 @@ from pathlib import Path
 from sk8r.guard.commands import (
     blocks,
     child_env,
+    cmd_parse,
     expand,
     handlers,
     ps_handlers,
@@ -126,8 +127,8 @@ def collect_env_and_cwds(
         prev_sep = ""
         is_top = cur_tokens is tokens
         scan = blocks.scan_blocks(cur_tokens, powershell=powershell)
-        for item in statements.iter_statements(cur_tokens, powershell=powershell):
-            stmt, before = item.tokens, prev_sep
+        for item in statements.iter_statements(cur_tokens, powershell=powershell, cmd_mode=cmd_mode):
+            stmt, before = (cmd_parse.strip_cmd_control(item.tokens) if cmd_mode else item.tokens), prev_sep
             called, prev_sep = before == "&", item.sep
             if item.kind == "op" and item.sep == "\n" and before in _MAYBE_SEPS:
                 prev_sep = before

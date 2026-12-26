@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import unicodedata
 
 from sk8r.core.errors import UnsafePathError
 from sk8r.core.paths import validate_relative_path
@@ -17,13 +18,13 @@ from sk8r.guard.models import AgentPolicy, GuardDecision
 
 
 def _normalize_segment(segment: str, *, case_insensitive: bool) -> str:
-    return segment.casefold() if case_insensitive else segment
+    composed = unicodedata.normalize("NFC", segment)
+    return composed.casefold() if case_insensitive else composed
 
 
 def _same_rel_path(left: str, right: str) -> bool:
-    if os.name == "nt":
-        return left.casefold() == right.casefold()
-    return left == right
+    fold = os.name == "nt"
+    return _normalize_segment(left, case_insensitive=fold) == _normalize_segment(right, case_insensitive=fold)
 
 
 def _match_segments(
