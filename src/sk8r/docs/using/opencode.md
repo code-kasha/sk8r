@@ -50,6 +50,7 @@ Local setup (`--mode local`) writes no OpenCode project files.
 ## What it doesn't cover
 
 - Scripts, interpreter calls that delete files directly (such as Python's `shutil.rmtree`), unusual commands (such as `git clean`, `robocopy /MIR`, or `rsync --delete`), MCP tools outside the `edit` permission umbrella, and direct non-edit writers (`generate_image`, `generate_video`, or `Bun.write` under `full_codemode`) can still change or delete files without triggering the pre-command stop.
+- When OpenCode provides the `shell.create.before` hook (as in OpenCode v2.6.7), the plugin relies on that hook instead of checking custom shell-permission tools separately. A custom tool that runs its command through OpenCode's shell should still be checked; one that spawns a process directly would not.
 - Global OpenCode settings and plugins under `~/.config/opencode/` are outside the repository guard.
 - OpenCode v1 is not supported; OpenCode v2's default `{ id, setup }` plugin loader is required.
 - A file in another sk8r project follows that project's agreement. Files outside every sk8r project are left to OpenCode, and **by default OpenCode edits them without asking**. To be asked, add this rule to `permissions` in your `opencode.json`: `{ "action": "external_directory", "resource": "*", "effect": "ask" }`. [OpenCode permissions](https://opencode.ai/docs/permissions)

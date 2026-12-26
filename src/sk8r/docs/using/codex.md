@@ -65,6 +65,7 @@ After each `Bash` command, an async `PostToolUse` hook compares the rule and gua
 - Hooks that you haven't trusted don't run, and your own Codex settings can switch hooks off. Doctor can't see either.
 - Scripts, interpreter calls that delete files directly (such as Python's `shutil.rmtree`), unusual commands (such as `git clean`, `robocopy /MIR`, or `rsync --delete`), and MCP tools can still change or delete files without triggering the pre-command stop. [Codex tool coverage](https://learn.chatgpt.com/docs/hooks#tool-coverage)
 - Codex `PreToolUse` has no command-argument filter, so every `Bash` call starts the hook (~200 ms on Windows). On Windows, checking PowerShell, Bash, and `cmd` syntax can occasionally stop multi-line PowerShell here-strings (`@'...'@` / `@"..."@`) whose text mentions delete or move commands (such as test scripts piped to `python -`), because Bash and `cmd` do not recognize PowerShell here-strings.
+- On Windows, single-quoted text containing `cmd` operators next to a delete or move name (such as `git commit -m 'rename | move . to x'`) can also be stopped, because `cmd` does not treat single quotes as quoting.
 - A file in another sk8r project follows that project's agreement. Files outside every sk8r project are left to Codex's own sandbox and approvals. With full access, Codex doesn't ask.
 
 ## Remove it
