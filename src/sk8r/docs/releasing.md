@@ -10,8 +10,26 @@ Use this checklist for each code and public docs release until sk8r 2.0 has a de
 
 ## Verified baseline
 
-`v0.5.0` at `a764738` pairs with [public docs at `d13e09d`](https://github.com/code-kasha/sk8r-docs/tree/d13e09d).
-The suite ran 220 tests on Python 3.11–3.14, including Windows CI on Python 3.12, with no failures and 2 skipped on each. `ruff`, `pyright`, and the wheel build were green. All nine public examples passed on Windows with Python 3.14.5.
+`v0.6.0` at `73051e6` pairs with [public docs at `3e5e1cf`](https://github.com/code-kasha/sk8r-docs/tree/3e5e1cf).
+The suite ran 276 tests on Python 3.11–3.14, including Windows CI on Python 3.12, with no failures. `ruff`, `pyright`, and the wheel build were green. All nine public examples passed on Windows with Python 3.14.5.
+
+## v0.7.0
+
+**After you update**
+
+- **Claude Code, OpenCode and Antigravity:** run setup again and commit the result. Until then your earlier checks keep working. [Claude Code](using/claude.md) · [OpenCode](using/opencode.md) · [Antigravity](using/antigravity.md)
+- **Codex:** nothing to do if you set it up with 0.6.0. [Guide](using/codex.md)
+
+**Fixes**
+
+- **Claude Code, please update:** Claude Code didn't ask sk8r about delete and move commands behind `sudo`, `env`, `exec`, or `xargs` with options, nor about `rg --pre` and `start`. Our guide said that `sudo` and `xargs` were covered. Plain `rm` and `mv` were always checked. [Reference](code/trucks/claude.md)
+- **Antigravity:** plugins from 0.4.0 to 0.5.0 work again after an update. 0.6.0 removed the program they start, so Antigravity edited without a guard until you ran setup. [Reference](code/trucks/antigravity.md)
+
+**New**
+
+- **Git commands:** `git rm`, `git mv` and `git worktree remove` are stopped when they hit your rules, guard files or project. `git submodule foreach` and `git rebase --exec` are checked for the command they run. [Reference](code/guard.md)
+- **Your unsaved work stays yours:** commands such as `git reset --hard` and `git clean` are left to you on purpose. The guides say why.
+- **Fewer false alarms:** `sed`, `awk`, `pytest -k` and, in PowerShell, `gh` may mention text such as "rm -rf". [Reference](code/guard.md)
 
 ## v0.6.0
 
