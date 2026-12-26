@@ -43,7 +43,7 @@ Before Claude uses `Write`, `Edit` or `NotebookEdit`, the hook checks:
 - the file isn't a guard file: the project settings, hooks, plugins or sk8r skills of Claude Code, Codex, Antigravity or OpenCode. Changing those could switch a check off
 - the file has no other names through hard links
 
-Before Claude runs a delete or move command in Bash or PowerShell, the hook checks the command targets and stops commands that would delete or move the project folder, its Git history (including a linked worktree's shared Git folder), the home folder, the owner's rule files, any tool's guard files, or another sk8r project, also when it's deeper inside the folder. When the guard isn't sure, it says no rather than guessing:
+Before Claude runs a delete or move command in Bash or PowerShell, the hook checks the command targets and stops commands that would delete or move the project folder, its Git history (including a linked worktree's shared Git folder), the home folder, the owner's rule files, any tool's guard files, or another sk8r project, also when it's deeper inside the folder. It also stops `git rm` (including `--cached`), `git mv`, and `git worktree remove` when they target those protected files or projects, and checks the commands inside `git submodule foreach` and `git rebase -x` / `--exec`. When the guard isn't sure, it says no rather than guessing:
 
 - If a command changes folders without `&&` (for example `cd build; rm -rf *`, `cd build || exit 1; rm -rf *`, `set -e; cd build; rm -rf *`, `pushd build; ...`, or `Set-Location build; Remove-Item *`), the guard stops and asks you to chain it with `&&` (`cd build && rm -rf *`, or in PowerShell 7 `Set-Location build && Remove-Item *`) or name the folder (`rm -rf build/*` or `Remove-Item build/*`).
 - If a delete or move target isn't clear — such as an unknown variable, or a piped delete (`Get-ChildItem ... | Remove-Item`, `xargs rm`) — the guard stops and asks for an explicit path.
@@ -54,13 +54,14 @@ A denied edit or command tells Claude why, and usually what to do next. When an 
 
 To change `.claude/settings.json` yourself, edit it in your own editor.
 
-## What it doesn't cover
+## Choices and boundaries
 
-- **Start Claude Code in the repository's root folder.** Claude Code only loads the shared project settings from the folder it starts in, so a session started in a subfolder runs without the check.
-- The check starts for the usual delete and move commands, also behind `sudo`, `timeout` or `xargs` and inside loops. It also starts for `bash -c`, `eval`, `pwsh`, `cmd` and `find` with `-delete` or `-exec`. Other commands run without it, for example `git clean`, `git rm`, `robocopy /MIR`, `rsync --delete`, `[IO.File]::Delete(...)`, `ssh host "rm ..."` or `python -c "..."`.
-- A script, an interpreter call that deletes files directly (such as Python's `shutil.rmtree`), a custom tool, or an MCP tool can still change or delete files without triggering the pre-command stop.
-- A file in another sk8r project follows that project's agreement. Files that don't belong to a sk8r project, such as Claude's own plans and memory, aren't checked.
-- Doctor reads the settings files in the project's root folder. It can't see `disableAllHooks` in your user settings, on the command line, or in the main checkout when you work in a worktree.
+- **Git commands (sk8r's choice):** sk8r stops `git rm` (including `--cached`), `git mv`, and `git worktree remove` when they hit protected files, guard files, the project, its Git history, or another sk8r project, and checks commands inside `git submodule foreach` and `git rebase -x` / `--exec`. By choice, sk8r leaves `git reset --hard`, `git clean`, `git checkout -- .`, `git restore`, `git switch -f`, `git stash drop`, `git branch -D`, and `git push --force` to you: sk8r protects the rules and the project, while unsaved work and branch history are yours to manage.
+- **Files outside sk8r projects (sk8r's choice):** A file in another sk8r project follows that project's agreement. Files that don't belong to a sk8r project, such as Claude's own plans and memory, are left to Claude Code's own permissions.
+- **Scripts and unusual commands (sk8r's choice):** sk8r reads commands statically and does not inspect scripts, interpreter calls that delete files directly (such as Python's `shutil.rmtree`), unusual tools (such as `robocopy /MIR`, `rsync --delete`, or `[IO.File]::Delete(...)`), custom tools, or MCP tools.
+- **Command filter (Claude Code + sk8r's choice):** To avoid running Python on harmless commands, the hook starts for the usual delete and move commands (including behind `sudo`, `timeout`, `env`, `xargs`, `exec`, `ionice`, and `start`, and inside loops), for `bash`, `sh`, `dash`, `zsh`, `eval`, `trap`, `pwsh`, `powershell`, `cmd`, `find` with `-delete`, `-exec`, or `-ok`, `rg --pre`, and for `git rm`, `git mv`, `git worktree remove`, `git submodule foreach`, and `git rebase -x` / `--exec`. Other commands run without starting the hook, for example `ssh host "rm ..."` or `python -c "..."`.
+- **Start Claude Code in the repository's root folder (Claude Code's behavior):** Claude Code only loads the shared project settings from the folder it starts in, so a session started in a subfolder runs without the check.
+- **Settings Doctor can't see (Claude Code's behavior):** Doctor reads the settings files in the project's root folder. It can't see `disableAllHooks` in your user settings, on the command line, or in the main checkout when you work in a worktree.
 
 ## Remove it
 

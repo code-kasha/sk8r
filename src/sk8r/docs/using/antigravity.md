@@ -50,18 +50,17 @@ named models against the project’s active teammates. A file inside a nested sk
 can't be edited. When the client explicitly reports
 `auto`, a write that passes the path and policy checks still needs approval.
 
-Before Antigravity runs `run_command`, the hook checks the command targets (using PowerShell rules on Windows and Bash rules on Linux/macOS, and honoring `Cwd` when given) and stops commands that would delete or move the project folder, its Git history, the home folder, `sk8r.toml`, the agreement file, any tool's guard files, or another sk8r project. When the working folder or target isn't clear, the hook says no rather than guessing.
+Before Antigravity runs `run_command`, the hook checks the command targets (using PowerShell rules on Windows and Bash rules on Linux/macOS, and honoring `Cwd` when given) and stops commands that would delete or move the project folder, its Git history, the home folder, `sk8r.toml`, the agreement file, any tool's guard files, or another sk8r project. It also stops `git rm` (including `--cached`), `git mv`, and `git worktree remove` when they target those protected files or projects, and checks the commands inside `git submodule foreach` and `git rebase -x` / `--exec`. When the working folder or target isn't clear, the hook says no rather than guessing.
 
 After a turn (`PostInvocation`), sk8r checks whether `sk8r.toml`, the agreement file, or any tool's guard files changed, appeared, or disappeared. If so, it injects a short system message telling Antigravity to let you know without replacing any command output. At session start, the plugin surfaces the project’s Pulse, open handoff count, and any uncommitted rule drift.
 Use the [handoff guide](handoff.md) to read the next steps and references for a specific handoff.
 
-## What it doesn't cover
+## Choices and boundaries
 
-- **If the hook can't start, takes too long, or crashes, Antigravity lets file edits and delete or move commands through.** sk8r cannot make Antigravity fail closed when the hook binary is missing.
-- Scripts, interpreter calls that delete files directly (such as Python's `shutil.rmtree`), unusual commands (such as `git clean`, `robocopy /MIR`, or `rsync --delete`), and MCP tools can still change or delete files without triggering the pre-command stop.
-- Antigravity runs `PreToolUse` on every `run_command` and `PostInvocation` once per turn (it has no command-argument filter), adding roughly a third of a second per hook call on Windows.
-- A file in another sk8r project follows that project's agreement. Files outside every sk8r project are left to Antigravity's own permissions. By default it asks you first, but the Auto and Turbo presets ask less.
-- Antigravity's own settings can switch the plugin off, and Antigravity can hold back project hooks until you trust the folder. Doctor can't see either.
+- **Git commands (sk8r's choice):** sk8r stops `git rm` (including `--cached`), `git mv`, and `git worktree remove` when they hit protected files, guard files, the project, its Git history, or another sk8r project, and checks commands inside `git submodule foreach` and `git rebase -x` / `--exec`. By choice, sk8r leaves `git reset --hard`, `git clean`, `git checkout -- .`, `git restore`, `git switch -f`, `git stash drop`, `git branch -D`, and `git push --force` to you: sk8r protects the rules and the project, while unsaved work and branch history are yours to manage.
+- **Scripts and unusual commands (sk8r's choice):** sk8r reads commands statically and does not inspect scripts, interpreter calls that delete files directly (such as Python's `shutil.rmtree`), unusual tools (such as `robocopy /MIR`, `rsync --delete`, or `[IO.File]::Delete(...)`), or MCP tools.
+- **Files outside sk8r projects (sk8r's choice + Antigravity's permissions):** A file in another sk8r project follows that project's agreement. Files outside every sk8r project are left to Antigravity's own permissions. By default it asks you first, but the Auto and Turbo presets ask less.
+- **Hook launch failures, trust, and per-command cost (Antigravity's behavior):** **If the hook can't start, takes too long, or crashes, Antigravity lets file edits and delete or move commands through.** sk8r cannot make Antigravity fail closed when the hook binary is missing. Antigravity runs `PreToolUse` on every `run_command` and `PostInvocation` once per turn (it has no command-argument filter), adding roughly a third of a second per hook call on Windows. Antigravity's own settings can switch the plugin off, and Antigravity can hold back project hooks until you trust the folder; Doctor can't see either.
 
 ## Remove it
 
