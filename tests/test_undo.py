@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-21
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/core/undo.md
 """
 
@@ -13,8 +13,9 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from sk8r.core.errors import ConfirmationRequiredError
+from sk8r.core.errors import BackupError, ConfirmationRequiredError
 from sk8r.core.safewrite import SafeFileWriter
 from sk8r.core.undo import UndoStore
 
@@ -56,6 +57,42 @@ class UndoStoreTests(unittest.TestCase):
         applied = self.undo.apply_undo(plan, confirm_fn=lambda _: True)
         self.assertEqual(applied.undone_count, 4)
         self.assertFalse((self.root / "gen").exists())
+
+    def test_latest_only_takes_back_one_change_and_keeps_what_it_removes(self) -> None:
+        self.writer.write_text("plan.md", "v1\n")
+        self.writer.write_text("plan.md", "v2\n")
+        self.writer.append_bytes("plan.md", b"why\n")
+        self.writer.write_text("note.md", "only copy\n")
+        self.writer.write_text("mine.md", "sk8r\n")
+        (self.root / "mine.md").write_text("human\n", encoding="utf-8")
+
+        plan = self.undo.plan_undo(latest_only=True)
+        self.assertEqual([item.will_undo for item in plan.items], [False, True])
+        self.assertEqual(plan.older_count, 3)
+        for path, left, removed in (
+            ("note.md", None, b"only copy\n"), ("plan.md", b"v2\n", b"why\n"), ("plan.md", b"v1\n", b"v2\n"),
+        ):
+            result = self.undo.apply_undo(self.undo.plan_undo(latest_only=True), confirmed=True)
+            self.assertEqual(result.undone_count, 1)
+            done = result.outcomes[-1]
+            assert done.kept_path is not None
+            self.assertEqual((done.record.relative_path, done.kept_path.read_bytes()), (path, removed))
+            target = self.root / path
+            self.assertEqual(target.read_bytes() if target.exists() else None, left)
+        self.assertEqual((self.root / "mine.md").read_text(encoding="utf-8"), "human\n")
+
+    def test_nothing_is_undone_when_the_copy_cannot_be_kept(self) -> None:
+        self.writer.write_text("a.md", "v1\n")
+        self.writer.write_text("b.md", "v1\n")
+        self.writer.write_text("b.md", "v2\n")
+        self.writer.write_text("c.md", "v1\n")
+        self.writer.append_bytes("c.md", b"more\n")
+        with mock.patch("sk8r.core.undo.restore.write_verified_backup", side_effect=BackupError("disk full")):
+            result = self.undo.apply_undo(confirmed=True)
+        self.assertEqual(result.undone_count, 0)
+        self.assertIn("couldn't keep a copy", result.outcomes[0].reason or "")
+        self.assertEqual([(self.root / name).read_bytes() for name in ("a.md", "b.md", "c.md")], [b"v1\n", b"v2\n", b"v1\nmore\n"])
+        self.assertEqual(list(self.root.glob(".sk8r-undo-*")), [])
 
     def test_user_edited_file_blocks_overlapping_older_changes_and_keeps_backup(self) -> None:
         (self.root / "doc.txt").write_text("v0\n", encoding="utf-8")

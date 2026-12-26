@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (High)
-Date: 2026-12-23
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/cli.md
 """
 
@@ -25,6 +25,12 @@ from sk8r.core.undo.models import UndoPlan
 from sk8r.core.undo.resolve import recovery_digest
 
 
+def _older_line(plan: UndoPlan) -> list[str]:
+    if not plan.older_count:
+        return []
+    return [f"Older changes that stay: {plan.older_count}. Add `--all` to include them."]
+
+
 def _format_undo_plan_lines(plan: UndoPlan) -> list[str]:
     if plan.is_empty and not plan.damaged:
         return ["Nothing to undo."]
@@ -34,6 +40,7 @@ def _format_undo_plan_lines(plan: UndoPlan) -> list[str]:
         rec = item.record
         reason = f" ({item.reason})" if item.reason else ""
         lines.append(f"[{tag}] {rec.record_id} {rec.kind} {rec.relative_path}{reason}")
+    lines.extend(_older_line(plan))
     for damaged in plan.damaged:
         lines.append(f"[damaged] line {damaged.line_number}: {damaged.reason}")
     return lines
@@ -58,7 +65,7 @@ def cmd_undo_list(project: Project, args: argparse.Namespace) -> int:
 
 
 def cmd_undo_preview(project: Project, args: argparse.Namespace) -> int:
-    plan = project.undo.plan_undo()
+    plan = project.undo.plan_undo(latest_only=not args.undo_all)
     emit_output(_format_undo_plan_lines(plan), undo_plan_to_dict(plan), as_json=args.json)
     return EXIT_OK
 
@@ -69,10 +76,10 @@ def cmd_undo_restore(project: Project, args: argparse.Namespace) -> int:
             "sk8r: local mode keeps project files untouched; undo restore can't run with --local.",
             message_id="core.09d",
         )
-    plan = project.undo.plan_undo()
+    plan = project.undo.plan_undo(latest_only=not args.undo_all)
     if args.expect_digest is not None and undo_plan_digest(plan) != args.expect_digest:
         raise UndoError(
-            "sk8r: undo plan changed since preview. Run `sk8r undo preview` again to review.",
+            "sk8r: undo plan changed since preview. Run `sk8r undo preview` again, with the same `--all` choice.",
             message_id="core.20k",
         )
     action_payload = {
@@ -94,6 +101,9 @@ def cmd_undo_restore(project: Project, args: argparse.Namespace) -> int:
         tag = "undone" if outcome.undone else "skipped"
         reason = f" ({outcome.reason})" if outcome.reason else ""
         lines.append(f"[{tag}] {outcome.record.record_id} {outcome.record.relative_path}{reason}")
+        if outcome.kept_path is not None:
+            lines.append(f"  copy of what was removed: {outcome.kept_path}")
+    lines.extend(_older_line(plan))
     for damaged in result.damaged:
         lines.append(f"[damaged] line {damaged.line_number}: {damaged.reason}")
     for failure in after_failures:

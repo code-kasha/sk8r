@@ -96,7 +96,7 @@ External callers import the public API (`CliUsageError`, `EXIT_ERROR`, `EXIT_OK`
 | `sk8r mcp serve` | Run the read-only MCP stdio server pinned to `--project` (refuses `--ext`, follows saved local setup) | `sk8r.mcp.serve_stdio` |
 | `sk8r pulse read\|set` | Read or update `TODO.md` Pulse (`--in-progress`/`--clear-in-progress`, `--next`/`--clear-next`) | `Project.records()` |
 | `sk8r log read\|append` | Read tail (`--limit >= 1`) or append an entry to `log.md` | `Project.records()` |
-| `sk8r undo list\|preview\|restore\|resolve` | Inspect undo history, preview, restore (`--yes` unless `--dry-run` or empty; optional `--expect-digest`; blocked in `--local` mode), or resolve recovery markers (`--id <id> --yes`, `--all --yes --expect-digest <digest>`, or `--dry-run`) | `Project.undo` |
+| `sk8r undo list\|preview\|restore\|resolve` | Inspect undo history, preview, restore the latest change, or every change with `--all` (`--yes` unless `--dry-run` or empty; optional `--expect-digest`; blocked in `--local` mode), or resolve recovery markers (`--id <id> --yes`, `--all --yes --expect-digest <digest>`, or `--dry-run`) | `Project.undo` |
 
 Global flags (`--project`, `--state-dir`, `--local`, `--json`, repeatable `--ext <name>`) are accepted before, between, or after subcommands (`--ext` is disallowed on offline `docs` commands).
 

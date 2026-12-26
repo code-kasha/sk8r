@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-24
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/core/undo.md
 """
 
@@ -13,8 +13,9 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from sk8r.core.errors import Sk8rError
+from sk8r.core.errors import BackupError, Sk8rError
 from sk8r.core.paths import assert_no_links_within
+from sk8r.core.safewrite.backup import write_verified_backup
 from sk8r.core.safewrite.snapshot import (
     FileSnapshot,
     clear_readonly,
@@ -31,8 +32,13 @@ def fail_outcome(rec: UndoRecord, reason: str | None, backup_path: Path | None =
     return UndoOutcome(record=rec, undone=False, reason=reason, backup_path=backup_path)
 
 
+def keep_copy(backups_dir: Path, rec: UndoRecord, data: bytes) -> Path:
+    return write_verified_backup(backups_dir, rec.record_id, ".undone", data, sha256_bytes(data))
+
+
 def atomic_restore_bytes(
     project_root: Path,
+    backups_dir: Path,
     rec: UndoRecord,
     target: Path,
     data: bytes,
@@ -52,9 +58,15 @@ def atomic_restore_bytes(
             os.fsync(handle.fileno())
         if before_replace_hook is not None:
             before_replace_hook(target)
+        kept: Path | None = None
         try:
             assert_no_links_within(project_root, target, check_target=True)
+            if expected_snapshot.exists:
+                kept = keep_copy(backups_dir, rec, read_regular_bytes(target))
             recheck = snapshot_file(target, include_hash=True)
+        except BackupError as exc:
+            stage.unlink(missing_ok=True)
+            return fail_outcome(rec, f"couldn't keep a copy of it ({exc})", backup_path)
         except Sk8rError:
             stage.unlink(missing_ok=True)
             return fail_outcome(rec, "it changed while sk8r was working", backup_path)
@@ -69,7 +81,7 @@ def atomic_restore_bytes(
                     pass
             clear_readonly(target)
         os.replace(stage, target)
-        return UndoOutcome(record=rec, undone=True, backup_path=backup_path)
+        return UndoOutcome(record=rec, undone=True, backup_path=backup_path, kept_path=kept)
     except OSError as exc:
         if created_stage:
             stage.unlink(missing_ok=True)
@@ -78,6 +90,7 @@ def atomic_restore_bytes(
 
 def apply_created_undo(
     project_root: Path,
+    backups_dir: Path,
     rec: UndoRecord,
     target: Path,
     before_replace_hook: Callable[[Path], object] | None,
@@ -97,8 +110,11 @@ def apply_created_undo(
         before_replace_hook(target)
     try:
         assert_no_links_within(project_root, target, check_target=True)
+        kept = keep_copy(backups_dir, rec, read_regular_bytes(target))
         recheck = snapshot_file(target, include_hash=True)
-    except Sk8rError:
+    except BackupError as exc:
+        return fail_outcome(rec, f"couldn't keep a copy of it ({exc})")
+    except (OSError, Sk8rError):
         return fail_outcome(rec, "it changed while sk8r was working")
     if not recheck.matches_exact(snap):
         return fail_outcome(rec, "it changed while sk8r was working")
@@ -107,7 +123,7 @@ def apply_created_undo(
         target.unlink()
     except OSError as exc:
         return fail_outcome(rec, f"couldn't remove it ({exc})")
-    return UndoOutcome(record=rec, undone=True)
+    return UndoOutcome(record=rec, undone=True, kept_path=kept)
 
 
 def _length_before_append(rec: UndoRecord, target: Path, size: int) -> int | None:
@@ -126,6 +142,7 @@ def _length_before_append(rec: UndoRecord, target: Path, size: int) -> int | Non
 
 def apply_bounded_append_undo(
     project_root: Path,
+    backups_dir: Path,
     rec: UndoRecord,
     target: Path,
     backup_path: Path | None,
@@ -143,8 +160,11 @@ def apply_bounded_append_undo(
         before_replace_hook(target)
     try:
         assert_no_links_within(project_root, target, check_target=True)
+        kept = keep_copy(backups_dir, rec, read_slice(target, keep, snap.size - keep))
         recheck = snapshot_file(target, include_hash=False)
-    except Sk8rError:
+    except BackupError as exc:
+        return fail_outcome(rec, f"couldn't keep a copy of it ({exc})", backup_path)
+    except (OSError, Sk8rError):
         return fail_outcome(rec, "it changed while sk8r was working", backup_path)
     if not recheck.matches_metadata(snap) or _length_before_append(rec, target, recheck.size) != keep:
         return fail_outcome(rec, "it changed while sk8r was working", backup_path)
@@ -156,4 +176,4 @@ def apply_bounded_append_undo(
             os.fsync(handle.fileno())
     except OSError as exc:
         return fail_outcome(rec, f"couldn't truncate appended bytes ({exc})", backup_path)
-    return UndoOutcome(record=rec, undone=True, backup_path=backup_path)
+    return UndoOutcome(record=rec, undone=True, backup_path=backup_path, kept_path=kept)

@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-24
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/core/undo.md
 """
 
@@ -61,9 +61,9 @@ def apply_single_record(
         return fail_outcome(rec, "it's outside the project")
 
     if rec.kind == "created":
-        return apply_created_undo(project_root, rec, target, before_replace_hook)
+        return apply_created_undo(project_root, backups_dir, rec, target, before_replace_hook)
     if rec.is_bounded_append:
-        return apply_bounded_append_undo(project_root, rec, target, backup_path, before_replace_hook)
+        return apply_bounded_append_undo(project_root, backups_dir, rec, target, backup_path, before_replace_hook)
 
     if rec.kind in ("modified", "appended"):
         ok, backup_bytes, err = verify_backup(backup_path, rec.before_sha256)
@@ -81,7 +81,7 @@ def apply_single_record(
         ):
             return fail_outcome(rec, "it has changed since", backup_path)
         return atomic_restore_bytes(
-            project_root, rec, target, backup_bytes, backup_path,
+            project_root, backups_dir, rec, target, backup_bytes, backup_path,
             expected_snapshot=snap, before_replace_hook=before_replace_hook,
         )
 
@@ -101,7 +101,7 @@ def apply_single_record(
         except Sk8rError as exc:
             return fail_outcome(rec, str(exc), backup_path)
         return atomic_restore_bytes(
-            project_root, rec, target, backup_bytes, backup_path,
+            project_root, backups_dir, rec, target, backup_bytes, backup_path,
             expected_snapshot=snap, before_replace_hook=before_replace_hook,
         )
 

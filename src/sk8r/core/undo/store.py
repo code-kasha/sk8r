@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Gemini Helium (High)
-Date: 2026-12-23
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/core/undo.md
 """
 
@@ -31,7 +31,7 @@ from sk8r.core.undo.models import (
     UndoRecord,
     UndoResult,
 )
-from sk8r.core.undo.plan import build_undo_plan
+from sk8r.core.undo.plan import build_undo_plan, latest_change
 from sk8r.core.undo.recovery import (
     RecoveryMarker,
     build_post_commit_undo_error,
@@ -179,10 +179,10 @@ class UndoStore:
         )
         return active, (*damaged, *extra_damaged)
 
-    def plan_undo(self) -> UndoPlan:
+    def plan_undo(self, *, latest_only: bool = False) -> UndoPlan:
         digest = history_digest(self.history_file, self.last_good_file, unfinished_dir=self.unfinished_dir)
         active, damaged = self.load_active_records()
-        return build_undo_plan(
+        plan = build_undo_plan(
             self.project_root,
             self.backups_dir,
             active,
@@ -190,6 +190,7 @@ class UndoStore:
             state_dir=self.state_dir,
             digest=digest,
         )
+        return latest_change(plan) if latest_only else plan
 
     def _verify_plan_binding(self, plan: UndoPlan) -> None:
         if plan.project_root is not None and Path(plan.project_root).resolve(strict=False) != self.project_root:
@@ -291,7 +292,7 @@ class UndoStore:
         total = len(outcomes)
         left = total - undone
         msg = (
-            f"Undid all {total} changes."
+            f"Undid {'1 change' if total == 1 else f'all {total} changes'}."
             if left == 0
             else f"Undid {undone} of {total} changes; {left} left as they are."
         )

@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (High), Claude Opus 5.6, GPT-6.3 Astra, Hy4 flash Free (via OpenCode)
-Date: 2026-12-26
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/cli.md
 """
 
@@ -282,8 +282,10 @@ def build_parser() -> argparse.ArgumentParser:
     undo_p = _add_subparser(sub, "undo", help_text="List, preview, or restore undo history")
     undo_sub = undo_p.add_subparsers(dest="undo_action", required=True)
     _add_subparser(undo_sub, "list", depth=2)
-    _add_subparser(undo_sub, "preview", depth=2)
+    undo_preview_p = _add_subparser(undo_sub, "preview", depth=2)
     undo_restore_p = _add_subparser(undo_sub, "restore", depth=2)
+    for undo_p in (undo_preview_p, undo_restore_p):
+        undo_p.add_argument("--all", dest="undo_all", action="store_true", help="Every change, not only the latest one")
     undo_restore_p.add_argument("--yes", action="store_true")
     undo_restore_p.add_argument("--dry-run", action="store_true")
     undo_restore_p.add_argument("--expect-digest", default=None)

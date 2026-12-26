@@ -121,7 +121,9 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
 | `build_undo_plan` | `plan.py` | UNDO-D1, UNDO-D3 |
 | `_current_hash_state` | `plan.py` | UNDO-D3, UNDO-D7, Q4 |
 | `_inspect_bounded_append` | `plan.py` | UNDO-D3, UNDO-D7 |
+| `latest_change` | `plan.py` | UNDO-D9 |
 | `fail_outcome` | `restore.py` | UNDO-D6 |
+| `keep_copy` | `restore.py` | UNDO-D9 |
 | `atomic_restore_bytes` | `restore.py` | UNDO-D6, Q7 |
 | `apply_created_undo` | `restore.py` | UNDO-D6 |
 | `apply_bounded_append_undo` | `restore.py` | UNDO-D6, UNDO-D7, Q8 |
@@ -134,7 +136,7 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
 | `UndoStore.load_active_records` | `store.py` | UNDO-D2, Q2 |
 | `UndoStore.list_recovery_markers` | `store.py` | UNDO-D2 |
 | `UndoStore.resolve_recovery_markers` | `store.py` | UNDO-D2 |
-| `UndoStore.plan_undo` | `store.py` | UNDO-D3, UNDO-D4 |
+| `UndoStore.plan_undo` | `store.py` | UNDO-D3, UNDO-D4, UNDO-D9 |
 | `UndoStore.apply_undo` | `store.py` | UNDO-D3, UNDO-D4, UNDO-D6, Q9 |
 
 ## Conscious decisions
@@ -258,6 +260,17 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
 - **Chosen design:** When a checksum doesn't match, undo compares once more with the other line endings: CRLF read as LF, or LF read as CRLF. Only a file whose line endings are all the same kind qualifies. A file with mixed endings, a lone `\r` or a NUL byte needs an exact match. A replaced file gets its backup back byte for byte. An undone append cuts the file at the matching place and keeps its current line endings. The checks just before the write still compare exact bytes. `[Tested: test_changed_line_endings_do_not_stop_undo]` `[Tested: test_undo_after_a_line_ending_change_keeps_the_earlier_text]` `[Tested: test_real_edits_still_stop_undo_when_line_endings_changed]` `[Tested: test_edit_during_undo_is_noticed_when_line_endings_changed]`
 - **Ruled out:** Asking Git, because undo also works without a repository. Ignoring line endings everywhere, because a mixed file may be a real edit.
 - **Limits & failure modes:** If sk8r's own write left mixed line endings and Git then made them uniform, undo leaves the file alone. The second comparison reads the whole file into memory, but only after the first one failed.
+
+### UNDO-D9: The command takes back one change, and undo keeps what it removes
+
+- **Where:** `plan.py` (`latest_change`), `store.py` (`UndoStore.plan_undo`), `restore.py` (`keep_copy`), `cli/commands/undo.py`.
+- **Problem:** Up to 0.7.0, `sk8r undo restore --yes` took back the whole history, down to the first setup. That removed the plan, the log and open handoffs, and there was no copy of the removed text. Handoffs aren't in Git, so they were gone.
+- **Chosen design:**
+  - `sk8r undo preview` and `sk8r undo restore` cover the newest change that can still be undone. Newer changes that can't be undone are listed with the reason. `--all` covers the whole history. Both choices give a different plan digest, so a reviewed preview can't approve the other one.
+  - `latest_change()` cuts the finished plan instead of planning less. An item only depends on newer ones, so the checks stay the same.
+  - Before undo removes or replaces text, `keep_copy()` saves it as `backups/<record_id>.undone` in the state folder and verifies it. If that fails, the change stays. The result names the copy. For an append, the copy has only the removed part. `[Intent]` `[Tested: test_latest_only_takes_back_one_change_and_keeps_what_it_removes]` `[Tested: test_nothing_is_undone_when_the_copy_cannot_be_kept]` `[Tested: test_cli_undo_confirmation_and_plan_digest_pinning]`
+- **Ruled out:** Leaving the default and only adding a warning, because an AI may run `--yes` without reading it. Grouping changes by command, because the history doesn't record which changes belong together.
+- **Limits & failure modes:** One setup writes several files, so taking back a setup needs several steps or `--all`. In Python, `plan_undo()` still returns the whole history. Pass `latest_only=True` for one change. sk8r doesn't put a copy back by itself, and doesn't delete old copies.
 
 ## Subtle invariants & quirks
 

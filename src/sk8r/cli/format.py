@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-23
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/cli.md
 """
 
@@ -241,6 +241,7 @@ def undo_plan_to_dict(plan: UndoPlan) -> dict[str, Any]:
     return {
         "is_empty": plan.is_empty,
         "actionable_count": plan.actionable_count,
+        "older_count": plan.older_count,
         "plan_digest": undo_plan_digest(plan),
         "history_digest": plan.history_digest,
         "items": [
@@ -269,6 +270,7 @@ def undo_result_to_dict(result: UndoResult, *, dry_run: bool = False) -> dict[st
                 "relative_path": o.record.relative_path,
                 "undone": o.undone,
                 "reason": o.reason,
+                "kept_path": str(o.kept_path) if o.kept_path else None,
             }
             for o in result.outcomes
         ],

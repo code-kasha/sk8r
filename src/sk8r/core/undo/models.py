@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/core/undo.md
 """
 
@@ -67,6 +67,7 @@ class UndoPlan:
     project_root: Path | None = None
     state_dir: Path | None = None
     history_digest: str = ""
+    older_count: int = 0
 
     @property
     def is_empty(self) -> bool:
@@ -83,6 +84,7 @@ class UndoOutcome:
     undone: bool
     reason: str | None = None
     backup_path: Path | None = None
+    kept_path: Path | None = None
 
 
 @dataclass(frozen=True)

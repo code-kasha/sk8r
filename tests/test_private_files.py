@@ -1,7 +1,7 @@
 """
 Written by: Claude Opus 5.6
 Reviewed by: Gemini Helium (Medium)
-Date: 2026-12-24
+Date: 2026-12-27
 Docs: src/sk8r/docs/using/privacy.md
 """
 
@@ -191,7 +191,7 @@ class PrivateFilesTests(unittest.TestCase):
         record = "wr-1700000000000000000-42-0123456789ab"
         private = (
             "CLAUDE.local.md", ".codex/auth.json", "sub/.claude/agent-memory-local/a/MEMORY.md",
-            "x/undo/history.jsonl", f"x/backups/{record}.bak", f"x/backups/{record}.append",
+            "x/undo/history.jsonl", f"x/backups/{record}.bak", f"x/backups/{record}.append", f"x/backups/{record}.undone",
             f"x/unfinished/{record}.part", f"x/unfinished/recovery-{record}.json", "x/locks/write.lock",
             f"docs/.sk8r-stage-{record}.tmp", "a/20260101t000000z-ABCDEF.MD", ".sk8r/handoffs/20260101T000000Z-abcdef.md",
         )

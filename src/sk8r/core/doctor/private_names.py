@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (Medium), Claude Opus 5.6, GPT-6.3 Astra, Hy4 flash Free (via OpenCode)
-Date: 2026-12-26
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/core/doctor.md
 """
 
@@ -60,7 +60,7 @@ _CONFIG_DATA_SUFFIXES = frozenset(
 
 _RECORD_ID = r"[a-z]+-\d+-\d+-[0-9a-f]{12}"
 _STATE_FILES = {
-    "backups": re.compile(rf"\.?{_RECORD_ID}\.(bak|append)(\.tmp)?"),
+    "backups": re.compile(rf"\.?{_RECORD_ID}\.(bak|append|undone)(\.tmp)?"),
     "locks": re.compile(r"write\.lock"),
     "undo": re.compile(r"history(\.last_good)?\.jsonl"),
     "unfinished": re.compile(rf"{_RECORD_ID}\.part|recovery-{_RECORD_ID}\.json"),

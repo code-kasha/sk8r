@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: GPT-6.3 Astra, Gemini 4 Helium, Claude Opus 5.5
-Date: 2026-12-23
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/cli.md
 """
 
@@ -114,8 +114,17 @@ class CliGuardTests(unittest.TestCase):
             self.assertEqual(code, EXIT_OK, err)
             self.assertTrue(_parse_json(out)["dry_run"])
 
+            code, out, err = _run_cli([*common, "undo", "restore", "--yes"])
+            self.assertEqual(code, EXIT_OK, err)
+            self.assertEqual(_parse_json(out)["undone_count"], 1)
+            self.assertEqual((root / "TODO.md").read_bytes(), original_todo)
+            self.assertNotIn("Undo me", (root / "log.md").read_text(encoding="utf-8"))
+            code, out, _ = _run_cli([*common[:-1], "undo", "preview"])
+            self.assertEqual(code, EXIT_OK)
+            self.assertIn("Add `--all` to include them.", out)
+
             (root / "TODO.md").write_text("# Human edit\n", encoding="utf-8")
-            code, out, err = _run_cli([*common, "undo", "preview"])
+            code, out, err = _run_cli([*common, "undo", "preview", "--all"])
             self.assertEqual(code, EXIT_OK, err)
             skipped_preview = _parse_json(out)
             self.assertTrue(skipped_preview["plan_digest"])
@@ -134,6 +143,7 @@ class CliGuardTests(unittest.TestCase):
                     "undo",
                     "restore",
                     "--yes",
+                    "--all",
                     "--expect-digest",
                     skipped_preview["plan_digest"],
                 ]
@@ -153,6 +163,7 @@ class CliGuardTests(unittest.TestCase):
                     "undo",
                     "restore",
                     "--yes",
+                    "--all",
                     "--expect-digest",
                     skipped_preview["plan_digest"],
                 ]

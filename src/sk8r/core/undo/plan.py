@@ -1,12 +1,13 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-24
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/core/undo.md
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from sk8r.core.errors import Sk8rError, SymlinkRefusedError, UnsafePathError
@@ -236,6 +237,13 @@ def inspect_undo_record(
         return UndoPlanItem(record=rec, will_undo=True)
 
     return _block(blocked_paths, clean_rel, rec, "unknown change kind")
+
+
+def latest_change(plan: UndoPlan) -> UndoPlan:
+    for index, item in enumerate(plan.items, start=1):
+        if item.will_undo:
+            return replace(plan, items=plan.items[:index], older_count=len(plan.items) - index)
+    return plan
 
 
 def build_undo_plan(

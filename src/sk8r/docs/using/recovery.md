@@ -25,7 +25,11 @@ available space before retrying. Keep the original until you have verified the r
 
 ## Undo a completed change
 
-Ask sk8r for an undo preview. It can include several changes across different files. Read every
+`sk8r undo preview` shows the latest change that can be taken back. `sk8r undo restore --yes` takes it back. Repeat to go
+back one more step. With `--all`, both cover **every change since the first setup**, also the ones to your plan, log and
+handoffs. sk8r keeps a copy of the text it removes, and tells you where.
+
+Ask sk8r for an undo preview. With `--all`, it can include several changes across different files. Read every
 path and the reasons for any skipped changes. If anything looks unexpected, decline. A preview
 or a declined request leaves the files untouched.
 
@@ -33,8 +37,8 @@ or a declined request leaves the files untouched.
 | --- | --- |
 | The itinerary still contains exactly what sk8r saved. | The earlier version can be restored after approval. |
 | Git only changed the file's line endings, as it often does on Windows. | Undo still works, because the text is the same. |
-| sk8r created a new packing list and nobody changed it. | Undo can remove the new file. Check the preview before agreeing. |
-| sk8r created the list, revised it and added another item. | One undo can reverse all three changes, including creation. Save a separate copy first if you want to keep the list. |
+| sk8r created a new packing list and nobody changed it. | Undo can remove the new file, and keeps a copy. Check the preview before agreeing. |
+| sk8r created the list, revised it and added another item. | `--all` can reverse all three changes, including creation. sk8r keeps a copy of the list and names it. |
 | A backup fails verification. | The current file stays in place. Do not rely on the damaged copy to restore it. |
 | You added a train time later. | sk8r leaves your edit in place and points you to the backup. Compare the copies yourself. |
 | sk8r saved the itinerary twice before you added the train time. | The newer change blocks the older one too. Your train time stays in the file. |
