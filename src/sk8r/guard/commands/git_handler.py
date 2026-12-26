@@ -13,6 +13,7 @@ from pathlib import Path
 
 from sk8r.guard.commands import context, git_exec, git_pathspec, handlers
 from sk8r.guard.commands.decisions import unclear_decision
+from sk8r.guard.commands.git_env import env_moves_work_tree, git_env_value, moves_work_tree
 from sk8r.guard.commands.git_glob import PATTERN_CHARS
 from sk8r.guard.commands.tokens import UNKNOWN
 from sk8r.guard.models import GuardDecision
@@ -39,26 +40,12 @@ class _GitGlobal:
     unclear: bool = False
 
 
-def _prefix_env_value(state: handlers.CommandState, key: str) -> str | None:
-    target = key.lower() if state.shell == "powershell" else key
-    for word in reversed(state.prefix):
-        if match := handlers.ASSIGN_RE.match(word):
-            name = match.group(1).lower() if state.shell == "powershell" else match.group(1)
-            if name == target:
-                return match.group(2)
-    vals = state.env.get(target)
-    return (vals[0] if len(vals) == 1 else UNKNOWN) if vals else None
-
-
-def _sets_work_tree(setting: str | None) -> bool:
-    return setting is not None and setting.partition("=")[0].strip().lower() == "core.worktree"
-
-
 def _parse_git_global(args: list[str], state: handlers.CommandState | None) -> _GitGlobal | None:
     cwds: list[Path | None] = list(state.cwds) if state is not None else [None]
-    git_dir_raw = _prefix_env_value(state, "GIT_DIR") if state is not None else None
-    work_tree_raw = _prefix_env_value(state, "GIT_WORK_TREE") if state is not None else None
-    literal = glob = icase = unclear = False
+    git_dir_raw = git_env_value(state, "GIT_DIR") if state is not None else None
+    work_tree_raw = git_env_value(state, "GIT_WORK_TREE") if state is not None else None
+    literal = glob = icase = False
+    unclear = state is not None and env_moves_work_tree(state)
     idx = 0
     while idx < len(args):
         arg = args[idx]
@@ -79,14 +66,14 @@ def _parse_git_global(args: list[str], state: handlers.CommandState | None) -> _
                     nxt = handlers.apply_cd_target(val, cwds, shell=state.shell)
                     cwds = list[Path | None]([None]) if nxt is None or len(nxt) > handlers.MAX_CWDS else nxt
             else:
-                unclear |= _sets_work_tree(val)
+                unclear |= moves_work_tree(val)
         elif arg.partition("=")[0] in _GLOBAL_ARG_FLAGS:
             flag, joined, val = arg.partition("=")
             idx += int(not joined)
             val = val if joined else (args[idx] if idx < len(args) else UNKNOWN)
             git_dir_raw = val if flag == "--git-dir" else git_dir_raw
             work_tree_raw = val if flag == "--work-tree" else work_tree_raw
-            unclear |= flag == "--config-env" and _sets_work_tree(val)
+            unclear |= flag == "--config-env" and moves_work_tree(val)
         elif arg in ("--literal-pathspecs", "--noglob-pathspecs"):
             literal, glob = True, False
         elif arg == "--glob-pathspecs":

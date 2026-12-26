@@ -109,6 +109,11 @@ class GuardGitCommandsTests(unittest.TestCase):
             "git rm 'build/../*.toml'",
             "git -C sub rm '../*/settings.json'",
             f"git rm '{self.repo.as_posix()}/*.json'",
+            "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.worktree GIT_CONFIG_VALUE_0=../x git rm build/a.txt",
+            "GIT_CONFIG_PARAMETERS=\"'core.worktree=../x'\" git rm build/a.txt",
+            "export GIT_CONFIG_KEY_0=core.worktree; git mv build/a.txt build/b.txt",
+            "env GIT_CONFIG_GLOBAL=other.cfg git rm build/a.txt",
+            "git -c include.path=other.cfg rm build/a.txt",
             "git rm --pathspec-from-file=paths.txt",
             "git rm --pathspec-from-file -",
             "git rm ':(top)sk8r.toml'",
@@ -140,6 +145,9 @@ class GuardGitCommandsTests(unittest.TestCase):
             "git rm 'build/[z-a].txt'",
             "git rm 'build/[[:digit:][:lower:]].txt'",
             "git --config-env=user.name=WHO rm build/a.txt",
+            "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=me git rm build/a.txt",
+            "GIT_CONFIG_GLOBAL=/dev/null git rm build/a.txt",
+            "GIT_CONFIG_KEY_0=core.worktree git status",
             "git status",
             "git commit -m 'rm -rf .git'",
             "git reset --hard",
@@ -157,6 +165,10 @@ class GuardGitCommandsTests(unittest.TestCase):
                     self.assertFalse(self._check("git.exe rm -f sk8r.toml", shell=shell))
                     self.assertTrue(self._check("git.exe rm -n sk8r.toml", shell=shell))
                     self.assertTrue(self._check("git rm build/a.txt", shell=shell))
+            for name, value in (("GIT_CONFIG_KEY_0", "core.worktree"), ("GIT_WORK_TREE", "$unknown")):
+                with self.subTest(powershell_env=name):
+                    command = f'$env:{name}="{value}"; git rm build/a.txt'
+                    self.assertFalse(self._check(command, shell="powershell"))
             sub_run.assert_not_called()
 
     def test_git_mv_and_worktree_remove_protect_files_and_projects(self) -> None:

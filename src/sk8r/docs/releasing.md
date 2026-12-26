@@ -31,7 +31,8 @@ The suite ran 276 tests on Python 3.11–3.14, including Windows CI on Python 3.
 
 - **Git commands:** `git rm`, `git mv` and `git worktree remove` are stopped when they hit your rules, guard files or project. `git submodule foreach` and `git rebase --exec` are checked for the command they run. [Reference](code/guard.md)
 - **Your unsaved work stays yours:** commands such as `git reset --hard` and `git clean` are left to you on purpose. The guides say why.
-- **Fewer false alarms:** `sed`, `awk`, `pytest -k` and, in PowerShell, `gh` may mention text such as "rm -rf". [Reference](code/guard.md)
+- **Fewer false alarms:** `sed`, `awk`, `pytest -k` and, in PowerShell, `gh pr` and `gh issue` may mention text such as "rm -rf". [Reference](code/guard.md)
+- **Saved Git settings and nicknames:** sk8r reads the command. It doesn't read your saved Git settings or look up nicknames, and the guides say why. `gh alias` is stopped when it saves a delete or move command, in Bash too. [Reference](code/guard.md)
 
 ## v0.6.0
 

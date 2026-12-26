@@ -216,7 +216,7 @@ class OpenCodeCommandsTests(unittest.TestCase):
             "unlink sk8r.toml", "shred sk8r.toml", "find . -name sk8r.toml -delete", "find . -exec rm {} +",
             "xargs rm", "eval 'rm -rf .git'", "iex 'Remove-Item .git'", "bash -c 'rm -rf .git'",
             "pwsh -c 'Remove-Item .git'", "cmd /c rd /s /q .git", "env -S 'rm -rf .git'", ". /dev/stdin",
-            "rg --pre ./evil.sh foo", "rg --pre=./evil.sh foo", "git rm sk8r.toml", "git mv AGENTS.md old",
+            "gh alias set x -", "rg --pre ./evil.sh foo", "rg --pre=./evil.sh foo", "git rm sk8r.toml", "git mv AGENTS.md old",
             "git worktree remove .", "git.exe worktree remove .", "git submodule foreach 'rm -rf .git'",
             "git rebase -x 'rm -rf .git' main", "git rebase --exec='rm -rf .git' main", "git rebase -x",
             "start /d .. rm -rf .git",

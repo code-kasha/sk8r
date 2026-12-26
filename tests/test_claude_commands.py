@@ -247,14 +247,14 @@ class ClaudeCommandsTests(unittest.TestCase):
             "Bash(git* rm *)", "Bash(git* mv *)", "Bash(git* worktree* remove *)",
             "Bash(git* submodule* foreach *)", "Bash(git* rebase* -*x*)", "Bash(git* rebase* --exec*)",
             "Bash(rg* --pre*)", "Bash(start *)", "Bash(sudo *)", "Bash(env *)", "Bash(xargs *)",
-            "Bash(trap *)", "Bash(find *-ok*)", "Bash(cmd.exe *)",
+            "Bash(trap *)", "Bash(gh alias *)", "Bash(find *-ok*)", "Bash(cmd.exe *)",
         ):
             self.assertIn(pattern, BASH_COMMAND_FILTERS)
         for pattern in (
             "PowerShell(git* rm *)", "PowerShell(git* mv *)", "PowerShell(git* worktree* remove *)",
             "PowerShell(git* submodule* foreach *)", "PowerShell(git* rebase* -*x*)",
             "PowerShell(git* rebase* --exec*)", "PowerShell(rg* --pre*)", "PowerShell(Start-Process *)",
-            "PowerShell(start *)", "PowerShell(cmd.exe *)",
+            "PowerShell(start *)", "PowerShell(gh alias *)", "PowerShell(cmd.exe *)",
         ):
             self.assertIn(pattern, POWERSHELL_COMMAND_FILTERS)
         v060 = _groups_for_filters(_LEGACY_0_6_BASH_FILTERS, _LEGACY_0_6_POWERSHELL_FILTERS)

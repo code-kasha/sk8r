@@ -47,7 +47,7 @@ _PS_VALUE_FLAGS = frozenset({
     "-outputformat", "-configurationname", "-settingsfile", "-file", "-f",
 })
 _BASH_TEXT_CMDS = frozenset({
-    "echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "ack", "git", "gh", "cat",
+    "echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "ack", "git", "cat",
     "head", "tail", "less", "more", "wc", "sort", "uniq", "tr", "cut", "tee",
     "test", "[", "[[", "true", "false", ":", "mkdir", "touch", "ls", "stat", "file",
     "pwd", "dirname", "basename", "realpath", "readlink", "which", "type", "date",
@@ -60,7 +60,7 @@ _PS_TEXT_CMDS = frozenset({
     "gc", "get-childitem", "gci", "dir", "ls", "get-item", "gi", "test-path",
     "join-path", "split-path", "resolve-path", "select-object", "select",
     "where-object", "where", "format-table", "format-list", "new-item", "ni",
-    "mkdir", "md", "git", "gh", "printf", "rg", "grep", "egrep", "fgrep", "ag", "ack",
+    "mkdir", "md", "git", "printf", "rg", "grep", "egrep", "fgrep", "ag", "ack",
 })
 _BASH_ARG_DELETE_NAMES = handlers.BASH_DELETE | handlers.BASH_MOVE | frozenset({
     "remove-item", "move-item", "rename-item",
@@ -278,6 +278,8 @@ def check_unknown_command(name: str, args: list[str], *, powershell: bool) -> Gu
         return unclear_decision("The preprocessor passed to `rg --pre` is not clear.")
     if name.lower() in (_PS_TEXT_CMDS if powershell else _BASH_TEXT_CMDS) or not args:
         return None
+    if name.lower() in safe_text.GH_COMMANDS and args[0].lower() == "alias" and "-" in args:
+        return unclear_decision("The nickname that `gh alias` reads from another command is not clear.")
     filtered = safe_text.filter_safe_text_args(name, args, powershell=powershell)
     check_args = args if filtered is None else filtered
     del_names = _PS_ARG_DELETE_NAMES if powershell else _BASH_ARG_DELETE_NAMES

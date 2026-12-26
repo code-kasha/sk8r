@@ -83,6 +83,25 @@ class GuardSafeTextCommandsTests(unittest.TestCase):
             "awk 'BEGIN { system(\"rm -rf .git\") }'",
             'pytest -o "rm -rf .git"',
         ]
+        gh_allowed = [
+            'gh pr create --body "fix rm -rf .git"',
+            'gh issue comment 5 --body "rm -rf .git"',
+            'gh api repos/a/b/issues -f body="rm -rf .git"',
+            'gh alias set co "pr checkout"',
+            "gh alias list",
+        ]
+        gh_denied = [
+            'gh alias set boom --shell "rm -rf .git"',
+            'gh alias set boom "!rm -rf .git"',
+            "gh alias set boom --shell -",
+            "gh.exe alias import -",
+            'gh myaddon "rm -rf .git"',
+            'gh config set editor "rm -rf .git"',
+        ]
+        for shell in ("bash", "powershell"):
+            for cmd in (*gh_allowed, *gh_denied):
+                with self.subTest(shell=shell, gh=cmd):
+                    self.assertEqual(self._allowed(cmd, shell=shell), cmd in gh_allowed)
         for cmd in bash_allowed:
             with self.subTest(bash_allowed=cmd):
                 self.assertTrue(self._allowed(cmd, shell="bash"))

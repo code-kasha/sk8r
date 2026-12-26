@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini Helium (High)
 Date: 2026-12-26
 Docs: src/sk8r/docs/code/guard.md
@@ -14,6 +14,10 @@ _SED_SAFE_SHORT = frozenset("nEr")
 _SED_SAFE_LONG = frozenset({"--quiet", "--silent", "--regexp-extended"})
 _SED_SAFE_SUB_FLAGS = frozenset("gpiImM0123456789")
 _SED_SIMPLE_CMDS = frozenset("pd=q")
+GH_COMMANDS = frozenset({"gh", "gh.exe"})
+_GH_TEXT_SUBCOMMANDS = frozenset({
+    "api", "discussion", "issue", "label", "pr", "project", "release", "run", "search", "workflow",
+})
 _AWK_CMDS = frozenset({"awk", "gawk", "mawk", "nawk"})
 _AWK_FORBIDDEN_WORDS = frozenset({"system", "getline", "close", "fflush", "eval"})
 _AWK_REGEX_AFTER = frozenset({"{", "}", ";", "\n", ",", "!", "~", "(", "?", ":"})
@@ -285,6 +289,10 @@ def filter_safe_text_args(name: str, args: list[str], *, powershell: bool) -> li
         return _filter_sed(args)
     if low in _AWK_CMDS:
         return _filter_awk(args)
+    if low in GH_COMMANDS and args[:1] == ["alias"]:
+        return [arg.lstrip("!") for arg in args]
+    if low in GH_COMMANDS:
+        return [] if args[:1] and args[0] in _GH_TEXT_SUBCOMMANDS else None
     if low in ("pytest", "py.test"):
         return _filter_pytest(args, powershell=powershell)
     return None
