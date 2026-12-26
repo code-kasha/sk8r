@@ -1,6 +1,6 @@
 """
 Written by: GPT-6.2 Sol, Claude Opus 5.6, Gemini 4 Neon
-Reviewed by: GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Grok 4.5, GPT-6.3 Astra
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/codex.md
 """
