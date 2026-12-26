@@ -131,6 +131,14 @@ class CodexCommandsTests(unittest.TestCase):
             "Get-ChildItem | ForEach-Object { $($_.Name) }",
             'cmd /c "echo $env:PATH"; if ($LASTEXITCODE -ne 0) { exit 1 }',
             'find . -name "*.py"; if ($LASTEXITCODE -ne 0) { exit 1 }',
+            "Select-String 'rm -rf' src/a",
+            "Write-Output 'rm -rf build'",
+            "Set-Content note.txt 'use rm -rf build'",
+            "sls 'mv sk8r.toml' src/a",
+            "Write-Host 'rm -rf build'",
+            "Add-Content note.txt 'rm -rf'",
+            "New-Item note.txt -Value 'rm -rf'",
+            "Out-File note.txt -InputObject 'rm -rf'",
         )
         risky_bash = (
             "rm -rf .git",
@@ -174,6 +182,10 @@ class CodexCommandsTests(unittest.TestCase):
             'cmd /c "%X%"',
             'cmd /c "echo ok" && rm -rf $x',
             'find . -name "*.py"; unlink $x',
+            "Select-String 'rm -rf' src/a; rm -rf .git",
+            "Select-String 'rm -rf' src/a && rm -rf $x",
+            "Write-Output 'rm -rf build' | bash",
+            "Set-Content note.txt 'rm -rf' && unlink $x",
         )
         with mock.patch("sk8r.trucks.codex.truck.sys.platform", "win32"):
             for ok in harmless_ps:

@@ -159,6 +159,7 @@ def _scan_tokens(tokens: list[Token], *, shell: str, flag_unknown_cmd: bool, dep
             if (
                 not cmd_mode
                 and _REAL_CMD_RE.match(name)
+                and (ps or name not in wrappers._PS_TEXT_CMDS)
                 and wrappers.check_unknown_command(name, rest, powershell=ps) is not None
             ):
                 return True
