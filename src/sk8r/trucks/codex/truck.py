@@ -1,6 +1,6 @@
 """
 Written by: GPT-6.2 Sol, Claude Opus 5.6, Gemini 4 Neon
-Reviewed by: pending
+Reviewed by: GPT-6.3 Astra
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/codex.md
 """
@@ -147,12 +147,20 @@ class CodexTruck(StandardTruck):
 
         raw = read_installed(root, CONFIG_PATH)[1]
         try:
-            features = tomllib.loads((raw or b"").decode("utf-8")).get("features")
+            features = tomllib.loads((raw or b"").decode("utf-8")).get("features", {})
         except ValueError as error:
             hint = "Fix this file, then run Doctor again."
             return self.broken(f"Could not read the Codex settings: {error}", CONFIG_PATH, hint)
+        if not isinstance(features, dict) or any(
+            not isinstance(features.get(key, True), bool) for key in _HOOK_SWITCHES
+        ):
+            return self.broken(
+                "Invalid Codex hook settings.",
+                CONFIG_PATH,
+                "Use a [features] table with true or false for hooks and codex_hooks.",
+            )
         for key in _HOOK_SWITCHES:
-            if isinstance(features, dict) and key in features:
+            if key in features:
                 if features[key] is not False:
                     return None
                 return self.broken(

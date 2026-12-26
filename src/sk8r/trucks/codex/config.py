@@ -1,6 +1,6 @@
 """
 Written by: GPT-6.2 Sol, Claude Opus 5.6, Gemini 4 Neon
-Reviewed by: pending
+Reviewed by: GPT-6.3 Astra
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/codex.md
 """
@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from sk8r.trucks.shared.hook_settings import merge_hook_groups, own_groups
+from sk8r.core.errors import SetupError
+from sk8r.trucks.shared.hook_settings import merge_hook_groups, own_groups, parse_json_file
 
 HOOKS_PATH = ".codex/hooks.json"
 CONFIG_PATH = ".codex/config.toml"
@@ -64,7 +65,21 @@ def expected_groups() -> dict[str, list[dict[str, Any]]]:
 
 
 def merge_hooks(existing: bytes | None) -> bytes:
-    return merge_hook_groups(existing, expected_groups(), HOOK_COMMAND, HOOKS_PATH)
+    merged = merge_hook_groups(existing, expected_groups(), HOOK_COMMAND, HOOKS_PATH)
+    _check_handler_types(merged)
+    return merged
+
+
+def _check_handler_types(raw: bytes) -> None:
+    hooks = parse_json_file(raw, HOOKS_PATH).get("hooks", {})
+    for event, groups in hooks.items():
+        for group in groups:
+            for handler in group["hooks"]:
+                if not isinstance(handler.get("async", False), bool):
+                    raise SetupError(f"{HOOKS_PATH}: {event} async must be true or false.")
+                timeout = handler.get("timeout", HOOK_TIMEOUT_SECONDS)
+                if type(timeout) is not int or not 0 <= timeout < 2**64:
+                    raise SetupError(f"{HOOKS_PATH}: {event} timeout must be an unsigned integer.")
 
 
 def _handler_works(handler: dict[str, Any], *, allow_async: bool = False) -> bool:
@@ -84,6 +99,11 @@ def _valid_group(group: dict[str, Any], matchers: tuple[str, ...], *, allow_asyn
 
 def hooks_state(existing: bytes | None) -> str:
     owned = own_groups(existing, HOOK_COMMAND, HOOKS_PATH)
+    if existing is not None:
+        try:
+            _check_handler_types(existing)
+        except SetupError:
+            return "changed"
     if not owned:
         return "missing"
     if owned == expected_groups():

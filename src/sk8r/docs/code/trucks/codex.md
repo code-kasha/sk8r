@@ -59,8 +59,7 @@ hook accepts plain patches up to its 1 MiB JSON input limit. The active model mu
 teammate match. The policy, agreement, `never_create` paths and the guard files of every tool are
 protected (GUARD-D7 in [guard.md](../guard.md)), and files with hard links are refused (TRUCK-D3).
 A denial uses Codex's `permissionDecision` output. A successful check leaves Codex's normal
-approval flow in place. Malformed input or an unexpected runner exception returns the documented
-blocking exit code 2.
+approval flow in place. Malformed input or an unexpected runner exception before a tool runs returns blocking exit code 2.
 
 The patch matcher covers Codex's `apply_patch` tool. Later hook rewrites, other tools, secondary
 execution environments, untrusted or disabled hooks, and hook launch failures are outside
@@ -83,10 +82,14 @@ Codex lets edits and commands through when the hook doesn't run, so a guard that
 Doctor runs `sk8r-codex-hook --check`, and reports `hooks = false` under `[features]` in
 `.codex/config.toml`, also under its old name `codex_hooks`. Trust is kept outside the project, and
 so are the person's own Codex settings. Doctor can't check those, so it always adds a note about them.
+Codex rejected the whole hook file for numeric `async = 1` or a floating-point timeout
+even though Python compares these equal to `True` and an integer. Setup validates the
+merged handlers before writing. Doctor also checks the feature table and both switch types.
+[Tested: test_invalid_json_types_disable_the_whole_codex_hook_file]
 `[Tested: test_doctor_says_when_codex_hooks_are_off_and_mentions_trust]`
 [Codex hooks](https://learn.chatgpt.com/docs/hooks)
 
-### CODEX-D5: Check `Bash` commands with Windows dual-shell reading and async `PostToolUse` rule watch
+### CODEX-D5: Check `Bash` commands with three Windows shell readings and async `PostToolUse` rule watch
 
 - **Where:** `config.py` (`SHELL_MATCHER`, `expected_groups`, `hooks_state`), `truck.py` (`CodexTruck`, `command_text`, `command_shells`, `add_note`).
 - **Decision (2026-12-25):**
@@ -96,4 +99,38 @@ so are the person's own Codex settings. Doctor can't check those, so it always a
   - **Upgrades and trust:** Upgrading from write-only `.codex/hooks.json` adds the `^Bash$` hooks cleanly while preserving user hooks and formatting; Codex requires the person to trust any new or modified hook again before it runs.
   - `[Tested: test_codex_checks_bash_commands_on_windows_and_posix]` `[Tested: test_codex_windows_dual_shell_allows_harmless_powershell_and_stops_bash_deletes]` `[Tested: test_codex_post_tool_use_adds_context_at_exit_zero_without_replacing_output]` `[Tested: test_codex_legacy_write_only_hooks_report_outdated_and_upgrade_cleanly]` `[Tested: test_every_truck_matches_on_bash_commands_on_linux]` `[Tested: test_every_truck_matches_on_powershell_commands_on_windows]` `[Tested: test_every_truck_delivers_rule_change_notes_without_replacing_output]`
 - **Ruled out:** Reading Windows Codex commands only as Bash (which would miss `Remove-Item`, `Move-Item`, `FileSystem::`, and `rd`), or using exit `2` on `PostToolUse`.
-- **Limits & failure modes:** Codex `PreToolUse` has tool-name regex matchers only (no argument filter), so every `Bash` call pays one hook start (~350 ms median on Windows). `PostToolUse` runs asynchronously (~341 ms median). If `sk8r-codex-hook` cannot start or hooks are untrusted, Codex lets file edits and delete/move commands through. Live verification in Codex CLI/app is pending until Codex access is available.
+- **Limits & failure modes:** Codex `PreToolUse` has tool-name regex matchers only (no argument filter), so every `Bash` call pays one hook start (about 308 ms before and 223 ms after, median of six standalone Windows calls per event using Python with bytecode writes disabled). Time varies with the machine and installation.
+
+### Live checks with Codex CLI 0.180.0
+
+The CLI and its app server used a local provider returning scripted tool calls in disposable
+Git projects. The actual Codex runtime applied the patches and ran the commands.
+The desktop UI and macOS were not exercised.
+
+- Windows setup, PATH and trust worked. A protected patch was denied in `codex exec`.
+  With both `hooks = true` and `codex_hooks = false`, hooks ran. A changed timeout
+  made the patch hook show as `modified` in `hooks/list` and it was skipped. No
+  configuration warning appeared on that turn. Recheck trust after setup.
+- The payload preserved a relative patch path and the configured model slug.
+  An `exec_command` call arrived as `Bash` with the command text and the actual requested
+  subfolder as `cwd`. PowerShell 7 ran without a shell identifier in the input.
+  The async note appeared once alongside the output. After manual compaction one
+  `SessionStart` with source `compact` restored the project notes.
+- Empty hook replies preserved approval requests for a command and a patch under
+  `untrusted`. A missing executable, exit 1 or a 15-second timeout allowed both
+  operations under full access with approvals set to `never`. A structured denial
+  and an unavailable hook have different outcomes.
+
+For a sibling file outside writable roots, the Linux app server under WSL gave these
+results. The harness declined every approval request. Granular mode disabled sandbox
+and rules approvals. The full-access row also matched Windows with trusted hooks.
+
+| Sandbox | on-request | never | untrusted | granular |
+| --- | --- | --- | --- | --- |
+| workspace-write | asked | refused | asked | refused |
+| read-only | asked | refused | asked | refused |
+| danger-full-access | wrote | wrote | asked | wrote |
+
+In a separate Linux workspace-write trial under `/tmp`, the sibling was in a writable
+root. Both `on-request` and `never` wrote without asking. A Git boundary alone does
+not constrain Codex's sandbox.

@@ -17,8 +17,8 @@ sk8r --ext codex setup plan --mode project --json
 ```
 
 Review the full plan. It can change the project setup files and add sk8r entries to
-`.codex/hooks.json` (`PreToolUse` for `apply_patch` and `Bash`, async `PostToolUse` for `Bash`, and `SessionStart`). It also installs `.agents/skills/sk8r-codex/SKILL.md`. Your own hooks and
-formatting stay as they are. Run setup again after updating sk8r, to refresh its entries. Use the `plan_digest`
+`.codex/hooks.json` (`PreToolUse` for `apply_patch` and `Bash`, async `PostToolUse` for `Bash`, and `SessionStart`). It also installs `.agents/skills/sk8r-codex/SKILL.md`. Setup keeps your hooks and tries to preserve
+indentation and line endings. Setup can reformat JSON. Run setup again after updating sk8r, to refresh its entries. Use the `plan_digest`
 from your preview in place of `PLAN_DIGEST`.
 
 ```sh
@@ -61,12 +61,12 @@ After each `Bash` command, an async `PostToolUse` hook compares the rule and gua
 
 ## What it doesn't cover
 
-- **If Codex can't start `sk8r-codex-hook`, for example because it isn't on the PATH, Codex lets file edits and delete or move commands through without a check.** Run Doctor after any change to your setup.
+- **If Codex can't start `sk8r-codex-hook`, or the hook exits with code 1 or times out, Codex lets file edits and delete or move commands through without a check.** Run Doctor after any change to your setup.
 - Hooks that you haven't trusted don't run, and your own Codex settings can switch hooks off. Doctor can't see either.
 - Scripts, interpreter calls that delete files directly (such as Python's `shutil.rmtree`), unusual commands (such as `git clean`, `robocopy /MIR`, or `rsync --delete`), and MCP tools can still change or delete files without triggering the pre-command stop. [Codex tool coverage](https://learn.chatgpt.com/docs/hooks#tool-coverage)
-- Codex `PreToolUse` has no command-argument filter, so every `Bash` call starts the hook (~200 ms on Windows). On Windows, checking PowerShell, Bash, and `cmd` syntax can occasionally stop multi-line PowerShell here-strings (`@'...'@` / `@"..."@`) whose text mentions delete or move commands (such as test scripts piped to `python -`), because Bash and `cmd` do not recognize PowerShell here-strings.
+- Codex `PreToolUse` has no command-argument filter, so every `Bash` call starts the hook (a few hundred milliseconds in our Windows test). On Windows, checking PowerShell, Bash, and `cmd` syntax can occasionally stop multi-line PowerShell here-strings (`@'...'@` / `@"..."@`) whose text mentions delete or move commands (such as test scripts piped to `python -`), because Bash and `cmd` do not recognize PowerShell here-strings.
 - On Windows, single-quoted text containing `cmd` operators next to a delete or move name (such as `git commit -m 'rename | move . to x'`) can also be stopped, because `cmd` does not treat single quotes as quoting.
-- A file in another sk8r project follows that project's agreement. Files outside every sk8r project are left to Codex's own sandbox and approvals. With full access, Codex doesn't ask.
+- A file in another sk8r project follows that project's agreement. Files outside every sk8r project are left to Codex's own sandbox and approvals. A sibling file may already be writable, for example under `/tmp` on Linux. Even with workspace-write, Codex can patch it without asking. Outside writable roots, workspace-write with `on-request` asked for approval and `never` refused the patch in our CLI test. Full access allowed it without asking in both modes. The untrusted approval policy still asked.
 
 ## Remove it
 

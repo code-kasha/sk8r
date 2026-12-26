@@ -1,6 +1,6 @@
 """
 Written by: GPT-6.2 Sol, Claude Opus 5.6, Gemini 4 Neon
-Reviewed by: pending
+Reviewed by: GPT-6.3 Astra
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/codex.md
 """
@@ -176,6 +176,16 @@ class CodexSetupTests(unittest.TestCase):
             with self.subTest(session_change=label):
                 self.assertEqual(hooks_state(json.dumps({"hooks": broken}).encode()), "changed")
 
+    def test_invalid_json_types_disable_the_whole_codex_hook_file(self) -> None:
+        for event, key, invalid in (("PostToolUse", "async", 1), ("SessionStart", "timeout", 15.0)):
+            hooks = expected_groups()
+            hooks[event][0]["hooks"][0][key] = invalid
+            raw = json.dumps({"hooks": hooks}).encode()
+            with self.subTest(event=event):
+                self.assertEqual(hooks_state(raw), "changed")
+                with self.assertRaisesRegex(SetupError, key):
+                    merge_hooks(raw)
+
     def test_doctor_says_when_codex_hooks_are_off_and_mentions_trust(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -189,6 +199,9 @@ class CodexSetupTests(unittest.TestCase):
                 ("[features]\nhooks = false\n", "broken"),
                 ("features.codex_hooks = false\n", "broken"),
                 ("[features]\nhooks = true\ncodex_hooks = false\n", "ok"),
+                ('[features]\nhooks = "true"\n', "broken"),
+                ("features = 1\n", "broken"),
+                ("[features]\nhooks = true\ncodex_hooks = 0\n", "broken"),
                 ('model = "gpt"\n', "ok"),
                 ("[features\n", "broken"),
             )
