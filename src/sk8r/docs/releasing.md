@@ -24,6 +24,8 @@ The suite ran 276 tests on Python 3.11–3.14, including Windows CI on Python 3.
 
 - **Claude Code, please update:** Claude Code didn't ask sk8r about delete and move commands behind `sudo`, `env`, `exec`, or `xargs` with options, nor about `rg --pre` and `start`. Our guide said that `sudo` and `xargs` were covered. Plain `rm` and `mv` were always checked. [Reference](code/trucks/claude.md)
 - **Antigravity:** plugins from 0.4.0 to 0.5.0 work again after an update. 0.6.0 removed the program they start, so Antigravity edited without a guard until you ran setup. [Reference](code/trucks/antigravity.md)
+- **PowerShell:** a program followed by `-ne`, such as `sed -ne`, was read as a comparison, so a delete command inside it could pass. [Reference](code/guard.md)
+- **Doctor:** for an older Antigravity plugin, it tests the program that the plugin really starts. [Reference](code/trucks/antigravity.md)
 
 **New**
 
