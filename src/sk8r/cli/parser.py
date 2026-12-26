@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (High)
-Date: 2026-12-23
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (High), Claude Opus 5.6, GPT-6.3 Astra, Hy4 flash Free (via OpenCode)
+Date: 2026-12-26
 Docs: src/sk8r/docs/code/cli.md
 """
 
@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from sk8r import __version__
+from sk8r.context import DEFAULT_HANDOFF_LIMIT, DEFAULT_HEALTH_LIMIT, DEFAULT_LOG_LIMIT
 
 _EXT_RUN_VALUE_FLAGS = frozenset({"--project", "--state-dir", "--ext"})
 
@@ -211,6 +212,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     doctor_p = _add_subparser(sub, "doctor", help_text="Run read-only project health checks")
     doctor_p.add_argument("--quick", action="store_true")
+    context_p = _add_subparser(sub, "context", help_text="Show compact read-only project briefing")
+    context_p.add_argument("--log-limit", type=int, default=DEFAULT_LOG_LIMIT)
+    context_p.add_argument("--handoff-limit", type=int, default=DEFAULT_HANDOFF_LIMIT)
+    context_p.add_argument("--health-limit", type=int, default=DEFAULT_HEALTH_LIMIT)
+    context_p.add_argument("--to", dest="to_actor", default=None)
+    context_p.add_argument("--no-health", action="store_true")
 
     guard_p = _add_subparser(sub, "guard", help_text="Verify project agreement and write guard rules")
     guard_sub = guard_p.add_subparsers(dest="guard_action", required=True)

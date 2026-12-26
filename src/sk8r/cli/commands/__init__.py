@@ -1,13 +1,14 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini Carbon (High), Gemini Helium (High)
-Date: 2026-12-24
+Reviewed by: Gemini Carbon (High), Gemini Helium (High), Claude Opus 5.6, GPT-6.3 Astra, Hy4 flash Free (via OpenCode)
+Date: 2026-12-26
 Docs: src/sk8r/docs/code/cli.md
 """
 
 from __future__ import annotations
 
 from sk8r.cli.commands.commit import cmd_commit, commit_to_dict
+from sk8r.cli.commands.context import cmd_context
 from sk8r.cli.commands.guard import cmd_guard_check, guard_decision_to_dict
 from sk8r.cli.commands.handoff import (
     cmd_handoff_close,
@@ -43,6 +44,7 @@ from sk8r.cli.commands.undo import (
 
 __all__ = [
     "cmd_commit",
+    "cmd_context",
     "cmd_docs_list",
     "cmd_docs_read",
     "cmd_doctor",

@@ -32,6 +32,7 @@ print(sk8r.docs.read("code/core/git.md"))
 | Module | Code | Companion doc | Decision IDs | Status |
 | --- | --- | --- | --- | --- |
 | CLI entry point | `src/sk8r/cli/` | [`code/cli.md`](code/cli.md) | `CLI-D#` | Ready |
+| Read-only project context briefing | `src/sk8r/context/` | [`code/context.md`](code/context.md) | `CTX-D#` | Ready |
 | Agreement & write guard | `src/sk8r/guard/` | [`code/guard.md`](code/guard.md) | `GUARD-D#` | Ready |
 | Session handoffs & storage | `src/sk8r/handoff/` | [`code/handoff.md`](code/handoff.md) | `HANDOFF-D#` | Ready |
 | Read-only workspace status | `src/sk8r/workspace/` | [`code/workspace.md`](code/workspace.md) | `WS-D#` | Ready |
@@ -74,6 +75,7 @@ These walkthroughs cover the library and CLI workflows, and setting up each AI-c
 | [`using/privacy.md`](using/privacy.md) | Check what a project shares, keep notes private, and clean up a private file you committed |
 | [`using/records.md`](using/records.md) | Carry a decision into the next chat via Pulse and `log.md` |
 | [`using/handoff.md`](using/handoff.md) | Leave a next action and references, then pick up or close the handoff |
+| [`using/context.md`](using/context.md) | Get a compact read-only project briefing with `sk8r context` |
 | [`using/workspace.md`](using/workspace.md) | Check Git state and open handoff counts across projects |
 | [`using/recovery.md`](using/recovery.md) | Save changes, handle conflicts, and undo safely |
 | [`using/antigravity.md`](using/antigravity.md) | Preview and install the Antigravity plugin, then check its files |

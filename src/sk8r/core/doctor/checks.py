@@ -1,16 +1,18 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Gemini Helium (High)
-Date: 2026-12-24
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Gemini Helium (High), Claude Opus 5.6, GPT-6.3 Astra, Hy4 flash Free (via OpenCode)
+Date: 2026-12-26
 Docs: src/sk8r/docs/code/core/doctor.md
 """
 
 from __future__ import annotations
 
+import stat
 from pathlib import Path
 from typing import Any
 
 from sk8r.core.doctor.models import DoctorFinding
+from sk8r.core.doctor.private_names import PrivacyRules, is_private_project_path
 from sk8r.core.errors import GitError, NotAGitRepositoryError, SettingsError, Sk8rError
 from sk8r.core.git import CoreGit
 from sk8r.core.paths import is_link_or_reparse, resolve_project_path
@@ -89,20 +91,30 @@ def check_settings_file(
         if cand_path.exists():
             cfg_path, mode, cfg_label = cand_path, cand_mode, label
             break
-    if cfg_path is None:
-        return None, mode, [
-            DoctorFinding(
-                "config.missing",
-                "tidy",
-                "Missing sk8r.toml",
-                "This project has no `sk8r.toml` yet.",
-                path="sk8r.toml",
-                fix_hint="Run setup to create `sk8r.toml`.",
-            )
-        ]
-
     isolated_settings = SettingsStore(catalogue=settings.catalogue.clone())
     isolated_settings.register_many(settings.specs())
+    if cfg_path is None:
+        missing_finding = DoctorFinding(
+            "config.missing",
+            "tidy",
+            "Missing sk8r.toml",
+            "This project has no `sk8r.toml` yet.",
+            path="sk8r.toml",
+            fix_hint="Run setup to create `sk8r.toml`.",
+        )
+        try:
+            loaded = isolated_settings.load(
+                user_defaults_path=user_defaults_path,
+                user_data=user_data,
+                project_config_path=None,
+            )
+        except SettingsError as exc:
+            return None, mode, [
+                DoctorFinding("config.invalid", "broken", "Invalid user defaults", str(exc)),
+                missing_finding,
+            ]
+        return loaded, mode, [missing_finding]
+
     try:
         loaded = isolated_settings.load(
             user_defaults_path=user_defaults_path,
@@ -122,6 +134,7 @@ def check_records_readonly(
     plan_file: str = "TODO.md",
     log_file: str = "log.md",
     mode: str = "project",
+    rules: PrivacyRules | None = None,
 ) -> list[DoctorFinding]:
     if mode == "local":
         return []
@@ -130,6 +143,21 @@ def check_records_readonly(
         (plan_file, "records.plan_missing", "plan file"),
         (log_file, "records.log_missing", "log file"),
     ):
+        if is_private_project_path(project_root, rel, rules=rules, allow_git_dir=False):
+            findings.append(
+                DoctorFinding(
+                    "records.private_path",
+                    "broken",
+                    f"Private {label} path",
+                    f"Refused to inspect private-looking {label} path.",
+                    path=None,
+                    fix_hint=(
+                        "Point `[project]` in `sk8r.toml` at a non-private path, "
+                        "or use local mode (`sk8r setup plan --mode local`) for private notes."
+                    ),
+                )
+            )
+            continue
         try:
             target = resolve_project_path(project_root, rel, allow_git_dir=False, check_target_symlink=True)
         except Sk8rError as exc:
@@ -140,7 +168,26 @@ def check_records_readonly(
                 DoctorFinding(code, "tidy", f"Missing `{rel}`", f"Project {label} `{rel}` does not exist yet.", path=rel)
             )
             continue
-        if rel == plan_file:
+        try:
+            st = target.lstat()
+        except OSError as exc:
+            err_code = "records.plan_unreadable" if label == "plan file" else "records.log_unreadable"
+            findings.append(
+                DoctorFinding(err_code, "broken", f"Unreadable `{rel}`", f"Can't inspect `{rel}`: {exc}.", path=rel)
+            )
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            findings.append(
+                DoctorFinding(
+                    "records.non_regular",
+                    "broken",
+                    f"Non-regular {label}",
+                    f"Configured {label} `{rel}` is not a regular file.",
+                    path=rel,
+                )
+            )
+            continue
+        if label == "plan file":
             try:
                 with target.open("rb") as handle:
                     raw = handle.read(MAX_DOCTOR_PLAN_BYTES)

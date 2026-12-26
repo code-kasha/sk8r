@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Gemini Helium (High)
-Date: 2026-12-25
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Gemini Helium (High), Claude Opus 5.6, GPT-6.3 Astra, Hy4 flash Free (via OpenCode)
+Date: 2026-12-26
 Docs: src/sk8r/docs/INDEX.md
 """
 
@@ -93,7 +93,14 @@ class RepoRulesTests(unittest.TestCase):
                         self.assertIsNone(ast.get_docstring(node), f"Docstring on function {node.name} in {rel}")
 
     def test_core_does_not_import_sibling_application_packages(self) -> None:
-        forbidden = ("sk8r.cli", "sk8r.guard", "sk8r.handoff", "sk8r.workspace", "sk8r.trucks")
+        forbidden = (
+            "sk8r.cli",
+            "sk8r.context",
+            "sk8r.guard",
+            "sk8r.handoff",
+            "sk8r.workspace",
+            "sk8r.trucks",
+        )
         core_dir = REPO_ROOT / "src" / "sk8r" / "core"
         for path in sorted(core_dir.rglob("*.py")):
             rel = str(path.relative_to(REPO_ROOT))

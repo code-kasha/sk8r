@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (Medium)
-Date: 2026-12-24
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (Medium), Claude Opus 5.6, GPT-6.3 Astra, Hy4 flash Free (via OpenCode)
+Date: 2026-12-26
 Docs: src/sk8r/docs/code/core/doctor.md
 """
 
@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
 
-from sk8r.core.paths import is_inside_worktree
+from sk8r.core.errors import Sk8rError
+from sk8r.core.paths import is_inside_worktree, resolve_project_path
 
 _SANITIZED_MARKERS = frozenset({"example", "sample", "template", "dist"})
 _ENV_DEFAULT_MARKERS = frozenset({"default", "defaults"})
@@ -190,3 +191,53 @@ def privacy_rules(
     if state_dir != repo_root and is_inside_worktree(repo_root, state_dir):
         state_dir_rel = state_dir.relative_to(repo_root).as_posix()
     return PrivacyRules(allow_shared_patterns, state_dir_rel, share_handoffs)
+
+
+def _strip_windows_aliases(relative_path: str) -> str:
+    parts = relative_path.replace("\\", "/").split("/")
+    cleaned = [part.split(":", 1)[0].rstrip(" .") for part in parts]
+    return "/".join(part for part in cleaned if part)
+
+
+def _has_git_segment(relative_path: str) -> bool:
+    return any(part.lower() == ".git" for part in relative_path.replace("\\", "/").split("/") if part)
+
+
+def is_private_project_path(
+    root: Path,
+    relative_path: str,
+    *,
+    rules: PrivacyRules | None = None,
+    allow_git_dir: bool = False,
+) -> bool:
+    check = rules.is_private if rules is not None else is_private_file_path
+    if (not allow_git_dir and _has_git_segment(relative_path)) or check(relative_path):
+        return True
+    alias_cleaned = _strip_windows_aliases(relative_path)
+    if alias_cleaned:
+        if not allow_git_dir and _has_git_segment(alias_cleaned):
+            return True
+        if alias_cleaned != relative_path and check(alias_cleaned):
+            return True
+    try:
+        target = resolve_project_path(
+            root,
+            relative_path,
+            allow_git_dir=allow_git_dir,
+            check_target_symlink=True,
+        )
+    except Sk8rError:
+        return False
+    resolved_root = Path(root).resolve(strict=False)
+    try:
+        resolved_target = target.resolve(strict=True) if target.exists() else target.resolve(strict=False)
+    except OSError:
+        resolved_target = target.resolve(strict=False)
+    try:
+        resolved_rel = resolved_target.relative_to(resolved_root).as_posix()
+    except ValueError:
+        return False
+    resolved_alias = _strip_windows_aliases(resolved_rel)
+    if not allow_git_dir and (_has_git_segment(resolved_rel) or _has_git_segment(resolved_alias)):
+        return True
+    return check(resolved_rel) or check(resolved_alias)

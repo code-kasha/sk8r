@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Claude Opus 5.6, GPT-6.3 Astra, Hy4 flash Free (via OpenCode)
+Date: 2026-12-26
 Docs: src/sk8r/docs/code/core/records.md
 """
 
@@ -13,14 +13,14 @@ from pathlib import Path
 from sk8r.core.records.models import LogEntry, sanitize_display_text
 
 
-def read_log_tail_action(
+def read_log_tail_bounded(
     log_file: Path,
     *,
     limit: int = 20,
     max_bytes: int = 65536,
-) -> tuple[LogEntry, ...]:
+) -> tuple[tuple[LogEntry, ...], bool]:
     if limit <= 0 or not log_file.exists():
-        return ()
+        return (), False
 
     chunk_size = min(4096, max(256, max_bytes))
     collected = bytearray()
@@ -35,12 +35,15 @@ def read_log_tail_action(
             chunk = handle.read(step)
             collected[0:0] = chunk
             bytes_read += len(chunk)
-            if collected.count(b"\n") >= limit + 1:
+            non_blank = sum(1 for line in bytes(collected).splitlines() if line.strip())
+            if non_blank >= limit + (2 if position > 0 else 1):
                 break
 
-    raw_lines = [line for line in bytes(collected).decode("utf-8", errors="replace").splitlines() if line.strip()]
-    if position > 0 and raw_lines:
-        raw_lines = raw_lines[1:]
+    decoded_lines = bytes(collected).decode("utf-8", errors="replace").splitlines()
+    if position > 0 and decoded_lines:
+        decoded_lines = decoded_lines[1:]
+    raw_lines = [line for line in decoded_lines if line.strip()]
+    has_more = len(raw_lines) > limit or position > 0
     entries: list[LogEntry] = []
     for raw in raw_lines[-limit:]:
         stripped = raw.removeprefix("- ")
@@ -63,4 +66,14 @@ def read_log_tail_action(
                     message=sanitize_display_text(stripped),
                 )
             )
-    return tuple(entries)
+    return tuple(entries), has_more
+
+
+def read_log_tail_action(
+    log_file: Path,
+    *,
+    limit: int = 20,
+    max_bytes: int = 65536,
+) -> tuple[LogEntry, ...]:
+    entries, _ = read_log_tail_bounded(log_file, limit=limit, max_bytes=max_bytes)
+    return entries

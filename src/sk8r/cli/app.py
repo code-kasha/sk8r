@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (High)
-Date: 2026-12-24
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (High), Claude Opus 5.6, GPT-6.3 Astra, Hy4 flash Free (via OpenCode)
+Date: 2026-12-26
 Docs: src/sk8r/docs/code/cli.md
 """
 
@@ -12,6 +12,7 @@ from collections.abc import Sequence
 
 from sk8r.cli.commands import (
     cmd_commit,
+    cmd_context,
     cmd_docs_list,
     cmd_docs_read,
     cmd_doctor,
@@ -44,7 +45,7 @@ from sk8r.cli.parser import build_parser
 from sk8r.core.errors import ConfirmationRequiredError, Sk8rError
 from sk8r.core.project import Project
 
-_LOCAL_SETUP_COMMANDS = frozenset({"handoff", "log", "pulse"})
+_LOCAL_SETUP_COMMANDS = frozenset({"context", "handoff", "log", "pulse"})
 
 
 def _uses_local_mode(args: argparse.Namespace) -> bool:
@@ -92,6 +93,8 @@ def dispatch(args: argparse.Namespace) -> int:
         if args.setup_action == "check":
             return cmd_setup_check(project, args)
         return cmd_setup_apply(project, args)
+    if args.command == "context":
+        return cmd_context(project, args)
     if args.command == "doctor":
         return cmd_doctor(project, args)
     if args.command == "guard":

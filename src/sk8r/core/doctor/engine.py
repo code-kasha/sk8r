@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Gemini Helium (Medium)
-Date: 2026-12-24
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Gemini Helium (Medium), Gemini Helium (High), Claude Opus 5.6, GPT-6.3 Astra, Hy4 flash Free (via OpenCode)
+Date: 2026-12-26
 Docs: src/sk8r/docs/code/core/doctor.md
 """
 
@@ -132,13 +132,26 @@ class Doctor:
 
         plan_file = str(loaded.get("project", "plan")) if loaded is not None else "TODO.md"
         log_file = str(loaded.get("project", "log")) if loaded is not None else "log.md"
+        share_handoffs = loaded is not None and bool(loaded.get("project", "share_handoffs"))
+        effective_mode = (
+            "local"
+            if self.local_mode
+            else ("local" if mode == "local" and not (self.project_root / "sk8r.toml").exists() else "project")
+        )
+        record_read_rules = privacy_rules(
+            self.project_root,
+            self.state_dir,
+            allow_shared_patterns=(),
+            share_handoffs=False,
+        )
         checks_run.append("records.readonly")
         findings.extend(
             check_records_readonly(
                 self.project_root,
                 plan_file=plan_file,
                 log_file=log_file,
-                mode=mode,
+                mode=effective_mode,
+                rules=record_read_rules,
             )
         )
 
@@ -147,7 +160,7 @@ class Doctor:
                 repo.info.root,
                 self.state_dir,
                 allow_shared_patterns=patterns,
-                share_handoffs=loaded is not None and bool(loaded.get("project", "share_handoffs")),
+                share_handoffs=share_handoffs,
             )
             status = repo.status()
             checks_run.extend(("private.staged", "private.unignored"))
