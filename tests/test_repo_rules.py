@@ -98,6 +98,7 @@ class RepoRulesTests(unittest.TestCase):
             "sk8r.context",
             "sk8r.guard",
             "sk8r.handoff",
+            "sk8r.mcp",
             "sk8r.workspace",
             "sk8r.trucks",
         )

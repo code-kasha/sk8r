@@ -15,7 +15,7 @@ and readable between chats.
 | --- | --- |
 | `src/sk8r/core/` | Safe writes, undo, settings, records, setup, Doctor, Git. Never imports the packages below |
 | `src/sk8r/cli/` | The `sk8r` command |
-| `src/sk8r/context/`, `guard/`, `handoff/`, `workspace/` | Project context briefings, agreement checks, session handoffs, status across projects |
+| `src/sk8r/context/`, `guard/`, `handoff/`, `mcp/`, `workspace/` | Project context briefings, agreement checks, session handoffs, read-only MCP server, status across projects |
 | `src/sk8r/trucks/` | One adapter for each AI client |
 
 Run the checks from the repository root, with `PYTHONPATH` set to `src`:

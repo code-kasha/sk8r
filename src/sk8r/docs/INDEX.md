@@ -36,6 +36,7 @@ print(sk8r.docs.read("code/core/git.md"))
 | Agreement & write guard | `src/sk8r/guard/` | [`code/guard.md`](code/guard.md) | `GUARD-D#` | Ready |
 | Session handoffs & storage | `src/sk8r/handoff/` | [`code/handoff.md`](code/handoff.md) | `HANDOFF-D#` | Ready |
 | Read-only workspace status | `src/sk8r/workspace/` | [`code/workspace.md`](code/workspace.md) | `WS-D#` | Ready |
+| Read-only MCP stdio server | `src/sk8r/mcp/` | [`code/mcp.md`](code/mcp.md) | `MCP-D#` | Ready |
 
 ## Client trucks (Bucket 2)
 
@@ -79,6 +80,7 @@ These walkthroughs cover the library and CLI workflows, and setting up each AI-c
 | [`using/workspace.md`](using/workspace.md) | Check Git state and open handoff counts across projects |
 | [`using/recovery.md`](using/recovery.md) | Save changes, handle conflicts, and undo safely |
 | [`using/antigravity.md`](using/antigravity.md) | Preview and install the Antigravity plugin, then check its files |
+| [`using/mcp.md`](using/mcp.md) | Run the read-only MCP stdio server (`sk8r mcp serve`) and inspect its six tools |
 | [`using/claude.md`](using/claude.md) | Preview and install the Claude Code hooks and workflow skill |
 | [`using/codex.md`](using/codex.md) | Preview and install the Codex hooks and workflow skill |
 | [`using/opencode.md`](using/opencode.md) | Preview and install the OpenCode plugin and workflow skill |

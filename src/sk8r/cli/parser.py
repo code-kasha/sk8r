@@ -99,40 +99,38 @@ def _add_common_flags(
     suppress_defaults: bool = False,
     ext_dest: str = "ext",
 ) -> None:
-    if suppress_defaults:
-        parser.add_argument(
-            "--project", type=Path, default=argparse.SUPPRESS, help="Project root folder"
-        )
-        parser.add_argument(
-            "--state-dir", type=Path, default=argparse.SUPPRESS, help="Explicit state folder"
-        )
-        parser.add_argument(
-            "--local", action="store_true", default=argparse.SUPPRESS, help="Use local-only mode"
-        )
-        parser.add_argument(
-            "--json", action="store_true", default=argparse.SUPPRESS, help="Emit JSON output"
-        )
-        parser.add_argument(
-            "--ext",
-            dest=ext_dest,
-            action="append",
-            default=argparse.SUPPRESS,
-            metavar="NAME",
-            help="Explicitly load an installed extension by entry-point name",
-        )
-    else:
-        parser.add_argument("--project", type=Path, default=Path("."), help="Project root folder")
-        parser.add_argument("--state-dir", type=Path, default=None, help="Explicit state folder")
-        parser.add_argument("--local", action="store_true", help="Use local-only mode")
-        parser.add_argument("--json", action="store_true", help="Emit JSON output")
-        parser.add_argument(
-            "--ext",
-            dest=ext_dest,
-            action="append",
-            default=None,
-            metavar="NAME",
-            help="Explicitly load an installed extension by entry-point name",
-        )
+    parser.add_argument(
+        "--project",
+        type=Path,
+        default=argparse.SUPPRESS if suppress_defaults else Path("."),
+        help="Project root folder",
+    )
+    parser.add_argument(
+        "--state-dir",
+        type=Path,
+        default=argparse.SUPPRESS if suppress_defaults else None,
+        help="Explicit state folder",
+    )
+    parser.add_argument(
+        "--local",
+        action="store_true",
+        default=argparse.SUPPRESS if suppress_defaults else False,
+        help="Use local-only mode",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        default=argparse.SUPPRESS if suppress_defaults else False,
+        help="Emit JSON output",
+    )
+    parser.add_argument(
+        "--ext",
+        dest=ext_dest,
+        action="append",
+        default=argparse.SUPPRESS if suppress_defaults else None,
+        metavar="NAME",
+        help="Explicitly load an installed extension by entry-point name",
+    )
 
 
 def _add_subparser(
@@ -253,6 +251,10 @@ def build_parser() -> argparse.ArgumentParser:
     _add_subparser(docs_sub, "list", depth=2)
     docs_read_p = _add_subparser(docs_sub, "read", depth=2)
     docs_read_p.add_argument("topic")
+
+    mcp_p = _add_subparser(sub, "mcp", help_text="Run the read-only MCP stdio server")
+    mcp_sub = mcp_p.add_subparsers(dest="mcp_action", required=True)
+    _add_subparser(mcp_sub, "serve", depth=2)
 
     pulse_p = _add_subparser(sub, "pulse", help_text="Read or update the plan Pulse")
     pulse_sub = pulse_p.add_subparsers(dest="pulse_action", required=True)

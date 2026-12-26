@@ -93,6 +93,7 @@ External callers import the public API (`CliUsageError`, `EXIT_ERROR`, `EXIT_OK`
 | `sk8r ext run <cmd> [args...]` | Run a command registered by an explicitly loaded `--ext` extension | `CoreConnection.run_command` |
 | `sk8r docs list` | List packaged offline doc topics | `sk8r.docs.list_topics` |
 | `sk8r docs read <topic>` | Read a packaged offline doc topic | `sk8r.docs.read` |
+| `sk8r mcp serve` | Run the read-only MCP stdio server pinned to `--project` (refuses `--ext`, follows saved local setup) | `sk8r.mcp.serve_stdio` |
 | `sk8r pulse read\|set` | Read or update `TODO.md` Pulse (`--in-progress`/`--clear-in-progress`, `--next`/`--clear-next`) | `Project.records()` |
 | `sk8r log read\|append` | Read tail (`--limit >= 1`) or append an entry to `log.md` | `Project.records()` |
 | `sk8r undo list\|preview\|restore\|resolve` | Inspect undo history, preview, restore (`--yes` unless `--dry-run` or empty; optional `--expect-digest`; blocked in `--local` mode), or resolve recovery markers (`--id <id> --yes`, `--all --yes --expect-digest <digest>`, or `--dry-run`) | `Project.undo` |
@@ -141,6 +142,7 @@ Global flags (`--project`, `--state-dir`, `--local`, `--json`, repeatable `--ext
 | `cmd_handoff_close` | `commands/handoff.py` | CLI-D2, CLI-D3, CLI-D6 |
 | `cmd_docs_list` | `commands/inspect.py` | CLI-D1, CLI-D2, Q2 |
 | `cmd_docs_read` | `commands/inspect.py` | CLI-D1, CLI-D2, CLI-D4, Q2 |
+| `cmd_mcp_serve` | `commands/mcp.py` | CLI-D1, CLI-D6, CLI-D7 |
 | `resolve_setup_mode` | `commands/setup.py` | CLI-D3, Q3 |
 | `follows_local_setup` | `commands/setup.py` | CLI-D7, Q3 |
 | `cmd_setup_plan` | `commands/setup.py` | CLI-D3 |

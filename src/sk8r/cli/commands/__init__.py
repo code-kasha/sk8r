@@ -27,6 +27,7 @@ from sk8r.cli.commands.inspect import (
     cmd_workspace_status,
     workspace_status_to_dict,
 )
+from sk8r.cli.commands.mcp import cmd_mcp_serve
 from sk8r.cli.commands.records import cmd_log_append, cmd_log_read, cmd_pulse_read, cmd_pulse_set
 from sk8r.cli.commands.setup import (
     cmd_setup_apply,
@@ -56,6 +57,7 @@ __all__ = [
     "cmd_handoff_write",
     "cmd_log_append",
     "cmd_log_read",
+    "cmd_mcp_serve",
     "cmd_pulse_read",
     "cmd_pulse_set",
     "cmd_setup_apply",

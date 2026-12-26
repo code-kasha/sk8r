@@ -24,6 +24,7 @@ from sk8r.cli.commands import (
     cmd_handoff_write,
     cmd_log_append,
     cmd_log_read,
+    cmd_mcp_serve,
     cmd_pulse_read,
     cmd_pulse_set,
     cmd_setup_apply,
@@ -85,6 +86,10 @@ def dispatch(args: argparse.Namespace) -> int:
         if args.ext:
             raise CliUsageError("Cannot use --ext with read-only `status --workspace`.")
         return cmd_workspace_status(args)
+    if args.command == "mcp":
+        if args.ext:
+            raise CliUsageError("Cannot use --ext with read-only `mcp` commands.")
+        return cmd_mcp_serve(args)
 
     project = build_project(args)
     if args.command == "setup":
