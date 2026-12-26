@@ -226,7 +226,11 @@ class GuardCommandsMatrixTests(unittest.TestCase):
             ("powershell", 'cmd /c "for %i in (1) do del,sk8r.toml"'),
             ("powershell", 'cmd /c "2>nul cd .. && rd /s /q proj"'),
             ("powershell", 'cmd /c "2>a^ b del,sk8r.toml"'),
+            ("powershell", 'cmd /c "rd /s /q $x"'),
+            ("powershell", 'cmd /c "rd /s /q $(foo)"'),
             ("bash", 'cmd /c "r^d /s /q .git"'),
+            ("bash", 'cmd /c "rd /s /q $x"'),
+            ("cmd", 'cmd /c "del %X%"'),
             ("bash", "cmd /c del/q sk8r.toml"),
         ):
             with self.subTest(shell=outer_shell, cmd=wrapped):

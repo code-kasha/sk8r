@@ -79,14 +79,15 @@ def _dispatch(
             return None
         if script == UNKNOWN:
             return unclear_decision(f"The command passed to `{name}` is encoded or not clear.")
+        is_cmd = inner_shell == "cmd"
         sub = handlers.clone_state(
-            state,
-            "powershell" if inner_shell == "cmd" else inner_shell,
+            state, "powershell" if is_cmd else inner_shell,
             cwds=[None] if chdir_seen else state.cwds,
         )
         sub.env = child_env.child_env(state, inner_shell)
         sub.exported = dict.fromkeys(sub.env, True)
-        return _eval_script(script.replace(UNKNOWN, f"${_UNKNOWN_NAME}"), sub, inner_shell == "cmd")
+        ref = f"%{_UNKNOWN_NAME}%" if is_cmd else f"${_UNKNOWN_NAME}"
+        return _eval_script(script.replace(UNKNOWN, ref), sub, is_cmd)
     if name in ("source", ".") and not powershell and wrappers.STDIN_FILES & set(args[:1]):
         return unclear_decision(f"Commands passed on standard input to `{name}` are not clear.")
     if cmd_mode:
