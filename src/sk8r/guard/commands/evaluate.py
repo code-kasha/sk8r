@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
+Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6, GPT-6.3 Astra, GPT-6.2 Sol, DeepSeek V4.1 Flash
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -14,6 +14,7 @@ from pathlib import Path
 from sk8r.guard.commands import (
     blocks,
     child_env,
+    cmd_parse,
     collect,
     context,
     empty_values,
@@ -26,6 +27,7 @@ from sk8r.guard.commands import (
 )
 from sk8r.guard.commands.script_values import split_script_values
 from sk8r.guard.commands.targets import unclear_decision
+from sk8r.guard.commands.token_helpers import norm_ps_dash
 from sk8r.guard.commands.tokens import UNKNOWN, VARIABLE, Token, tokenize
 from sk8r.guard.models import GuardDecision
 
@@ -77,20 +79,20 @@ def _dispatch(
             return None
         if script == UNKNOWN:
             return unclear_decision(f"The command passed to `{name}` is encoded or not clear.")
+        is_cmd = inner_shell == "cmd"
         sub = handlers.clone_state(
-            state,
-            "powershell" if inner_shell == "cmd" else inner_shell,
-            cwds=[None] if chdir_seen else state.cwds,
+            state, "powershell" if is_cmd else inner_shell, cwds=[None] if chdir_seen else state.cwds
         )
         sub.env = child_env.child_env(state, inner_shell)
         sub.exported = dict.fromkeys(sub.env, True)
-        return _eval_script(script.replace(UNKNOWN, f"${_UNKNOWN_NAME}"), sub, inner_shell == "cmd")
+        ref = f"%{_UNKNOWN_NAME}%" if is_cmd else f"${_UNKNOWN_NAME}"
+        return _eval_script(script.replace(UNKNOWN, ref), sub, is_cmd)
     if name in ("source", ".") and not powershell and wrappers.STDIN_FILES & set(args[:1]):
         return unclear_decision(f"Commands passed on standard input to `{name}` are not clear.")
     if cmd_mode:
         if name in handlers.BASH_DELETE - handlers.CMD_DELETE:
             return handlers.check_targets([a for a in args if not a.startswith("-")], state)
-        operands = [a for a in args if a == "/" or not (a.startswith("/") and "/" not in a[1:])]
+        operands = [a for a in args if not cmd_parse.is_cmd_switch(a)]
         if name in handlers.CMD_DELETE:
             return handlers.check_targets([a for a in operands if not a.startswith("-")], state)
         if name in handlers.BASH_MOVE:
@@ -132,7 +134,11 @@ def _eval_statement(
         parts = statements.single_nested_parts(tokens[1].text, tokens[1].nested)
         if parts and handlers.cmd_name(parts[0], powershell=False) in _SAFE_EVAL_CMDS:
             return None, []
-    if powershell and (parsed := ps_handlers.split_ps_assign(tokens)) is not None:
+    if cmd_mode:
+        tokens = cmd_parse.strip_cmd_control(tokens)
+        if not tokens:
+            return None, []
+    if powershell and not cmd_mode and (parsed := ps_handlers.split_ps_assign(tokens)) is not None:
         _, op, rhs = parsed
         if not rhs or expand.is_ps_literal_list(rhs):
             return None, []
@@ -164,10 +170,10 @@ def _eval_statement(
         )
     ):
         return issue, []
-    if powershell and len(cmd_words) > 1 and cmd_words[1].lower() in ps_handlers.PS_COMPARISONS:
+    if powershell and len(cmd_words) > 1 and norm_ps_dash(cmd_words[1]).lower() in ps_handlers.PS_COMPARISONS:
         return None, []
     is_value = powershell and not (cmd_mode or state.called) and tokens[0].text.startswith(VARIABLE)
-    if state.depth > 0 and UNKNOWN in cmd_words[0] and (not is_value or _UNKNOWN_NAME in tokens[0].text):
+    if (state.depth > 0 or cmd_mode) and UNKNOWN in cmd_words[0] and (not is_value or _UNKNOWN_NAME in tokens[0].text):
         return unclear_decision("The nested command to execute contains an unknown value."), []
     run_state = replace(state, cwds=[None]) if chdir_seen else state
     name = handlers.cmd_name(cmd_words[0], powershell=powershell or cmd_mode)
@@ -201,7 +207,7 @@ def _eval_tokens(tokens: list[Token], state: handlers.CommandState, cmd_mode: bo
     state.chain_is_certain &= not blocks.has_indirect_calls(tokens, powershell=powershell)
     piped, chain_cwds, prev_sep = False, None, ""
     reader: list[Token] = []
-    for item in statements.iter_statements(tokens, powershell=powershell):
+    for item in statements.iter_statements(tokens, powershell=powershell, cmd_mode=cmd_mode):
         before, prev_sep = prev_sep, item.sep
         env = loop_values.env_for(item.tokens, state.env)
         exported = loop_values.exported_for(item.tokens, state.exported)
@@ -260,37 +266,34 @@ def _eval_tokens(tokens: list[Token], state: handlers.CommandState, cmd_mode: bo
 
 
 def _eval_script(script: str, state: handlers.CommandState, cmd_mode: bool) -> GuardDecision | None:
-    return _eval_tokens(tokenize(script, powershell=state.shell == "powershell"), state, cmd_mode)
+    toks = cmd_parse.tokenize_cmd(script) if cmd_mode else tokenize(script, powershell=state.shell == "powershell")
+    return _eval_tokens(toks, state, cmd_mode)
 
 
 def check_command(
     command: str, *, shell: str, cwd: Path,
     project_root: Path | None = None, protected_files: Iterable[str] = (),
-    is_guard_path: Callable[[str], bool] | None = None,
+    is_guard_path: Callable[[str], bool] | None = None, cwd_known: bool = True,
 ) -> GuardDecision:
     if not isinstance(command, str) or not command.strip():
         return GuardDecision(allowed=True, code="ok", reason="No command to check.")
     if len(command) > MAX_COMMAND_CHARS:
         return unclear_decision("The command is too long to check safely.")
-    if not isinstance(shell, str) or not isinstance(cwd, (Path, str)) or (
-        project_root is not None and not isinstance(project_root, (Path, str))
-    ):
+    if not isinstance(shell, str) or not isinstance(cwd, (Path, str)) or (project_root is not None and not isinstance(project_root, (Path, str))):
         return unclear_decision("Could not safely read this command.")
-    norm_shell = "powershell" if shell.lower() in ("powershell", "pwsh") else "bash"
+    low_shell = shell.lower()
+    cmd_mode = low_shell in ("cmd", "cmd.exe")
+    norm_shell = "powershell" if low_shell in ("powershell", "pwsh") or cmd_mode else "bash"
     try:
         cwd_path = Path(cwd)
         ctx = context.build_protected_context(
-            cwd_path,
-            project_root=Path(project_root) if project_root is not None else None,
-            protected_files=protected_files,
-            is_guard_path=is_guard_path,
+            cwd_path, project_root=Path(project_root) if project_root is not None else None,
+            protected_files=protected_files, is_guard_path=is_guard_path,
         )
-        resolved = cwd_path.resolve(strict=False)
+        resolved = cwd_path.resolve(strict=False) if cwd_known else None
         env = expand.initial_env(resolved, ctx.project_root, powershell=norm_shell == "powershell")
-        exported = dict.fromkeys(env, True)
-        issue = _eval_script(
-            command, handlers.CommandState(norm_shell, ctx, [resolved], env, exported=exported), False
-        )
+        state = handlers.CommandState(norm_shell, ctx, [resolved], env, exported=dict.fromkeys(env, True))
+        issue = _eval_script(command, state, cmd_mode)
     except (OSError, ValueError, TypeError, RuntimeError, RecursionError):
         return unclear_decision("Could not safely read this command.")
     return issue if issue is not None else GuardDecision(allowed=True, code="ok", reason="Command check passed.")

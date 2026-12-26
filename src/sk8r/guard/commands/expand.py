@@ -37,10 +37,12 @@ def environment_value(name: str) -> str:
 
 
 def initial_env(
-    cwd: Path, project_root: Path | None, *, powershell: bool
+    cwd: Path | None, project_root: Path | None, *, powershell: bool
 ) -> dict[str, tuple[str, ...]]:
     temp, home = tempfile.gettempdir(), str(Path.home())
-    raw = {"HOME": home, "PWD": str(cwd), "TEMP": temp, "TMP": temp, "TMPDIR": temp}
+    raw = {"HOME": home, "TEMP": temp, "TMP": temp, "TMPDIR": temp}
+    if cwd is not None:
+        raw["PWD"] = str(cwd)
     if proj := os.environ.get("CLAUDE_PROJECT_DIR") or (str(project_root) if project_root else ""):
         raw["CLAUDE_PROJECT_DIR"] = proj
     if not powershell:

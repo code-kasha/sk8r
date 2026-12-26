@@ -144,6 +144,7 @@ def doctor_report_to_dict(report: DoctorReport) -> dict[str, Any]:
             }
             for f in report.findings
         ],
+        "notes": [{"code": note.code, "text": note.text} for note in report.notes],
         "hook_states": [
             {
                 "name": h.name,

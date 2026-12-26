@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sk8r"
-version = "0.5.0"
+version = "0.6.0"
 description = "Vibe responsibly. Zero-dependency Python core and CLI for safe file I/O, undo, local Git, and project continuity across AI chats."
 readme = "README.md"
 license = "Apache-2.0"
@@ -32,13 +32,13 @@ Issues = "https://github.com/code-kasha/sk8r/issues"
 
 [project.scripts]
 sk8r = "sk8r.cli:main"
-sk8r-agy-hook = "sk8r.trucks.agy.hook:main"
+sk8r-antigravity-hook = "sk8r.trucks.antigravity.hook:main"
 sk8r-claude-hook = "sk8r.trucks.claude.hook:main"
 sk8r-codex-hook = "sk8r.trucks.codex.hook:main"
 sk8r-opencode-hook = "sk8r.trucks.opencode.hook:main"
 
 [project.entry-points."sk8r.extensions"]
-agy = "sk8r.trucks.agy:build_agy_extension"
+antigravity = "sk8r.trucks.antigravity:build_antigravity_extension"
 claude = "sk8r.trucks.claude:build_claude_extension"
 codex = "sk8r.trucks.codex:build_codex_extension"
 opencode = "sk8r.trucks.opencode:build_opencode_extension"
@@ -60,10 +60,7 @@ target-version = "py311"
 "src/sk8r/core/connection/registry.py" = ["BLE001"]
 "src/sk8r/core/doctor/engine.py" = ["BLE001"]
 "src/sk8r/core/setup/engine.py" = ["BLE001"]
-"src/sk8r/trucks/agy/hook.py" = ["BLE001"]
-"src/sk8r/trucks/claude/hook.py" = ["BLE001"]
-"src/sk8r/trucks/codex/hook.py" = ["BLE001"]
-"src/sk8r/trucks/opencode/hook.py" = ["BLE001"]
+"src/sk8r/trucks/shared/base.py" = ["BLE001"]
 
 [tool.pyright]
 typeCheckingMode = "standard"

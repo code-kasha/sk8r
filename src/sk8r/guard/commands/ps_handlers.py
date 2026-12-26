@@ -21,6 +21,7 @@ from sk8r.guard.commands.handlers import (
     clone_state,
 )
 from sk8r.guard.commands.targets import evaluate_command_target, unclear_decision
+from sk8r.guard.commands.token_helpers import norm_ps_dash
 from sk8r.guard.commands.tokens import UNKNOWN, VARIABLE, Token
 from sk8r.guard.models import GuardDecision
 
@@ -40,7 +41,7 @@ _PS_OP_START_RE = re.compile(r"^(\+=|-=|\*=|/=|%=|=)(.*)$")
 
 
 def _classify_ps_flag(arg: str) -> tuple[str, str | None]:
-    flag, has_colon, inline = arg.partition(":")
+    flag, has_colon, inline = norm_ps_dash(arg).partition(":")
     low, val = flag.lower(), (inline if has_colon else None)
     if low == "-lp" or (len(low) >= 2 and "-path".startswith(low)) or (
         len(low) >= 3 and "-literalpath".startswith(low)
@@ -64,8 +65,9 @@ def check_ps_cmd(
         if arg == ",":
             idx += 1
             continue
-        if arg.startswith("-") and len(arg) > 1:
-            kind, inline = _classify_ps_flag(arg)
+        norm_arg = norm_ps_dash(arg)
+        if norm_arg.startswith("-") and len(norm_arg) > 1:
+            kind, inline = _classify_ps_flag(norm_arg)
             has_next = idx + 1 < len(args)
             if kind == "path":
                 val = inline if inline is not None else (
@@ -135,7 +137,7 @@ def eval_join_path(
     for tok in inner[1:]:
         if tok.operator:
             return None
-        low = tok.text.lower()
+        low = norm_ps_dash(tok.text).lower()
         if low in ("-path", "-childpath", "-additionalchildpath"):
             continue
         if low.startswith("-"):

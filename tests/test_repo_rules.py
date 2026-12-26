@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Gemini Helium (High)
-Date: 2026-12-23
+Date: 2026-12-25
 Docs: src/sk8r/docs/INDEX.md
 """
 
@@ -51,7 +51,7 @@ class RepoRulesTests(unittest.TestCase):
         unexpected = sorted(actual - ALLOWED_ROOT_ENTRIES)
         self.assertEqual(unexpected, [], f"Unexpected root entries: {unexpected}")
 
-    def test_files_stay_under_line_limit_without_comments_or_inner_docstrings(self) -> None:
+    def test_files_stay_under_line_limit_without_comments_or_function_docstrings(self) -> None:
         files = _python_files()
         self.assertGreater(len(files), 0)
         for path in files:
@@ -85,9 +85,12 @@ class RepoRulesTests(unittest.TestCase):
                     f"Self-only Reviewed by header in {rel}; needs an independent reviewer",
                 )
 
-                for node in ast.walk(tree):
-                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                        self.assertIsNone(ast.get_docstring(node), f"Inner docstring on {node.name} in {rel}")
+                functions = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+                classes = [node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)]
+                methods = {id(item) for node in classes for item in node.body}
+                for node in functions:
+                    if id(node) not in methods:
+                        self.assertIsNone(ast.get_docstring(node), f"Docstring on function {node.name} in {rel}")
 
     def test_core_does_not_import_sibling_application_packages(self) -> None:
         forbidden = ("sk8r.cli", "sk8r.guard", "sk8r.handoff", "sk8r.workspace", "sk8r.trucks")

@@ -21,6 +21,7 @@ from sk8r.core.doctor.hooks import check_hooks
 from sk8r.core.doctor.models import (
     VALID_DOCTOR_GROUPS,
     DoctorFinding,
+    DoctorNote,
     DoctorReport,
     HookSpec,
 )
@@ -73,6 +74,13 @@ def _finding_from_extension_result(spec: CheckSpec, result: object) -> DoctorFin
     )
 
 
+def _notes_from_extension_result(spec: CheckSpec, result: object) -> tuple[DoctorNote, ...]:
+    raw = result.get("notes") if isinstance(result, dict) else None
+    if not isinstance(raw, (list, tuple)):
+        return ()
+    return tuple(DoctorNote(spec.code, text) for text in raw if isinstance(text, str) and text.strip())
+
+
 class Doctor:
     def __init__(
         self,
@@ -105,6 +113,7 @@ class Doctor:
         patterns = self._allow_shared_patterns if allow_shared_patterns is None else tuple(allow_shared_patterns)
         findings: list[DoctorFinding] = []
         checks_run: list[str] = []
+        notes: list[DoctorNote] = []
 
         checks_run.append("git.repo")
         repo, git_findings = check_git_repo(self.project_root)
@@ -191,6 +200,7 @@ class Doctor:
                         )
                     )
                     continue
+                notes.extend(_notes_from_extension_result(spec, raw_res))
                 finding = _finding_from_extension_result(spec, raw_res)
                 if finding is not None:
                     findings.append(finding)
@@ -202,4 +212,5 @@ class Doctor:
             findings=tuple(findings),
             hook_states=tuple(hook_statuses),
             checks_run=tuple(checks_run),
+            notes=tuple(notes),
         )

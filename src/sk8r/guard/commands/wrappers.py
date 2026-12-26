@@ -12,6 +12,7 @@ from collections.abc import Callable
 
 from sk8r.guard.commands import handlers, ps_handlers
 from sk8r.guard.commands.targets import unclear_decision
+from sk8r.guard.commands.token_helpers import norm_ps_dash
 from sk8r.guard.commands.tokens import UNKNOWN, Token, tokenize
 from sk8r.guard.models import GuardDecision
 
@@ -35,7 +36,8 @@ STDIN_FILES = frozenset({"/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"})
 ENV_TEXT_RE = re.compile(r"-[i0v]*S|--split-string(?:=|$)")
 _CHDIR_FLAGS = {"sudo": ("-D", "--chdir"), "env": ("-C", "--chdir")}
 _CMD_RUN_RE = re.compile(r"//?[ck]")
-_TIMEOUT_ARG_FLAGS = frozenset({"-s", "--signal", "-k", "--kill-after"})
+TIMEOUT_ARG_FLAGS = frozenset({"-s", "--signal", "-k", "--kill-after"})
+_START_ARG_FLAGS = frozenset({"/d", "/node", "/affinity", "/machine"})
 _XARGS_ARG_FLAGS = frozenset({
     "-I", "-n", "--max-args", "-P", "--max-procs", "-d", "--delimiter",
     "-L", "--max-lines", "-s", "--max-chars", "-a", "--arg-file", "-E", "-e", "-R", "--replace",
@@ -58,7 +60,7 @@ _PS_TEXT_CMDS = frozenset({
     "gc", "get-childitem", "gci", "dir", "ls", "get-item", "gi", "test-path",
     "join-path", "split-path", "resolve-path", "select-object", "select",
     "where-object", "where", "format-table", "format-list", "new-item", "ni",
-    "mkdir", "md", "git",
+    "mkdir", "md", "git", "rg", "grep", "egrep", "fgrep", "ag", "ack",
 })
 _BASH_ARG_DELETE_NAMES = handlers.BASH_DELETE | handlers.BASH_MOVE | frozenset({
     "remove-item", "move-item", "rename-item",
@@ -87,7 +89,7 @@ def extract_inline_script(name: str, args: list[str], *, powershell: bool) -> st
         pos = [] if any(a in ("-p", "-l") for a in args) else [a for a in args if not a.startswith("-")]
         return pos[0] if (pos and pos[0] not in ("", "-")) else None
     if powershell and name in ("iex", "invoke-expression"):
-        ps_args = [a for a in args if a != "," and not a.startswith("-")]
+        ps_args = [a for a in args if a != "," and not norm_ps_dash(a).startswith("-")]
         return " ".join(ps_args) if ps_args else None
     return None
 
@@ -118,17 +120,18 @@ def extract_subshell_script(name: str, args: list[str]) -> tuple[str, str | None
             if flag := _CMD_RUN_RE.match(low):
                 return inner, " ".join((args[idx][flag.end() :], *args[idx + 1 :])).strip(), chdir_seen
         else:
-            if low == "-ec" or (len(low) >= 2 and "-encodedcommand".startswith(low)):
+            ps_low = norm_ps_dash(low)
+            if ps_low == "-ec" or (len(ps_low) >= 2 and "-encodedcommand".startswith(ps_low)):
                 return inner, UNKNOWN, chdir_seen
-            if low in ("-wd", "-workingdirectory") or (len(low) >= 3 and "-workingdirectory".startswith(low)):
+            if ps_low in ("-wd", "-workingdirectory") or (len(ps_low) >= 3 and "-workingdirectory".startswith(ps_low)):
                 chdir_seen, idx = True, idx + 2
                 continue
-            if len(low) >= 2 and "-command".startswith(low):
+            if len(ps_low) >= 2 and "-command".startswith(ps_low):
                 return inner, " ".join(args[idx + 1 :]), chdir_seen
-            if low in _PS_VALUE_FLAGS:
+            if ps_low in _PS_VALUE_FLAGS:
                 idx += 2
                 continue
-            if not low.startswith("-"):
+            if not ps_low.startswith("-"):
                 return inner, " ".join(args[idx:]), chdir_seen
         idx += 1
     return inner, None, chdir_seen
@@ -145,7 +148,7 @@ def check_process_input(
         if handlers.ASSIGN_RE.match(words[0]):
             words = words[1:]
         elif wrapper == "timeout":
-            words = words[_skip_flags(words, 1, _TIMEOUT_ARG_FLAGS) + 1 :]
+            words = words[_skip_flags(words, 1, TIMEOUT_ARG_FLAGS) + 1 :]
         elif wrapper in WRAPPER_ARG_FLAGS:
             words = words[_skip_flags(words, 1, WRAPPER_ARG_FLAGS[wrapper]) :]
         else:
@@ -197,7 +200,7 @@ def unwrap_command(
             idx += 1
             continue
         low = handlers.cmd_name(word, powershell=state.shell == "powershell")
-        if state.shell == "powershell" and low == "return":
+        if state.shell == "powershell" and low in ("return", "call"):
             idx += 1
             continue
         if low in WRAPPER_ARG_FLAGS:
@@ -227,8 +230,21 @@ def unwrap_command(
                     break
             continue
         if low == "timeout":
-            idx = _skip_flags(words, idx + 1, _TIMEOUT_ARG_FLAGS)
+            idx = _skip_flags(words, idx + 1, TIMEOUT_ARG_FLAGS)
             idx += 1 if idx < len(words) else 0
+            continue
+        if low == "start":
+            idx += 1
+            while idx < len(words):
+                cur = words[idx].lower()
+                if cur == "":
+                    idx += 1
+                elif cur.startswith("/"):
+                    norm = "/" + cur.lstrip("/")
+                    chdir_seen |= norm == "/d"
+                    idx += 2 if norm in _START_ARG_FLAGS else 1
+                else:
+                    break
             continue
         if low == "xargs":
             idx = _skip_flags(words, idx + 1, _XARGS_ARG_FLAGS)
@@ -245,7 +261,19 @@ def unwrap_command(
     return words[idx:], None, chdir_seen
 
 
+def _has_rg_pre(args: list[str]) -> bool:
+    for arg in args:
+        if arg == "--":
+            return False
+        low = norm_ps_dash(arg).lower()
+        if low == "--pre" or low.startswith("--pre="):
+            return True
+    return False
+
+
 def check_unknown_command(name: str, args: list[str], *, powershell: bool) -> GuardDecision | None:
+    if name.lower() == "rg" and _has_rg_pre(args):
+        return unclear_decision("The preprocessor passed to `rg --pre` is not clear.")
     if name.lower() in (_PS_TEXT_CMDS if powershell else _BASH_TEXT_CMDS) or not args:
         return None
     del_names = _PS_ARG_DELETE_NAMES if powershell else _BASH_ARG_DELETE_NAMES

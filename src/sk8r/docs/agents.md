@@ -29,4 +29,4 @@ pyright
 ## Using sk8r in another project
 
 Run `sk8r docs read using/setup.md`. Show the person the setup plan and wait for their yes before applying it.
-`sk8r docs list` shows the other guides.
+`sk8r docs list` shows the other guides. To connect another AI tool, read `using/new-truck.md`.

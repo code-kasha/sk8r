@@ -8,14 +8,14 @@ Docs: src/sk8r/docs/code/guard.md
 from __future__ import annotations
 
 import re
+import sys
 import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from sk8r.core.errors import GitError, UnsafePathError
-from sk8r.core.git.guard import BASE_GIT_OVERRIDES
-from sk8r.core.git.runner import empty_hooks_dir, exec_git_raw, sanitized_git_env
 from sk8r.core.paths import assert_no_links_within
 from sk8r.guard.models import GuardDecision
 
@@ -35,19 +35,20 @@ class ProjectFile:
 
 
 def _read_objects(folder: Path, names: list[str]) -> list[tuple[bytes, bytes] | None] | None:
+    mod = sys.modules[__name__]
     args = [
         "-c",
-        f"core.hooksPath={empty_hooks_dir()}",
-        *BASE_GIT_OVERRIDES,
+        f"core.hooksPath={mod.empty_hooks_dir()}",
+        *mod.BASE_GIT_OVERRIDES,
         "cat-file",
         "--batch",
     ]
     try:
-        proc = exec_git_raw(
+        proc = mod.exec_git_raw(
             args,
             project=folder,
             cwd=folder,
-            env=sanitized_git_env(),
+            env=mod.sanitized_git_env(),
             timeout=10.0,
             allow_nonzero=True,
             stdin="".join(f"{name}\n" for name in names).encode("utf-8", errors="surrogateescape"),
@@ -242,3 +243,18 @@ def read_agreement_name(root: Path) -> str:
         return parse_agreement_name(policy_path.read_bytes())
     except OSError:
         return "AGENTS.md"
+
+
+def __getattr__(name: str) -> Any:
+    if name == "BASE_GIT_OVERRIDES":
+        from sk8r.core.git.guard import BASE_GIT_OVERRIDES
+
+        globals()[name] = BASE_GIT_OVERRIDES
+        return BASE_GIT_OVERRIDES
+    if name in ("empty_hooks_dir", "exec_git_raw", "sanitized_git_env"):
+        from sk8r.core.git import runner
+
+        value = getattr(runner, name)
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -5,13 +5,19 @@ Date: 2026-12-22
 Docs: src/sk8r/docs/code/core/records.md
 """
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from sk8r.core.records.models import (
     LogEntry,
     PulseState,
     PulseWarning,
     sanitize_display_text,
 )
-from sk8r.core.records.store import RecordsStore
+
+if TYPE_CHECKING:
+    from sk8r.core.records.store import RecordsStore
 
 __all__ = [
     "LogEntry",
@@ -20,3 +26,16 @@ __all__ = [
     "RecordsStore",
     "sanitize_display_text",
 ]
+
+
+def __getattr__(name: str) -> object:
+    if name == "RecordsStore":
+        from sk8r.core.records.store import RecordsStore
+
+        globals()[name] = RecordsStore
+        return RecordsStore
+    raise AttributeError(f"module 'sk8r.core.records' has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted({*globals(), *__all__})

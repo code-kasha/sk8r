@@ -1,48 +1,70 @@
 # Set up sk8r for Antigravity
 
-Use the `agy` extension to add sk8r’s file-edit checks and session-start summary to a project.
+Use the `antigravity` extension to add three things to a project: a check before Antigravity edits a file or runs a delete/move command, a notice if a command changes the project's rule files, and a session-start summary.
+
+> **What the guard does:** It checks file edits before they happen. It stops the usual commands that would delete or move your project or its Git history. If another command changes your project's rules, your AI is told to let you know.
+>
+> **What stays your responsibility:** The guard can be bypassed. A script or an unusual command can still change or delete your files, and the guard may not notice. Watch what your AI runs, and keep a backup outside the project. It's a helmet, not a wall.
+
 Run these commands from the project directory with an installed sk8r build that includes the
-`agy` extension. The `sk8r-agy-hook` executable must be on Antigravity’s hook `PATH`, installed outside the project.
+`antigravity` extension. The `sk8r-antigravity-hook` executable must be on Antigravity’s hook `PATH`, installed outside the project.
 
 ## Preview and install
 
 ```sh
-sk8r --ext agy setup plan --mode project --json
+sk8r --ext antigravity setup plan --mode project --json
 ```
 
 Review the full plan, including any changes to existing plugin files. The extension manages
 `.agents/plugins/sk8r/plugin.json`, `.agents/plugins/sk8r/hooks.json`, and
 `.agents/plugins/sk8r/skills/sk8r/SKILL.md`. Project setup can also create or update sk8r’s
 project files. Plugin installation requires project mode. Local setup skips the plugin files.
+Run setup again after updating sk8r to refresh an older plugin install.
 Copy the `plan_digest` from the preview and use it in place of `PLAN_DIGEST`.
 
 ```sh
-sk8r --ext agy setup apply --mode project --yes --expect-digest PLAN_DIGEST
+sk8r --ext antigravity setup apply --mode project --yes --expect-digest PLAN_DIGEST
 ```
 
 Have the project owner commit a valid `sk8r.toml` policy and agreement file, usually
 `AGENTS.md`. If setup changed the policy, review and commit those changes before running Doctor.
 
 ```sh
-sk8r --ext agy doctor
-sk8r --ext agy ext run agy-info
+sk8r --ext antigravity doctor
+sk8r --ext antigravity ext run antigravity-info
 ```
 
-Doctor compares the installed files with the versions shipped in your sk8r build, runs
-`sk8r-agy-hook --check`, and checks the committed policy and agreement. If plugin files differ, review a fresh
-setup plan before applying updates. Confirm that Antigravity has loaded the plugin and can
+Doctor compares the installed files with the versions shipped in your sk8r build (reporting an untouched earlier plugin as from an older version), runs
+`sk8r-antigravity-hook --check`, and checks the committed policy and agreement. Confirm that Antigravity has loaded the plugin and can
 run its hook in the client’s environment before relying on it.
+
+**sk8r can only say no when Antigravity can hear it.** If the hook can't start, takes too long, or crashes, Antigravity lets file edits and delete or move commands through without a check.
+Run Doctor after every change to your setup.
 
 ## What to expect in a session
 
 For covered file-edit tools, the hook denies writes when it cannot determine a single safe target or the client
 omits the model identity. It also denies writes to the installed plugin directory and to the guard files
 of Claude Code, Codex and OpenCode, and checks
-named models against the project’s active teammates. When the client explicitly reports
+named models against the project’s active teammates. A file inside a nested sk8r project follows that project's agreement, and files with hard links
+can't be edited. When the client explicitly reports
 `auto`, a write that passes the path and policy checks still needs approval.
-**The Antigravity guard checks file edits only** — shell commands and other tools are not checked.
 
-At session start, the plugin can surface the project’s Pulse and open handoff count.
+Before Antigravity runs `run_command`, the hook checks the command targets (using PowerShell rules on Windows and Bash rules on Linux/macOS, and honoring `Cwd` when given) and stops commands that would delete or move the project folder, its Git history, the home folder, `sk8r.toml`, the agreement file, any tool's guard files, or another sk8r project. When the working folder or target isn't clear, the hook says no rather than guessing.
+
+After a turn (`PostInvocation`), sk8r checks whether `sk8r.toml`, the agreement file, or any tool's guard files changed, appeared, or disappeared. If so, it injects a short system message telling Antigravity to let you know without replacing any command output. At session start, the plugin surfaces the project’s Pulse, open handoff count, and any uncommitted rule drift.
 Use the [handoff guide](handoff.md) to read the next steps and references for a specific handoff.
 
-See the [Antigravity truck reference](../code/trucks/agy.md) for hook coverage and implementation details.
+## What it doesn't cover
+
+- **If the hook can't start, takes too long, or crashes, Antigravity lets file edits and delete or move commands through.** sk8r cannot make Antigravity fail closed when the hook binary is missing.
+- Scripts, interpreter calls that delete files directly (such as Python's `shutil.rmtree`), unusual commands (such as `git clean`, `robocopy /MIR`, or `rsync --delete`), and MCP tools can still change or delete files without triggering the pre-command stop.
+- Antigravity runs `PreToolUse` on every `run_command` and `PostInvocation` once per turn (it has no command-argument filter), adding roughly a third of a second per hook call on Windows.
+- A file in another sk8r project follows that project's agreement. Files outside every sk8r project are left to Antigravity's own permissions. By default it asks you first, but the Auto and Turbo presets ask less.
+- Antigravity's own settings can switch the plugin off, and Antigravity can hold back project hooks until you trust the folder. Doctor can't see either.
+
+## Remove it
+
+Delete `.agents/plugins/sk8r/`.
+
+See the [Antigravity truck reference](../code/trucks/antigravity.md) for hook coverage and implementation details.

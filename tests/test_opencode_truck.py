@@ -1,7 +1,7 @@
 """
 Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon
 Reviewed by: Gemini Helium (Medium), GPT-6.3 Astra, Claude Opus 5.6
-Date: 2026-12-24
+Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/opencode.md
 """
 
@@ -122,7 +122,8 @@ class OpenCodeTruckTests(unittest.TestCase):
         )
         self.assert_denied(_write_event(root, "a.py", model={"providerID": "opencode", "id": "other"}), _MODEL_SLUG)
         self.assert_denied(_write_event(root, "a.py", model={"providerID": "opencode", "id": "deepseek"}), _MODEL_SLUG)
-        for model in (None, "", {}):
+        broken = tuple({"providerID": value, "id": _MODEL_SLUG} for value in ("", "  ", 5))
+        for model in (None, "", {}, *broken):
             self.assert_denied(_write_event(root, "a.py", model=model), "did not report the active model")
         for name in ("sk8r.toml", "AGENTS.md", ".env", "certs/dev.pem", ".git/config"):
             with self.subTest(name=name):
@@ -145,6 +146,19 @@ class OpenCodeTruckTests(unittest.TestCase):
         smuggled = _write_event(root, "src/safe.py")
         smuggled["input"]["filePath"] = ".env"
         self.assert_denied(smuggled, ".env")
+
+    def test_a_short_name_never_lets_in_another_provider(self) -> None:
+        wanted, elsewhere = {"providerID": "opencode", "id": "flash"}, {"providerID": "elsewhere", "id": "flash"}
+        for number, (model, from_wanted, from_elsewhere) in enumerate(
+            (("opencode/flash", True, False), ("flash", True, True), ("Flash, the fast one", True, True))
+        ):
+            entry = f'[teammates.flash]\nmodel = "{model}"\n'
+            root = _policy_repo(self.base / str(number), f"{_POLICY}\n{entry}")
+            nested = {"providerID": "elsewhere", "id": "opencode/flash"}
+            for active, is_allowed in ((wanted, from_wanted), (elsewhere, from_elsewhere), (nested, False)):
+                with self.subTest(model=model, active=active):
+                    answer = _run_hook(_write_event(root, "a.py", model=active))[1]["decision"]
+                    self.assertEqual(answer, "allow" if is_allowed else "deny")
 
     def test_opencode_hook_checks_patch_and_multiedit_targets(self) -> None:
         root = _policy_repo(self.base / "repo")
@@ -225,7 +239,7 @@ class OpenCodeTruckTests(unittest.TestCase):
         os.link(root / "AGENTS.md", self.base / "outside-agents.md")
         os.link(root / PLUGIN_PATH, other / "alias.js")
         os.link(root / PLUGIN_PATH, self.base / "outside.js")
-        self.assert_denied(_write_event(root, "notes.md"), "hard links")
+        self.assert_denied(_write_event(root, "notes.md"), "owner-managed AGENTS.md")
         self.assert_denied(_write_event(root, self.base / "outside-agents.md"), "hard links")
         self.assert_denied(_write_event(root, other / "alias.js"), "is a link to")
         self.assert_denied(_write_event(root, self.base / "outside.js"), "is a link to")
@@ -249,7 +263,7 @@ class OpenCodeTruckTests(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIn("blocked", error)
         root = _policy_repo(self.base / "repo")
-        with mock.patch("sk8r.trucks.opencode.hook.load_agent_policy", side_effect=RuntimeError("boom")):
+        with mock.patch("sk8r.trucks.shared.writes.load_agent_policy", side_effect=RuntimeError("boom")):
             self.assertEqual(_run_hook(_write_event(root, "a.py"))[0], 2)
 
         context_event = {"event": "session.context", "cwd": str(root), "session_id": "s1"}
@@ -264,7 +278,7 @@ class OpenCodeTruckTests(unittest.TestCase):
         context = _run_hook(context_event)[1]["context"]
         self.assertIn("Build OpenCode truck", context)
         self.assertIn("1 open handoff", context)
-        with mock.patch("sk8r.trucks.opencode.hook.session_summary", side_effect=RuntimeError("boom")):
+        with mock.patch("sk8r.trucks.shared.session_notes.session_summary", side_effect=RuntimeError("boom")):
             self.assertEqual(_run_hook(context_event), (0, {}, ""))
 
 

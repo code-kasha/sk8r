@@ -109,7 +109,7 @@ def _sanitize_before_action(outcome: Any) -> Any:
 def _sanitize_check_result(result: Any) -> Any:
     if not _is_a(result, dict):
         return None
-    out: dict[str, str] = {}
+    out: dict[str, Any] = {}
     for key in ("status", "path", "fix_hint"):
         val = result.get(key)
         if _is_a(val, str):
@@ -118,6 +118,8 @@ def _sanitize_check_result(result: Any) -> Any:
         val = result.get(key)
         if val is not None:
             out[key] = safe_text(val, "")
+    if _is_a(notes := result.get("notes"), (list, tuple)):
+        out["notes"] = [safe_text(note, "") for note in notes]
     return out
 
 

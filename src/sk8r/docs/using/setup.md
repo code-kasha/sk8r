@@ -7,6 +7,18 @@ Run the examples from a throwaway folder called `day-trip`. Check the project lo
 | Let a teammate pick up the plan from a fresh copy | `--mode project` | Review which project files to commit and share. |
 | Keep your settings and records local | `--mode local` | Check the team's AI rules and review the state directory. |
 
+## Take your time
+
+sk8r works best when you know what it does. Before you use it in a real project:
+
+1. Set it up in a practice project.
+2. Ask your AI to edit a normal file, then `sk8r.toml`. The first should be saved. The second should be stopped, with a reason.
+3. Read what the guard does and doesn't check in your AI tool. The setup preview says so.
+4. Then change the rules, the crew and the settings until they suit you.
+
+**If you are the AI doing the setup:** show the person the preview in plain words before you apply it. Say what sk8r will change,
+what the guard can't stop, and what happens if it can't start. Offer to try it together in a practice project first. Wait for their yes.
+
 ## Review the proposed changes
 
 Choose a mode for your first `setup plan`, `setup check`, or `setup apply`. If you omit the mode later, a saved local setup is used first, then the project's `sk8r.toml`.
