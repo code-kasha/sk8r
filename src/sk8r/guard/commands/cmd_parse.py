@@ -135,7 +135,13 @@ def tokenize_cmd(text: str) -> list[Token]:
             at += 1
             if at < len(src) and src[at] == "\n":
                 at += 1
-            if at < len(src) and src[at] in _CMD_ESCAPED:
+            in_redir_target = (
+                bool(tokens)
+                and tokens[-1].operator
+                and tokens[-1].text not in _CMD_STMT_SEPS
+                and not _CMD_DUP_REDIR_RE.search(tokens[-1].text)
+            )
+            if at < len(src) and (src[at] in _CMD_ESCAPED or (in_redir_target and src[at] in " \t,;=")):
                 add(src[at])
                 at += 1
             continue

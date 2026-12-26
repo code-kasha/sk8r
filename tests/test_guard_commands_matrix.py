@@ -178,6 +178,10 @@ class GuardCommandsMatrixTests(unittest.TestCase):
             "2>nul del,sk8r.toml",
             "2>nul;del sk8r.toml",
             "2>&1;del,sk8r.toml",
+            "2>a^ b del,sk8r.toml",
+            "2>a^;b del,sk8r.toml",
+            "2>a^,b del,sk8r.toml",
+            "2>a^=b del,sk8r.toml",
             "2>nul cd .. && rd /s /q proj",
             "echo ok && 2>nul del sk8r.toml",
             "for %i in (1) do del,sk8r.toml",
@@ -221,6 +225,7 @@ class GuardCommandsMatrixTests(unittest.TestCase):
             ("powershell", 'cmd /c "2>nul del,sk8r.toml"'),
             ("powershell", 'cmd /c "for %i in (1) do del,sk8r.toml"'),
             ("powershell", 'cmd /c "2>nul cd .. && rd /s /q proj"'),
+            ("powershell", 'cmd /c "2>a^ b del,sk8r.toml"'),
             ("bash", 'cmd /c "r^d /s /q .git"'),
             ("bash", "cmd /c del/q sk8r.toml"),
         ):
