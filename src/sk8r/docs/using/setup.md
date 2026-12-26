@@ -1,5 +1,7 @@
 # Set up a project and choose what to share
 
+New to sk8r, or guiding someone who is? Follow [the guided start](start.md). It also covers installing. This page has the details of setup.
+
 Run the examples from a throwaway folder called `day-trip`. Check the project location first. Then decide where sk8r should keep its settings.
 
 | If you want to… | Choose | What to check |
@@ -63,7 +65,19 @@ The same applies to a saved local setup: if sk8r can't read it, commands stop in
 
 `sk8r guard check` checks the repository's committed policy and agreement. The project owner
 prepares and commits `sk8r.toml` with its `[agents]` and `[teammates]` policy and the agreement file
-(default `AGENTS.md`) before an agent relies on the check.
+(default `AGENTS.md`) before an agent relies on the check. Setup doesn't write that policy. The smallest one looks like this:
+
+```toml
+[agents]
+lead = "claude"
+agreement = "AGENTS.md"
+
+[teammates.claude]
+model = "your-model-id"
+```
+
+Commit it **before** you add the guard for an AI tool. Until it's committed the guard refuses every edit, and
+afterwards no AI may change it.
 
 ```sh
 sk8r guard check --model your-model-id --path TODO.md --json

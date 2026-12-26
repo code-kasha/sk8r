@@ -1,6 +1,7 @@
 # sk8r for AI agents
 
-The short version of the project, for agents. `README.md` is for people: don't read it unless your task is to edit it.
+**Helping someone use sk8r?** Read [`using/start.md`](using/start.md) and follow it. You don't need the rest of this page.
+**Changing sk8r itself?** Read on. `README.md` is for people: don't read it unless your task is to edit it.
 
 sk8r is a Python 3.11+ library and CLI with no runtime dependencies. It keeps a project's plan, log and settings safe
 and readable between chats.
@@ -28,5 +29,6 @@ pyright
 
 ## Using sk8r in another project
 
-Run `sk8r docs read using/setup.md`. Show the person the setup plan and wait for their yes before applying it.
-`sk8r docs list` shows the other guides. To connect another AI tool, read `using/new-truck.md`.
+`sk8r docs read using/start.md` takes a person from download to ready, one step at a time. `sk8r docs list` shows
+the other guides. In a project that already uses sk8r, start with `sk8r context`. To connect another AI tool, read
+`using/new-truck.md`.

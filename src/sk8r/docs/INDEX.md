@@ -72,6 +72,7 @@ These walkthroughs cover the library and CLI workflows, and setting up each AI-c
 
 | Guide | Topic |
 | --- | --- |
+| [`using/start.md`](using/start.md) | **Start here.** An AI agent guides someone from download to ready |
 | [`using/setup.md`](using/setup.md) | Choose where setup stores settings, review the preview, and check the committed agreement |
 | [`using/privacy.md`](using/privacy.md) | Check what a project shares, keep notes private, and clean up a private file you committed |
 | [`using/records.md`](using/records.md) | Carry a decision into the next chat via Pulse and `log.md` |
