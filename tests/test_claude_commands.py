@@ -247,7 +247,7 @@ class ClaudeCommandsTests(unittest.TestCase):
             "Bash(git* rm *)", "Bash(git* mv *)", "Bash(git* worktree* remove *)",
             "Bash(git* submodule* foreach *)", "Bash(git* rebase* -*x*)", "Bash(git* rebase* --exec*)",
             "Bash(rg* --pre*)", "Bash(start *)", "Bash(sudo *)", "Bash(env *)", "Bash(xargs *)",
-            "Bash(trap *)", "Bash(gh alias *)", "Bash(find *-ok*)", "Bash(cmd.exe *)",
+            "Bash(trap *)", "Bash(gh alias *)", "Bash(git* alias.*)", "Bash(find *-ok*)", "Bash(cmd.exe *)",
         ):
             self.assertIn(pattern, BASH_COMMAND_FILTERS)
         for pattern in (

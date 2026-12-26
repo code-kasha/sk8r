@@ -13,16 +13,18 @@ from pathlib import Path
 
 from sk8r.guard.commands import context, git_exec, git_pathspec, handlers
 from sk8r.guard.commands.decisions import unclear_decision
-from sk8r.guard.commands.git_env import env_moves_work_tree, git_env_value, moves_work_tree
+from sk8r.guard.commands.git_env import (
+    GLOBAL_ARG_FLAGS,
+    env_moves_work_tree,
+    git_env_value,
+    moves_work_tree,
+    nickname_texts,
+)
 from sk8r.guard.commands.git_glob import PATTERN_CHARS
 from sk8r.guard.commands.tokens import UNKNOWN
 from sk8r.guard.models import GuardDecision
 
 GIT_COMMANDS = frozenset({"git", "git.exe"})
-_GLOBAL_ARG_FLAGS = frozenset({
-    "--git-dir", "--work-tree", "--namespace",
-    "--super-prefix", "--attr-source", "--config-env",
-})
 _RM_SHORT_FLAGS = frozenset("fnrq")
 _MV_SHORT_FLAGS = frozenset("fknv")
 
@@ -67,7 +69,7 @@ def _parse_git_global(args: list[str], state: handlers.CommandState | None) -> _
                     cwds = list[Path | None]([None]) if nxt is None or len(nxt) > handlers.MAX_CWDS else nxt
             else:
                 unclear |= moves_work_tree(val)
-        elif arg.partition("=")[0] in _GLOBAL_ARG_FLAGS:
+        elif arg.partition("=")[0] in GLOBAL_ARG_FLAGS:
             flag, joined, val = arg.partition("=")
             idx += int(not joined)
             val = val if joined else (args[idx] if idx < len(args) else UNKNOWN)
@@ -252,6 +254,8 @@ def _check_git_worktree(
 
 def is_risky_git(args: list[str]) -> bool:
     parsed = _parse_git_global(args, None)
+    if nickname_texts(args):
+        return True
     if parsed is None:
         return False
     if parsed.subcmd in ("rm", "mv"):
@@ -268,9 +272,20 @@ def check_git(
     *,
     eval_script_fn: Callable[[str, handlers.CommandState, bool], GuardDecision | None] | None = None,
 ) -> GuardDecision | None:
+    from sk8r.guard.commands import wrappers
+
+    powershell = state.shell == "powershell"
+    if issue := wrappers.check_unknown_command("git alias", nickname_texts(args), powershell=powershell):
+        return issue
     parsed = _parse_git_global(args, state)
     if parsed is None or parsed.subcmd not in ("rm", "mv", "worktree", "submodule", "rebase"):
         return None
+    if parsed.subcmd == "worktree" and not is_risky_git(args):
+        return None
+    if parsed.subcmd in ("rm", "mv"):
+        flags = _RM_SHORT_FLAGS if parsed.subcmd == "rm" else _MV_SHORT_FLAGS
+        if _parse_dry_run_args(parsed.sub_args, flags, allow_from_file=parsed.subcmd == "rm")[0]:
+            return None
     if parsed.subcmd in ("submodule", "rebase"):
         scripts, _, unclear = git_exec.extract_git_exec_scripts(parsed.subcmd, parsed.sub_args)
         if not scripts and not unclear:

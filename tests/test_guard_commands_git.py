@@ -113,7 +113,12 @@ class GuardGitCommandsTests(unittest.TestCase):
             "GIT_CONFIG_PARAMETERS=\"'core.worktree=../x'\" git rm build/a.txt",
             "export GIT_CONFIG_KEY_0=core.worktree; git mv build/a.txt build/b.txt",
             "env GIT_CONFIG_GLOBAL=other.cfg git rm build/a.txt",
+            "GIT_CONFIG_PARAMETERS=\"'core.worktree'='../x'\" git rm build/a.txt",
             "git -c include.path=other.cfg rm build/a.txt",
+            "git config alias.x '!rm -rf .git'",
+            "git config --global alias.x 'rm -f sk8r.toml'",
+            "git config set Alias.x '! find . -delete'",
+            "git -c alias.x='!rm -rf .git' x",
             "git rm --pathspec-from-file=paths.txt",
             "git rm --pathspec-from-file -",
             "git rm ':(top)sk8r.toml'",
@@ -147,6 +152,14 @@ class GuardGitCommandsTests(unittest.TestCase):
             "git --config-env=user.name=WHO rm build/a.txt",
             "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=me git rm build/a.txt",
             "GIT_CONFIG_GLOBAL=/dev/null git rm build/a.txt",
+            "GIT_CONFIG_PARAMETERS=\"'user.name'='Include Team'\" git rm build/a.txt",
+            "GIT_CONFIG_COUNT=0 GIT_CONFIG_KEY_0=core.worktree git rm build/a.txt",
+            "git -c core.worktree=. worktree list",
+            "git -c core.worktree=. rm -n build/a.txt",
+            "git config alias.co checkout",
+            "git config --get alias.rm",
+            "git config --unset alias.rm",
+            "git config user.name 'rm -rf'",
             "GIT_CONFIG_KEY_0=core.worktree git status",
             "git status",
             "git commit -m 'rm -rf .git'",
@@ -165,6 +178,10 @@ class GuardGitCommandsTests(unittest.TestCase):
                     self.assertFalse(self._check("git.exe rm -f sk8r.toml", shell=shell))
                     self.assertTrue(self._check("git.exe rm -n sk8r.toml", shell=shell))
                     self.assertTrue(self._check("git rm build/a.txt", shell=shell))
+            for command in ("set GIT_CONFIG_GLOBAL=x&& git rm build/a.txt", 'set "GIT_WORK_TREE=../other" & git rm sk8r.toml'):
+                with self.subTest(cmd_env=command):
+                    self.assertFalse(self._check(command, shell="cmd"))
+            self.assertTrue(self._check("set GIT_CONFIG_GLOBAL=NUL&& git rm build/a.txt", shell="cmd"))
             for name, value in (("GIT_CONFIG_KEY_0", "core.worktree"), ("GIT_WORK_TREE", "$unknown")):
                 with self.subTest(powershell_env=name):
                     command = f'$env:{name}="{value}"; git rm build/a.txt'

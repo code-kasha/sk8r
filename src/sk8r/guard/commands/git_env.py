@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: Pending review
+Reviewed by: GPT-6.2 Sol
 Date: 2026-12-26
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -8,11 +8,15 @@ Docs: src/sk8r/docs/code/guard.md
 from __future__ import annotations
 
 import re
+import shlex
 
 from sk8r.guard.commands import handlers
 from sk8r.guard.commands.tokens import UNKNOWN
 
-_KEY_NAME_RE = re.compile(r"git_config_key_\d+")
+GLOBAL_ARG_FLAGS = frozenset({
+    "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--attr-source", "--config-env",
+})
+_KEY_NAME_RE = re.compile(r"git_config_key_(\d+)")
 _FILE_NAMES = frozenset({"git_config_global", "git_config_system"})
 _NO_FILE = frozenset({"", "/dev/null", "nul"})
 
@@ -38,15 +42,47 @@ def git_env_value(state: handlers.CommandState, name: str) -> str | None:
     return (values[0] if len(values) == 1 else UNKNOWN) if values else None
 
 
+def _config_count(known: dict[str, tuple[str, ...]]) -> int | None:
+    values = [value for name, found in known.items() if name.lower() == "git_config_count" for value in found]
+    return max(map(int, values)) if values and all(value.isdecimal() for value in values) else None
+
+
+def _parameters_move_work_tree(value: str) -> bool:
+    try:
+        return UNKNOWN in value or any(moves_work_tree(setting) for setting in shlex.split(value))
+    except ValueError:
+        return True
+
+
 def env_moves_work_tree(state: handlers.CommandState) -> bool:
-    for name, values in _known_values(state).items():
+    known = _known_values(state)
+    count = _config_count(known)
+    for name, values in known.items():
         low = name.lower()
-        for value in values:
-            text = value.strip().lower()
-            if _KEY_NAME_RE.fullmatch(low) and (UNKNOWN in value or moves_work_tree(value)):
+        if (match := _KEY_NAME_RE.fullmatch(low)) and (count is None or int(match.group(1)) < count):
+            if any(UNKNOWN in value or moves_work_tree(value) for value in values):
                 return True
-            if low == "git_config_parameters" and (UNKNOWN in value or "core.worktree" in text or "include" in text):
-                return True
-            if low in _FILE_NAMES and text not in _NO_FILE:
-                return True
+        elif (low == "git_config_parameters" and any(map(_parameters_move_work_tree, values))) or (
+            low in _FILE_NAMES and any(value.strip().lower() not in _NO_FILE for value in values)
+        ):
+            return True
     return False
+
+
+def nickname_texts(args: list[str]) -> list[str]:
+    texts: list[str] = []
+    idx = 0
+    while idx < len(args) and args[idx].startswith("-"):
+        flag, setting = args[idx], ""
+        if flag in ("-C", "-c") or flag in GLOBAL_ARG_FLAGS:
+            idx += 1
+            setting = args[idx] if flag == "-c" and idx < len(args) else ""
+        elif flag.startswith("-c"):
+            setting = flag[2:]
+        if setting.lower().startswith("alias."):
+            texts.append(setting.partition("=")[2])
+        idx += 1
+    if args[idx : idx + 1] and args[idx].lower() == "config":
+        key = next((i for i in range(idx + 1, len(args)) if args[i].lower().startswith("alias.")), len(args))
+        texts += args[key + 1 :]
+    return [text.lstrip("! ") for text in texts]

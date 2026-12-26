@@ -63,6 +63,7 @@ BASH_COMMAND_FILTERS = (
     "Bash(git* submodule* foreach *)",
     "Bash(git* rebase* -*x*)",
     "Bash(git* rebase* --exec*)",
+    "Bash(git* alias.*)",
     "Bash(gh alias *)",
     "Bash(gh.exe alias *)",
 )
@@ -93,6 +94,7 @@ POWERSHELL_COMMAND_FILTERS = (
     "PowerShell(git* submodule* foreach *)",
     "PowerShell(git* rebase* -*x*)",
     "PowerShell(git* rebase* --exec*)",
+    "PowerShell(git* alias.*)",
     "PowerShell(gh alias *)",
     "PowerShell(gh.exe alias *)",
 )
