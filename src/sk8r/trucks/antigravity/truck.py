@@ -13,6 +13,7 @@ from typing import Any, ClassVar
 
 from sk8r.trucks.antigravity.config import (
     LEGACY_HOOKS_HASHES,
+    OLD_HOOK_COMMAND,
     PLUGIN_HOOKS_REL,
     PLUGIN_MANIFEST_REL,
     PLUGIN_REL_DIR,
@@ -31,7 +32,7 @@ from sk8r.trucks.antigravity.payload import (
     find_hook_folder,
 )
 from sk8r.trucks.shared.events import Blocked, Event, Moment, Reply, find_moment
-from sk8r.trucks.shared.installed_files import HookFile, SkillFile
+from sk8r.trucks.shared.installed_files import HookFile, SkillFile, read_installed
 from sk8r.trucks.shared.standard import StandardTruck
 from sk8r.trucks.shared.targets import find_session_root
 
@@ -77,6 +78,11 @@ class AntigravityTruck(StandardTruck):
         "events": list(_MOMENTS),
         "auto_model_policy": "deny protected/forbidden/unverified paths; ask on modelName=auto",
     }
+
+    def installed_hook_command(self, root: Path) -> str:
+        """Plugins from 0.4.0 to 0.5.0 start the program under its old name."""
+        hooks = read_installed(root, PLUGIN_HOOKS_REL)[1] or b""
+        return OLD_HOOK_COMMAND if f'"{OLD_HOOK_COMMAND}"'.encode() in hooks else self.hook_command
 
     def read_event(self, payload: dict[str, Any]) -> Event:
         """The working folder as Antigravity reports it. Without one, relative targets stay unclear."""

@@ -21,6 +21,7 @@ const SHELL_TOOLS = new Set(__SHELL_TOOLS__)
 const INPUT_KEYS = ["path", "filePath", "file_path", "patchText", "patch", "command", "input", "workdir"]
 const PATH_KEYS = ["path", "filePath", "file_path"]
 const TRIGGER_RE = /(?:^|[^a-z0-9_-])(rm|rmdir|unlink|shred|mv|remove-item|move-item|rename-item|ri|mi|rni|del|erase|rd|move|ren|rename|eval|trap|iex|invoke-expression|bash|sh|dash|zsh|pwsh|powershell|cmd|find|xargs|source|env)(?:$|[^a-z0-9_-])/i
+const EXTRA_TRIGGER_RE = /(?:^|[^a-z0-9_-])(?:rg(?:\\.exe)?\\b[\\s\\S]*--pre(?:=|\\s|$)|gh(?:\\.exe)?\\b[\\s\\S]*\\balias\\b|git(?:\\.exe)?\\b[\\s\\S]*(?:\\bworktree\\b[\\s\\S]*\\bremove\\b|\\bsubmodule\\b[\\s\\S]*\\bforeach\\b|\\brebase\\b[\\s\\S]*(?:^|\\s)(?:-[a-z]*x|--ex)))/i
 const UNSAFE_SYNTAX_RE = /[^\\x20-\\x7e\\t\\r\\n]|[$`(){}<>@^%]/
 const DOT_CMD_RE = /(?:^|[\\s;&|])\\.(?:\\s|$)/
 
@@ -28,9 +29,9 @@ function needsCommandCheck(command) {
   if (typeof command !== "string") return true
   if (!command.trim()) return false
   if (command.length > 512) return true
-  if (UNSAFE_SYNTAX_RE.test(command) || DOT_CMD_RE.test(command) || TRIGGER_RE.test(command)) return true
+  if (UNSAFE_SYNTAX_RE.test(command) || DOT_CMD_RE.test(command) || TRIGGER_RE.test(command) || EXTRA_TRIGGER_RE.test(command)) return true
   const folded = command.replace(/\\\\\\r?\\n/g, "").replace(/["'\\\\`]/g, "")
-  return TRIGGER_RE.test(folded) || DOT_CMD_RE.test(folded)
+  return TRIGGER_RE.test(folded) || EXTRA_TRIGGER_RE.test(folded) || DOT_CMD_RE.test(folded)
 }
 
 function slimInput(input) {

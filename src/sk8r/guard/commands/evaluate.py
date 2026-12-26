@@ -20,6 +20,7 @@ from sk8r.guard.commands import (
     empty_values,
     expand,
     find_handler,
+    git_handler,
     handlers,
     ps_handlers,
     statements,
@@ -35,6 +36,7 @@ MAX_COMMAND_CHARS = 1_000_000
 _UNKNOWN_NAME = "__sk8r_unknown__"
 _MAYBE_SEPS = frozenset({"||", "|", "|&"})
 _JOINING_SEPS = _MAYBE_SEPS | {"&&"}
+_PS_VALUE_STARTS = "0123456789$([@{-+!," + VARIABLE + UNKNOWN
 _SAFE_EVAL_CMDS = frozenset({
     "ssh-agent", "direnv", "brew", "pyenv", "rbenv", "nodenv", "starship", "zoxide", "fnm", "mise",
 })
@@ -73,9 +75,7 @@ def _dispatch(
         inner_shell, script, chdir_seen = wrappers.extract_subshell_script(name, args)
         if script is None:
             if piped or stdin_script or wrappers.STDIN_FILES & set(args):
-                return unclear_decision(
-                    f"Commands passed on standard input to `{name}` are not clear."
-                )
+                return unclear_decision(f"Commands passed on standard input to `{name}` are not clear.")
             return None
         if script == UNKNOWN:
             return unclear_decision(f"The command passed to `{name}` is encoded or not clear.")
@@ -89,6 +89,8 @@ def _dispatch(
         return _eval_script(script.replace(UNKNOWN, ref), sub, is_cmd)
     if name in ("source", ".") and not powershell and wrappers.STDIN_FILES & set(args[:1]):
         return unclear_decision(f"Commands passed on standard input to `{name}` are not clear.")
+    if name.lower() in git_handler.GIT_COMMANDS:
+        return git_handler.check_git(args, state, eval_script_fn=_eval_script)
     if cmd_mode:
         if name in handlers.BASH_DELETE - handlers.CMD_DELETE:
             return handlers.check_targets([a for a in args if not a.startswith("-")], state)
@@ -165,12 +167,12 @@ def _eval_statement(
     if wrap_issue is not None or not cmd_words:
         return wrap_issue, []
     if UNKNOWN in cmd_words[0] and (
-        issue := wrappers.check_unknown_command(
-            "$(...)", [n for t in tokens for n in t.nested], powershell=powershell
-        )
+        issue := wrappers.check_unknown_command("$(...)", [n for t in tokens for n in t.nested], powershell=powershell)
     ):
         return issue, []
-    if powershell and len(cmd_words) > 1 and norm_ps_dash(cmd_words[1]).lower() in ps_handlers.PS_COMPARISONS:
+    is_command = cmd_mode or state.called or not (tokens[0].quoted or tokens[0].text[:1] in _PS_VALUE_STARTS)
+    compares = len(cmd_words) > 1 and norm_ps_dash(cmd_words[1]).lower() in ps_handlers.PS_COMPARISONS
+    if powershell and compares and not is_command:
         return None, []
     is_value = powershell and not (cmd_mode or state.called) and tokens[0].text.startswith(VARIABLE)
     if (state.depth > 0 or cmd_mode) and UNKNOWN in cmd_words[0] and (not is_value or _UNKNOWN_NAME in tokens[0].text):
@@ -256,9 +258,7 @@ def _eval_tokens(tokens: list[Token], state: handlers.CommandState, cmd_mode: bo
                 for t in item.tokens
             )
             chain_cwds = (
-                _step_and_chain(
-                    cmd_words, all_cwds, chain_cwds, shell=state.shell, cmd_mode=cmd_mode, certain=certain
-                )
+                _step_and_chain(cmd_words, all_cwds, chain_cwds, shell=state.shell, cmd_mode=cmd_mode, certain=certain)
                 if item.sep == "&&" and state.chain_is_certain else None
             )
         piped = item.sep in ("|", "|&")

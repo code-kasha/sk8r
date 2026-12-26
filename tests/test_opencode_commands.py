@@ -153,10 +153,7 @@ class OpenCodeCommandsTests(unittest.TestCase):
         self.assertEqual(ask_shell("@(echo ok & rd /s /q .git)", shell="cmd"), "deny")
         self.assertEqual(ask_shell("del %X%", shell="cmd"), "deny")
         self.assertEqual(ask_shell("del/q build", shell="cmd"), "allow")
-        self.assertEqual(
-            ask_shell('if ($env:CI -eq "true") { Write-Output "ci" }', shell=r"C:\Program Files\PowerShell\7\pwsh.exe"),
-            "allow",
-        )
+        self.assertEqual(ask_shell('if ($env:CI -eq "true") { Write-Output "ci" }', shell=r"C:\Program Files\PowerShell\7\pwsh.exe"), "allow")
         self.assertEqual(ask_shell("rm -rf .git", event="tool.execute.before", tool="my_shell", permission="shell"), "deny")
         self.assertEqual(ask_shell("git status", event="tool.execute.before", tool="my_shell", permission="shell"), "allow")
         other = _repo(self.base / "other")
@@ -171,21 +168,18 @@ class OpenCodeCommandsTests(unittest.TestCase):
 
     def test_opencode_rule_watch_and_legacy_plugin_upgrade(self) -> None:
         self.assertEqual(_ask({"event": "session.context", "cwd": str(self.repo), "session_id": "s1"}), (0, {}, ""))
-        self.assertEqual(
-            _ask({"event": "tool.execute.after", "tool": "shell", "cwd": str(self.repo), "worktree": str(self.repo)}),
-            (0, {}, ""),
-        )
+        self.assertEqual(_ask({"event": "tool.execute.after", "tool": "shell", "cwd": str(self.repo), "worktree": str(self.repo)}), (0, {}, ""))
         (self.repo / "sk8r.toml").write_text(_POLICY + "\n# changed\n", encoding="utf-8")
-        code, reply, _ = _ask(
-            {"event": "tool.execute.after", "tool": "shell", "cwd": str(self.repo), "worktree": str(self.repo)}
-        )
+        code, reply, _ = _ask({"event": "tool.execute.after", "tool": "shell", "cwd": str(self.repo), "worktree": str(self.repo)})
         self.assertEqual(code, 0)
         self.assertIn("sk8r.toml", reply["context"])
 
         plugin_from_0_5_0 = "d8e64cc2cfc37b007cb53d4f30beea36c359d4135c3b93b65a60ade5fde6172e"
+        plugin_from_0_6_0 = "9510d750bcf21d74a6870443671cd14179e79fd415a4d7a70f709090ac4ae3af"
         plugin, skill = OpenCodeTruck.files
         assert isinstance(plugin, HookFile)
         self.assertIn(plugin_from_0_5_0, plugin.previous_hashes)
+        self.assertIn(plugin_from_0_6_0, plugin.previous_hashes)
         old_plugin = b"export default {}\n"
         known = replace(plugin, previous_hashes=(hashlib.sha256(old_plugin).hexdigest(),))
         older = mock.patch.object(OpenCodeTruck, "files", (known, skill))
@@ -222,7 +216,12 @@ class OpenCodeCommandsTests(unittest.TestCase):
             "unlink sk8r.toml", "shred sk8r.toml", "find . -name sk8r.toml -delete", "find . -exec rm {} +",
             "xargs rm", "eval 'rm -rf .git'", "iex 'Remove-Item .git'", "bash -c 'rm -rf .git'",
             "pwsh -c 'Remove-Item .git'", "cmd /c rd /s /q .git", "env -S 'rm -rf .git'", ". /dev/stdin",
+            "gh alias set x -", "rg --pre ./evil.sh foo", "rg --pre=./evil.sh foo", "git rm sk8r.toml", "git mv AGENTS.md old",
+            "git worktree remove .", "git.exe worktree remove .", "git submodule foreach 'rm -rf .git'",
+            "git rebase -x 'rm -rf .git' main", "git rebase --exec='rm -rf .git' main", "git rebase -x",
+            "start /d .. rm -rf .git",
             "python -c 'rm -rf .git'", "echo " + "a " * 600, "git status", "git diff --stat",
+            "git worktree list", "git submodule status", "git rebase main", "rg foo src",
             "python -B -m unittest discover -s tests", "uvx ruff check src tests", "uvx pyright src tests",
             "npm test", "Get-ChildItem -Recurse -Name src",
         ]
@@ -243,7 +242,10 @@ class OpenCodeCommandsTests(unittest.TestCase):
             cmd_ok = check_command(cmd, shell="cmd", cwd=self.repo, project_root=self.repo).allowed
             if not bash_ok or not ps_ok or not cmd_ok:
                 self.assertTrue(sent_to_hook, f"JS filter skipped a refused command: {cmd!r}")
-        for harmless in ("git status", "git diff --stat", "uvx ruff check src tests", "npm test"):
+        for harmless in (
+            "git status", "git diff --stat", "git worktree list", "git submodule status",
+            "git rebase main", "rg foo src", "uvx ruff check src tests", "npm test",
+        ):
             self.assertFalse(checked[commands.index(harmless)], f"Expected fast skip for {harmless!r}")
 
     @unittest.skipUnless(_NODE, "Node.js is not available on PATH")

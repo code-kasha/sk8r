@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from sk8r import docs
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 __all__ = ["__version__", "docs"]
 
 
