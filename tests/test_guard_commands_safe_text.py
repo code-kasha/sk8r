@@ -70,8 +70,11 @@ class GuardSafeTextCommandsTests(unittest.TestCase):
             'pytest -k "rm -rf"',
             "sed -n '/rm -rf/p' a.md",
             "awk '/rm -rf/' a.md",
+            '"rm -rf" -eq $name',
+            '5 -ne 4',
         ]
         ps_denied = [
+            "sed -ne 'e rm -rf .git' a.md",
             "sed 's/.*/rm -rf .git/e' a.md",
             "awk 'BEGIN { system(\"rm -rf .git\") }'",
             'pytest -o "rm -rf .git"',

@@ -43,7 +43,7 @@ def split_script_values(
     commands = {handlers.cmd_name(value, powershell=powershell) for value in seen}
     reads_text = ("env" in commands and any(wrappers.ENV_TEXT_RE.match(value) for value in seen)) or (
         bool(commands & git_handler.GIT_COMMANDS)
-        and any(v == "foreach" or v == "-x" or v.startswith("--exec") for v in seen)
+        and any(v.lower() in ("foreach", "rebase") for v in seen)
     )
     is_script = has_text and (reads_text or commands & handlers.SHELLS)
     if not has_choice or not (is_script or commands & _FIRST_VALUE_COMMANDS):

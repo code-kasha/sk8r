@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Pending review
 Date: 2026-12-26
 Docs: src/sk8r/docs/code/guard.md
@@ -52,14 +52,14 @@ def extract_git_exec_scripts(subcmd: str, args: list[str]) -> tuple[list[str], b
             if arg in _REBASE_ARG_FLAGS:
                 idx += 2
                 continue
-            if arg == "--exec":
+            if arg.startswith("--ex") and "=" not in arg:
                 if idx + 1 >= len(args):
                     unclear = True
                     break
                 scripts.append(args[idx + 1])
                 idx += 2
                 continue
-            if arg.startswith("--exec="):
+            if arg.startswith("--ex"):
                 scripts.append(arg.split("=", 1)[1])
                 idx += 1
                 continue

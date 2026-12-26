@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Pending review
 Date: 2026-12-26
 Docs: src/sk8r/docs/code/guard.md
@@ -13,7 +13,7 @@ from pathlib import Path
 
 from sk8r.guard.commands import context, nested
 from sk8r.guard.commands.decisions import stop_decision, unclear_decision, unclear_folder_decision
-from sk8r.guard.commands.targets import GLOB_CHARS
+from sk8r.guard.commands.git_glob import PATTERN_CHARS, GitGlob, clean_pattern
 from sk8r.guard.models import GuardDecision
 
 _VALID_MAGICS = frozenset({"", "top", "icase", "glob", "literal", "exclude"})
@@ -57,48 +57,6 @@ def parse_git_pathspec(
     return pattern, is_top, is_exclude, is_icase, is_literal, is_glob
 
 
-def _git_glob_to_re(pattern: str, *, pathname: bool, icase: bool) -> re.Pattern[str]:
-    norm = pattern.replace("\\", "/").lstrip("/")
-    while norm.startswith("./"):
-        norm = norm[2:]
-    out, i, n = ["^"], 0, len(norm)
-    while i < n:
-        ch = norm[i]
-        if ch == "*":
-            if pathname and i + 1 < n and norm[i + 1] == "*":
-                i += 2
-                if i < n and norm[i] == "/":
-                    out.append("(?:.*/)?")
-                    i += 1
-                else:
-                    out.append(".*")
-                continue
-            out.append("[^/]*" if pathname else ".*")
-        elif ch == "?":
-            out.append("[^/]" if pathname else ".")
-        elif ch == "[":
-            j = i + 1
-            if j < n and norm[j] in "!^":
-                j += 1
-            if j < n and norm[j] == "]":
-                j += 1
-            while j < n and norm[j] != "]":
-                j += 1
-            if j >= n:
-                out.append(re.escape(ch))
-            else:
-                body = norm[i + 1 : j]
-                if body.startswith("!"):
-                    body = "^" + body[1:]
-                out.append("[" + body + "]")
-                i = j
-        else:
-            out.append(re.escape(ch))
-        i += 1
-    out.append("(?:/.*)?$")
-    return re.compile("".join(out), re.IGNORECASE if icase else 0)
-
-
 def _rel_posix(path: Path, base: Path) -> str | None:
     try:
         return path.relative_to(base).as_posix()
@@ -121,25 +79,37 @@ def check_git_pattern_in_cwd(
 ) -> GuardDecision | None:
     if cwd is None:
         return unclear_folder_decision(raw, shell=shell)
-    pat_re = _git_glob_to_re(pattern, pathname=is_glob, icase=is_icase or os.name == "nt")
+    is_absolute = pattern.startswith("/") or re.match(r"[A-Za-z]:[\\/]", pattern)
+    up, cleaned = clean_pattern(pattern)
+    parts = cleaned.split("/")
+    first = next((i for i, p in enumerate(parts) if any(c in p for c in PATTERN_CHARS)), len(parts))
+    if is_absolute:
+        folder = ("/" if pattern.startswith("/") else "") + "/".join(parts[:first]) + "/"
+        if (start := context.normalize_shell_path(folder, shell=shell, cwd=cwd)) is None:
+            return unclear_folder_decision(raw, shell=shell)
+        cwd, parts, first = start, parts[first:], 0
+    for _ in range(up):
+        cwd = cwd.parent
+    pattern = "/".join(parts)
+    glob = GitGlob(pattern, pathname=is_glob, icase=is_icase or os.name == "nt")
     for prot in ctx.protected_files:
-        if (rel := _rel_posix(prot, cwd)) and pat_re.match(rel):
+        if (rel := _rel_posix(prot, cwd)) and glob.matches(rel):
             return stop_decision(f"`{raw}` matches owner-managed file `{prot.name}`.", raw)
     for gd in ctx.git_dirs:
-        if (rel := _rel_posix(gd, cwd)) and pat_re.match(rel):
+        if (rel := _rel_posix(gd, cwd)) and glob.matches(rel):
             return stop_decision(f"`{raw}` matches the project's Git history.", raw)
     for holder in ctx.protected_holders:
-        if (rel := _rel_posix(holder, cwd)) and rel != "." and pat_re.match(rel):
+        if (rel := _rel_posix(holder, cwd)) and rel != "." and glob.matches(rel):
             return stop_decision(f"`{raw}` matches a folder holding protected sk8r files.", raw)
     if (
         ctx.is_guard_path is not None
         and ctx.project_root is not None
         and context.same_path(cwd, ctx.project_root)
-        and ctx.is_guard_path(pattern.replace("\\", "/").lstrip("/"))
+        and ctx.is_guard_path(pattern)
     ):
         return stop_decision(f"`{raw}` targets a file that can switch off a sk8r guard.", raw)
-    parts = [p for p in re.split(r"[\\/]", pattern) if p and p != "."]
-    first = next((i for i, p in enumerate(parts) if any(c in p for c in GLOB_CHARS)), len(parts))
+    if is_icase and os.name != "nt":
+        first = 0
     base = context.normalize_shell_path("/".join(parts[:first]) or ".", shell=shell, cwd=cwd)
     if base is None or not base.is_dir():
         return None
@@ -158,7 +128,7 @@ def check_git_pattern_in_cwd(
                         continue
                     entry_path = Path(entry.path)
                     rel = _rel_posix(entry_path, cwd_res)
-                    matched = rel is not None and bool(pat_re.match(rel))
+                    matched = rel is not None and glob.matches(rel)
                     if matched and ctx.is_guard_path is not None and ctx.project_root is not None:
                         proj_rel = _rel_posix(entry_path, ctx.project_root)
                         if proj_rel and ctx.is_guard_path(proj_rel):

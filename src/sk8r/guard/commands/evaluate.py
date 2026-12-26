@@ -169,7 +169,9 @@ def _eval_statement(
         issue := wrappers.check_unknown_command("$(...)", [n for t in tokens for n in t.nested], powershell=powershell)
     ):
         return issue, []
-    if powershell and len(cmd_words) > 1 and norm_ps_dash(cmd_words[1]).lower() in ps_handlers.PS_COMPARISONS:
+    is_command = cmd_mode or state.called or (not tokens[0].quoted and tokens[0].text[:1].isalpha())
+    compares = len(cmd_words) > 1 and norm_ps_dash(cmd_words[1]).lower() in ps_handlers.PS_COMPARISONS
+    if powershell and compares and not is_command:
         return None, []
     is_value = powershell and not (cmd_mode or state.called) and tokens[0].text.startswith(VARIABLE)
     if (state.depth > 0 or cmd_mode) and UNKNOWN in cmd_words[0] and (not is_value or _UNKNOWN_NAME in tokens[0].text):

@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Pending review
 Date: 2026-12-26
 Docs: src/sk8r/docs/code/guard.md
@@ -13,13 +13,13 @@ from pathlib import Path
 
 from sk8r.guard.commands import context, git_exec, git_pathspec, handlers
 from sk8r.guard.commands.decisions import unclear_decision
-from sk8r.guard.commands.targets import GLOB_CHARS
+from sk8r.guard.commands.git_glob import PATTERN_CHARS
 from sk8r.guard.commands.tokens import UNKNOWN
 from sk8r.guard.models import GuardDecision
 
 GIT_COMMANDS = frozenset({"git", "git.exe"})
 _GLOBAL_ARG_FLAGS = frozenset({
-    "-C", "-c", "--git-dir", "--work-tree", "--namespace",
+    "--git-dir", "--work-tree", "--namespace",
     "--super-prefix", "--attr-source", "--config-env",
 })
 _RM_SHORT_FLAGS = frozenset("fnrq")
@@ -50,6 +50,10 @@ def _prefix_env_value(state: handlers.CommandState, key: str) -> str | None:
     return (vals[0] if len(vals) == 1 else UNKNOWN) if vals else None
 
 
+def _sets_work_tree(setting: str | None) -> bool:
+    return setting is not None and setting.partition("=")[0].strip().lower() == "core.worktree"
+
+
 def _parse_git_global(args: list[str], state: handlers.CommandState | None) -> _GitGlobal | None:
     cwds: list[Path | None] = list(state.cwds) if state is not None else [None]
     git_dir_raw = _prefix_env_value(state, "GIT_DIR") if state is not None else None
@@ -74,19 +78,15 @@ def _parse_git_global(args: list[str], state: handlers.CommandState | None) -> _
                 elif val and state is not None:
                     nxt = handlers.apply_cd_target(val, cwds, shell=state.shell)
                     cwds = list[Path | None]([None]) if nxt is None or len(nxt) > handlers.MAX_CWDS else nxt
-            elif val is not None and val.split("=", 1)[0].strip().lower() == "core.worktree":
-                unclear = True
-        elif arg in _GLOBAL_ARG_FLAGS:
-            if idx + 1 >= len(args):
-                unclear = True
-                break
-            idx += 1
-            git_dir_raw = args[idx] if arg == "--git-dir" else git_dir_raw
-            work_tree_raw = args[idx] if arg == "--work-tree" else work_tree_raw
-        elif arg.startswith("--git-dir="):
-            git_dir_raw = arg.split("=", 1)[1]
-        elif arg.startswith("--work-tree="):
-            work_tree_raw = arg.split("=", 1)[1]
+            else:
+                unclear |= _sets_work_tree(val)
+        elif arg.partition("=")[0] in _GLOBAL_ARG_FLAGS:
+            flag, joined, val = arg.partition("=")
+            idx += int(not joined)
+            val = val if joined else (args[idx] if idx < len(args) else UNKNOWN)
+            git_dir_raw = val if flag == "--git-dir" else git_dir_raw
+            work_tree_raw = val if flag == "--work-tree" else work_tree_raw
+            unclear |= flag == "--config-env" and _sets_work_tree(val)
         elif arg in ("--literal-pathspecs", "--noglob-pathspecs"):
             literal, glob = True, False
         elif arg == "--glob-pathspecs":
@@ -168,9 +168,9 @@ def _parse_dry_run_args(
             stop = True
         elif arg in ("-n", "--dry-run"):
             dry_run = True
-        elif arg == "--no-dry-run":
+        elif arg.startswith("--no-d"):
             dry_run = False
-        elif allow_from_file and (arg == "--pathspec-from-file" or arg.startswith("--pathspec-from")):
+        elif allow_from_file and arg.startswith("--pathspec"):
             from_file = True
             idx += int("=" not in arg)
         elif not arg.startswith("--") and set(arg[1:]) <= short_flags and "n" in arg[1:]:
@@ -204,7 +204,7 @@ def _check_git_rm(
         return unclear_decision("Exclude-only path patterns for `git rm` are not clear.")
     for pattern, is_top, _, is_icase, is_literal, is_glob, raw in positives:
         target = pattern or "."
-        has_glob = not is_literal and any(ch in target for ch in GLOB_CHARS)
+        has_glob = not is_literal and any(ch in target for ch in PATTERN_CHARS)
         for st, top_cwds in states:
             cwds = top_cwds if is_top else st.cwds
             if is_top and any(c is None for c in cwds):

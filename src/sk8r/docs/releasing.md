@@ -17,8 +17,8 @@ The suite ran 276 tests on Python 3.11–3.14, including Windows CI on Python 3.
 
 **After you update**
 
-- **Claude Code, OpenCode and Antigravity:** run setup again and commit the result. Until then your earlier checks keep working. [Claude Code](using/claude.md) · [OpenCode](using/opencode.md) · [Antigravity](using/antigravity.md)
-- **Codex:** nothing to do if you set it up with 0.6.0. [Guide](using/codex.md)
+- **Claude Code and OpenCode:** run setup again and commit the result. Until then your earlier checks keep working. [Claude Code](using/claude.md) · [OpenCode](using/opencode.md)
+- **Antigravity and Codex:** nothing to do if you ran setup with 0.6.0. Otherwise run it again and commit the result, to have delete and move commands checked too. In Codex, trust the changed hooks afterwards. [Antigravity](using/antigravity.md) · [Codex](using/codex.md)
 
 **Fixes**
 

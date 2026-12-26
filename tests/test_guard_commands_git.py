@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Pending review
 Date: 2026-12-26
 Docs: src/sk8r/docs/code/guard.md
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -94,6 +95,18 @@ class GuardGitCommandsTests(unittest.TestCase):
             "git --git-dir /tmp/unknown-gitdir rm build/a.txt",
             "git rm -- -n sk8r.toml",
             "git rm -n --no-dry-run sk8r.toml",
+            "git rm -n --no-d sk8r.toml",
+            "git rm --pathspec-fr=paths.txt",
+            "git rm --pathspec-from-f paths.txt",
+            "git --config-env=core.worktree=PLACE rm build/a.txt",
+            "git --config-env core.worktree=PLACE rm build/a.txt",
+            "git rm '[[:lower:]]k8r.toml'",
+            "git rm ':(icase)[[:lower:]]K8R.toml'",
+            "git rm '[s-a]k8r.toml'",
+            "git rm ':(icase)BUILD/../SK8R.TOML'",
+            "git rm 'build/../*.toml'",
+            "git -C sub rm '../*/settings.json'",
+            f"git rm '{self.repo.as_posix()}/*.json'",
             "git rm --pathspec-from-file=paths.txt",
             "git rm --pathspec-from-file -",
             "git rm ':(top)sk8r.toml'",
@@ -122,6 +135,8 @@ class GuardGitCommandsTests(unittest.TestCase):
             "git -C build rm a.txt",
             "git rm -r build ':!build/keep.txt'",
             "git rm 'build/*.txt'",
+            "git rm 'build/[z-a].txt'",
+            "git --config-env=user.name=WHO rm build/a.txt",
             "git status",
             "git commit -m 'rm -rf .git'",
             "git reset --hard",
@@ -153,6 +168,7 @@ class GuardGitCommandsTests(unittest.TestCase):
             "git mv .claude/settings.json build/",
             "git mv -- -n sk8r.toml",
             "git mv -n --no-dry-run sk8r.toml old.toml",
+            "git mv -n --no-dry sk8r.toml old.toml",
             "git -C sub mv ../sk8r.toml old.toml",
             "git.exe mv AGENTS.md old.md",
             "git mv $unknown build/x.txt",
@@ -195,6 +211,10 @@ class GuardGitCommandsTests(unittest.TestCase):
             "git rebase --exec='git rm sk8r.toml' main",
             "git rebase -ix 'rm -rf .git' main",
             "git rebase -x 'pytest' -x 'rm -rf .git' main",
+            "git rebase --ex 'rm -rf .git' main",
+            "git rebase --exe='rm -rf .git' main",
+            "if test -f x; then c='pytest'; else c='rm -rf .git'; fi; git rebase -ix \"$c\" main",
+            "if test -f x; then c='pytest'; else c='rm -rf .git'; fi; git rebase --ex=\"$c\" main",
             "git -C build rebase -x 'rm -rf *' main",
             "git rebase -x \"$unknown\" main",
             "git rebase -x",
@@ -208,6 +228,7 @@ class GuardGitCommandsTests(unittest.TestCase):
             "git submodule status",
             "git rebase -x 'pytest' main",
             "git rebase --exec='rm -rf build' main",
+            "git rebase --ex 'pytest' main",
             "git rebase main",
         ]
         with mock.patch("subprocess.run") as sub_run:
@@ -223,6 +244,13 @@ class GuardGitCommandsTests(unittest.TestCase):
                     self.assertFalse(self._check('git rebase -x "rm -rf .git" main', shell=shell))
                     self.assertTrue(self._check('git submodule foreach "git status"', shell=shell))
             sub_run.assert_not_called()
+
+    def test_long_git_patterns_are_answered_quickly(self) -> None:
+        for pattern in ("*" * 200 + "x", "*?" * 200 + "x", "*s" * 200 + "x"):
+            with self.subTest(pattern=pattern[:4]):
+                started = time.perf_counter()
+                self._check(f"git rm '{pattern}'")
+                self.assertLess(time.perf_counter() - started, 5)
 
 
 if __name__ == "__main__":
