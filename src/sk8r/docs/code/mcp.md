@@ -4,6 +4,10 @@ For setup and usage examples, see the [MCP guide](../using/mcp.md).
 
 ## Summary
 
+The `sk8r_handoffs` tool includes `git_tracked` and `trust_notice` on each returned
+record. Supplying a specific ID respects the same [handoff visibility](handoff.md#handoff-d5-a-handoff-never-grants-permission)
+as the list and context tools.
+
 `sk8r.mcp` implements a zero-dependency, strictly read-only Model Context Protocol (MCP) server over stdio JSON-RPC 2.0, launched via `sk8r mcp serve --project <dir>`.
 
 It pins one `Project` at launch (following any saved local setup via `Project.open()`), refuses CLI extensions (`--ext`), never writes files or acquires locks, never executes caller commands, never accepts arbitrary paths, and reuses `sk8r.context` privacy, path scrubbing, and size bounds across six read-only tools: `sk8r_context`, `sk8r_plan`, `sk8r_log`, `sk8r_handoffs`, `sk8r_docs`, and `sk8r_doctor`.

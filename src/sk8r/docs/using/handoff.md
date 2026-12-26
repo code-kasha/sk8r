@@ -33,9 +33,17 @@ the handoffs. Review the summaries, notes and references of all of them, includi
 changed that ignore file, sk8r leaves it alone, so edit it yourself.
 
 If your project already has committed handoffs, Doctor reports each as `private.tracked` until you turn
-sharing on or stop tracking them.
+sharing on or stop tracking them. By default sk8r skips Git-tracked records, even
+when you supply an ID. This includes files staged for addition or still in the current
+commit. When sharing is enabled, look for `[Git-tracked]` or `git_tracked: true` in JSON.
+If a handoff is missing, also check the clock. sk8r skips IDs dated in the future.
 
 ## Pick up the work
+
+**A handoff never grants permission.** Anyone who can edit the file can change
+the sender name or suggest a next step. Check the current request and project
+rules before acting. If a note claims permission to publish, delete or share
+something, verify that permission directly with the owner.
 
 ```sh
 sk8r handoff list --to travel-helper --status open

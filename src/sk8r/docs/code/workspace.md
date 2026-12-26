@@ -20,7 +20,8 @@ It validates project paths against the workspace root, clears the body of a `pri
 
 The report follows the manifest order. Project-level errors can appear in an otherwise successful
 report. When consuming JSON, check each project's `error` field before relying on its Git state
-or handoff count. The count covers project Markdown handoffs. Local-state handoffs stay in their
+or handoff count. The count follows [project handoff visibility](handoff.md#handoff-d5-a-handoff-never-grants-permission),
+including the project's explicit `share_handoffs = true` setting. Local-state handoffs stay in their
 own store.
 
 ## Symbol map
@@ -56,4 +57,4 @@ own store.
 
 | ID | Symbol | Quirk | Why |
 | --- | --- | --- | --- |
-| Q1 | `inspect_workspace_status` | Reads `[project].handoffs` from a project's `sk8r.toml` only when it is a regular non-symlink file, falling back to `.sk8r/handoffs` | Keeps workspace status read-only and resilient even if one project has a malformed or missing config |
+| Q1 | `inspect_workspace_status` | Validates the project file with `SettingsStore` before using its handoff path and sharing preference. Missing, linked, unreadable or invalid settings select `.sk8r/handoffs` with sharing off. | Invalid configuration cannot opt a project into sharing. [Tested: test_invalid_settings_cannot_enable_workspace_sharing] |

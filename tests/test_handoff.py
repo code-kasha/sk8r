@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: Gemini Carbon (High)
-Date: 2026-12-23
+Written by: Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: Gemini Carbon (High), Gemini Helium (High), Claude Sonnet 5.6
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/handoff.md
 """
 
@@ -104,6 +104,22 @@ def _run_cli(argv: list[str]) -> tuple[int, str, str]:
 
 
 class HandoffTests(unittest.TestCase):
+    def test_invalid_date_and_self_reported_tracking_are_ignored(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            service = HandoffService(MarkdownHandoffStorage(root, state_dir=root / "state"))
+            local = service.create(from_actor="a", summary="local")
+            folder = root / ".sk8r/handoffs"
+            path = folder / f"{local.handoff_id}.md"
+            text = path.read_text(encoding="utf-8").replace("from: a", "from: a\ngit_tracked: true")
+            path.write_text(text, encoding="utf-8")
+            invalid = "20240231T100000Z-abcdef12"
+            (folder / f"{invalid}.md").write_text(text.replace(local.handoff_id, invalid), encoding="utf-8")
+            self.assertEqual(service.count_open(), 1)
+            self.assertFalse(service.read(local.handoff_id).git_tracked)
+            with self.assertRaises(HandoffNotFoundError):
+                service.read(invalid)
+
     def test_handoff_lifecycle_header_only_reads_and_storage_seam(self) -> None:
         self.assertIn("markdown", list_storage_backends())
         self.assertIs(get_storage_backend("markdown"), MarkdownHandoffStorage)

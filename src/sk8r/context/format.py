@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: Gemini Helium (High), Claude Opus 5.6, GPT-6.3 Astra, Hy4 flash Free (via OpenCode)
-Date: 2026-12-26
+Written by: Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Claude Opus 5.6, GPT-6.3 Astra, Hy4 flash Free (via OpenCode), Claude Sonnet 5.6, Gemini Helium (High), Gemini Helium (High), Claude Sonnet 5.6
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/context.md
 """
 
@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from sk8r.context.models import ProjectContext
+from sk8r.handoff.models import HANDOFF_NOTICE
 
 
 def context_to_dict(brief: ProjectContext) -> dict[str, Any]:
@@ -66,6 +67,7 @@ def context_to_dict(brief: ProjectContext) -> dict[str, Any]:
             "truncated": brief.log.truncated,
         },
         "handoffs": {
+            "trust_notice": HANDOFF_NOTICE,
             "available": brief.handoffs.available,
             "open_count": brief.handoffs.open_count,
             "omitted_count": brief.handoffs.omitted_count,
@@ -74,6 +76,7 @@ def context_to_dict(brief: ProjectContext) -> dict[str, Any]:
             "items": [
                 {
                     "handoff_id": item.handoff_id,
+                    "git_tracked": item.git_tracked,
                     "created_at": item.created_at,
                     "from_actor": item.from_actor,
                     "to_actor": item.to_actor,
@@ -182,9 +185,12 @@ def format_context_lines(brief: ProjectContext) -> tuple[str, ...]:
         to_part = f" for {brief.handoffs.filtered_to_actor}" if brief.handoffs.filtered_to_actor else ""
         omitted_part = f" ({brief.handoffs.omitted_count} omitted)" if brief.handoffs.omitted_count else ""
         lines.append(f"Handoffs: {brief.handoffs.open_count} open{to_part}{omitted_part}")
+        if brief.handoffs.items:
+            lines.append(f"  {HANDOFF_NOTICE}")
         for item in brief.handoffs.items:
             target = f" -> {item.to_actor}" if item.to_actor else ""
-            lines.append(f"  - {item.handoff_id} ({item.from_actor}{target}): {item.summary}")
+            origin = " [Git-tracked]" if item.git_tracked else ""
+            lines.append(f"  - {item.handoff_id}{origin} ({item.from_actor}{target}): {item.summary}")
     else:
         lines.append("Handoffs: unavailable")
 

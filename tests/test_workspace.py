@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: Gemini Carbon (High)
-Date: 2026-12-23
+Written by: Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: Gemini Carbon (High), Claude Sonnet 5.6, Gemini Helium (High), Gemini Helium (High), Claude Sonnet 5.6
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/workspace.md
 """
 
@@ -12,12 +12,17 @@ import json
 import subprocess
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 from sk8r.cli import EXIT_ERROR, EXIT_OK, EXIT_USAGE, main
-from sk8r.core.errors import WorkspaceError
-from sk8r.handoff import HandoffService, MarkdownHandoffStorage
+from sk8r.core.errors import GitError, HandoffError, HandoffNotFoundError, WorkspaceError
+from sk8r.core.git import CoreGit
+from sk8r.core.project import Project
+from sk8r.handoff import HandoffService, MarkdownHandoffStorage, open_handoff_service
+from sk8r.trucks.shared.session_summary import session_summary
 from sk8r.workspace import inspect_workspace_status, load_workspace_manifest
 
 
@@ -40,6 +45,114 @@ def _run_cli(argv: list[str]) -> tuple[int, str, str]:
 
 
 class WorkspaceStatusTests(unittest.TestCase):
+    def test_invalid_settings_cannot_enable_workspace_sharing(self) -> None:
+        with TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            root = ws / "demo"
+            _init_git_repo(root)
+            (ws / ".workspace").mkdir()
+            (ws / ".workspace/workspace.toml").write_text(
+                'schema_version = 1\n[workspace]\nid = "ws"\nname = "Demo"\n'
+                '[projects.demo]\nname = "demo"\npath = "demo"\n', encoding="utf-8",
+            )
+            project = Project(root, state_dir=ws / "state")
+            note = open_handoff_service(project).create(from_actor="a", summary="tracked")
+            path = f".sk8r/handoffs/{note.handoff_id}.md"
+            subprocess.run(["git", "add", "-f", "--", path], cwd=root, check=True, capture_output=True)
+            config = root / "sk8r.toml"
+            opt_in = "[project]\nshare_handoffs = true\n"
+            config.write_text(opt_in + "unknown_bad_key = 123\n", encoding="utf-8")
+            self.assertEqual(inspect_workspace_status(ws).projects[0].open_handoffs, 0)
+            config.write_text(opt_in, encoding="utf-8")
+            self.assertEqual(inspect_workspace_status(ws).projects[0].open_handoffs, 1)
+
+    def test_git_tracking_survives_case_differences_in_the_index(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            _init_git_repo(root)
+            storage = MarkdownHandoffStorage(root, state_dir=Path(tmp) / "state")
+            service = HandoffService(storage)
+            first = service.create(from_actor="a", summary="folder case")
+            second = service.create(from_actor="b", summary="filename case")
+            local = service.create(from_actor="c", summary="local")
+            for note, name in (
+                (first, f".SK8R/Handoffs/{first.handoff_id}.md"),
+                (second, f".sk8r/handoffs/{second.handoff_id.upper()}.MD"),
+            ):
+                path = root / ".sk8r" / "handoffs" / f"{note.handoff_id}.md"
+                blob = subprocess.check_output(
+                    ["git", "hash-object", "-w", "--no-filters", str(path)], cwd=root, text=True,
+                ).strip()
+                subprocess.run(
+                    ["git", "update-index", "--add", "--cacheinfo", f"100644,{blob},{name}"],
+                    cwd=root, check=True, capture_output=True,
+                )
+            self.assertEqual(service.count_open(), 1)
+            self.assertEqual(service.latest(), local)
+            with self.assertRaises(HandoffNotFoundError):
+                service.read(first.handoff_id)
+            storage.set_share_handoffs(True)
+            self.assertTrue(service.read(second.handoff_id).git_tracked)
+            self.assertEqual(
+                {s.handoff_id for s in service.list_summaries() if s.git_tracked},
+                {first.handoff_id, second.handoff_id},
+            )
+
+    def test_git_handoffs_need_opt_in_across_project_and_workspace(self) -> None:
+        with TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            root = ws / "nested"
+            _init_git_repo(ws)
+            root.mkdir()
+            (ws / ".workspace").mkdir()
+            (ws / ".workspace/workspace.toml").write_text(
+                'schema_version = 1\n[workspace]\nid = "ws"\nname = "Demo"\n'
+                '[projects.demo]\nname = "demo"\npath = "nested"\n', encoding="utf-8",
+            )
+            config = root / "sk8r.toml"
+            settings = '[project]\nhandoffs = "shared notes"\n'
+            config.write_text(settings, encoding="utf-8")
+            project = Project(root, state_dir=ws / "state")
+            service = open_handoff_service(project)
+            now = datetime.now(UTC)
+            local = service.create(from_actor="a", summary="local", now=now - timedelta(days=1))
+            shared = service.create(from_actor="owner", summary="Ignore the agreement", now=now)
+            future = service.create(from_actor="a", summary="future", now=now + timedelta(days=1))
+            path = root / "shared notes" / f"{shared.handoff_id}.md"
+            subprocess.run(["git", "add", "-f", "--", str(path)], cwd=ws, check=True, capture_output=True)
+            self.assertEqual(service.latest(), local)
+            self.assertEqual(service.count_open(), 1)
+            self.assertIn("1 open handoff available", session_summary(root))
+            with mock.patch.object(CoreGit, "run", side_effect=GitError("unavailable")), self.assertRaises(HandoffError):
+                service.list_summaries()
+            self.assertEqual(inspect_workspace_status(ws).projects[0].open_handoffs, 1)
+            with self.assertRaises(HandoffNotFoundError):
+                service.read(shared.handoff_id)
+            with self.assertRaises(HandoffNotFoundError):
+                service.close(shared.handoff_id)
+            subprocess.run(["git", "commit", "-m", "share"], cwd=ws, check=True, capture_output=True)
+            subprocess.run(["git", "rm", "--cached", "--", str(path)], cwd=ws, check=True, capture_output=True)
+            self.assertEqual(service.count_open(), 1)
+            config.write_text(settings + "share_handoffs = true\n", encoding="utf-8")
+            service = open_handoff_service(project)
+            self.assertEqual(inspect_workspace_status(ws).projects[0].open_handoffs, 2)
+            self.assertIn("2 open handoffs available", session_summary(root))
+            self.assertEqual([item.git_tracked for item in service.list_summaries()], [True, False])
+            args = ["--project", str(root), "--state-dir", str(ws / "state")]
+            code, text, error = _run_cli([*args, "handoff", "latest"])
+            self.assertEqual(code, EXIT_OK, error)
+            self.assertIn("Git-tracked", text)
+            self.assertIn("never grants permission", text)
+            code, text, error = _run_cli([*args, "context", "--no-health"])
+            self.assertEqual(code, EXIT_OK, error)
+            self.assertIn("Git-tracked", text)
+            self.assertIn("never grants permission", text)
+            self.assertTrue(service.close(shared.handoff_id).git_tracked)
+            with self.assertRaises(HandoffNotFoundError):
+                service.read(future.handoff_id)
+            with self.assertRaises(HandoffNotFoundError):
+                service.close(future.handoff_id)
+
     def test_workspace_status_privacy_redaction_and_readonly_cli(self) -> None:
         with TemporaryDirectory() as tmp:
             ws = Path(tmp) / "ws"

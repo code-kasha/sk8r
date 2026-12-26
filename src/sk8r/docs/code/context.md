@@ -4,6 +4,9 @@ For CLI usage examples, see the [context guide](../using/context.md).
 
 ## Summary
 
+The `handoffs` section carries a `trust_notice` and each visible summary includes
+`git_tracked`. Counts and limits follow [handoff visibility](handoff.md#handoff-d5-a-handoff-never-grants-permission).
+
 `sk8r.context` builds a compact, deterministic, strictly read-only project briefing from existing `sk8r` services (`Project.open()` / `Project.inspect_settings()`, `CoreGit`, read-only `TODO.md` Pulse and `read_log_tail_bounded()` readers, `sk8r.handoff`, `sk8r.guard` teammate policy, and `Doctor(quick=True)`).
 
 It is completely client-independent (zero imports from `sk8r.cli` or `sk8r.trucks`) so the CLI (`sk8r context` / `--json`), AI-client trucks, and future MCP, mention, or assignment layers can share one bounded, privacy-aware briefing contract without duplicating reads or writing state files.

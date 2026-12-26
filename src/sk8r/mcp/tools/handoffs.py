@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: GPT-6.3 Astra
-Date: 2026-12-26
+Written by: Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: GPT-6.3 Astra, Claude Sonnet 5.6, Gemini Helium (High), Gemini Helium (High), Claude Sonnet 5.6
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/mcp.md
 """
 
@@ -26,7 +26,7 @@ from sk8r.core.errors import Sk8rError
 from sk8r.core.project import Project
 from sk8r.core.records.models import sanitize_display_text
 from sk8r.handoff import open_handoff_service
-from sk8r.handoff.models import validate_handoff_id
+from sk8r.handoff.models import HANDOFF_NOTICE, validate_handoff_id
 from sk8r.mcp.protocol import (
     ERR_INVALID_PARAMS,
     RpcError,
@@ -164,6 +164,8 @@ def _run_handoff_read(
             "handoffs_path": handoffs_disp,
             "share_handoffs": share_handoffs,
             "handoff": {
+                "git_tracked": found.git_tracked,
+                "trust_notice": HANDOFF_NOTICE,
                 "handoff_id": hid or clean_id,
                 "created_at": created or "",
                 "from_actor": from_actor or "",
@@ -264,6 +266,7 @@ def run_sk8r_handoffs(project: Project, arguments: dict[str, Any]) -> ToolResult
         any_clipped = any_clipped or c6
         if hid is not None:
             items.append({
+                "git_tracked": item.git_tracked, "trust_notice": HANDOFF_NOTICE,
                 "handoff_id": hid, "created_at": created or "", "from_actor": from_actor or "",
                 "to_actor": item_to, "status": status_val or item.status, "summary": summary_text,
                 "branch": branch, "head_commit": head,

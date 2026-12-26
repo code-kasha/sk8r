@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: Gemini Helium (High), Claude Opus 5.6, GPT-6.3 Astra, Hy4 flash Free (via OpenCode)
-Date: 2026-12-26
+Written by: Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Claude Opus 5.6, GPT-6.3 Astra, Hy4 flash Free (via OpenCode), Claude Sonnet 5.6, Gemini Helium (High), Gemini Helium (High), Claude Sonnet 5.6
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/context.md
 """
 
@@ -64,13 +64,13 @@ def collect_handoffs(
             handoffs_path=handoffs_rel,
             share_handoffs=share_handoffs,
         )
-        if options.to_actor is None:
+        if options.to_actor is None and options.handoff_limit == 0:
             open_count = service.count_open()
-            raw_items: tuple[HandoffSummary, ...] = (
-                service.list_summaries(status="open", limit=options.handoff_limit)
-                if options.handoff_limit > 0
-                else ()
-            )
+            raw_items: tuple[HandoffSummary, ...] = ()
+        elif options.to_actor is None:
+            matched = service.list_summaries(status="open", limit=options.handoff_limit + 1)
+            raw_items = matched[: options.handoff_limit]
+            open_count = len(matched) if len(matched) <= options.handoff_limit else service.count_open()
         else:
             matched = service.list_summaries(
                 status="open",
@@ -125,6 +125,7 @@ def collect_handoffs(
                 summary=summary_text,
                 branch=branch,
                 head_commit=head,
+                git_tracked=item.git_tracked,
             )
         )
 

@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), GPT-6.3 Astra, Claude Opus 5.5, Claude Opus 5.6
-Date: 2026-12-23
+Written by: Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), GPT-6.3 Astra, Claude Opus 5.5, Claude Opus 5.6, Claude Sonnet 5.6, Gemini Helium (High), Gemini Helium (High), Claude Sonnet 5.6
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/cli.md
 """
 
@@ -16,11 +16,16 @@ from sk8r.cli.models import EXIT_OK, CliUsageError
 from sk8r.core.errors import GitError
 from sk8r.core.project import Project
 from sk8r.handoff import Handoff, HandoffSummary, open_handoff_service
+from sk8r.handoff.models import HANDOFF_NOTICE
+
+_MISSING_HINT = "If you expected a handoff, check the clock and the project's share_handoffs setting."
 
 
 def handoff_summary_to_dict(summary: HandoffSummary) -> dict[str, Any]:
     return {
         "handoff_id": summary.handoff_id,
+        "git_tracked": summary.git_tracked,
+        "trust_notice": HANDOFF_NOTICE,
         "created_at": summary.created_at,
         "from_actor": summary.from_actor,
         "to_actor": summary.to_actor,
@@ -34,6 +39,8 @@ def handoff_summary_to_dict(summary: HandoffSummary) -> dict[str, Any]:
 def handoff_to_dict(handoff: Handoff) -> dict[str, Any]:
     return {
         "handoff_id": handoff.handoff_id,
+        "git_tracked": handoff.git_tracked,
+        "trust_notice": HANDOFF_NOTICE,
         "created_at": handoff.created_at,
         "from_actor": handoff.from_actor,
         "to_actor": handoff.to_actor,
@@ -49,8 +56,10 @@ def handoff_to_dict(handoff: Handoff) -> dict[str, Any]:
 
 def _format_handoff_lines(handoff: Handoff) -> list[str]:
     target = f" -> {handoff.to_actor}" if handoff.to_actor else ""
+    origin = " [Git-tracked]" if handoff.git_tracked else ""
     lines = [
-        f"Handoff {handoff.handoff_id} [{handoff.status}] ({handoff.from_actor}{target})",
+        HANDOFF_NOTICE,
+        f"Handoff {handoff.handoff_id}{origin} [{handoff.status}] ({handoff.from_actor}{target})",
         f"Created: {handoff.created_at}",
         f"Summary: {handoff.summary}",
     ]
@@ -118,7 +127,7 @@ def cmd_handoff_write(project: Project, args: argparse.Namespace) -> int:
 def cmd_handoff_latest(project: Project, args: argparse.Namespace) -> int:
     found = open_handoff_service(project).latest(to_actor=args.to_actor, status=args.status)
     if found is None:
-        emit_output(["No matching handoff."], {"found": False, "handoff": None}, as_json=args.json)
+        emit_output(["No matching handoff.", _MISSING_HINT], {"found": False, "handoff": None}, as_json=args.json)
         return EXIT_OK
     emit_output(
         _format_handoff_lines(found),
@@ -136,14 +145,15 @@ def cmd_handoff_list(project: Project, args: argparse.Namespace) -> int:
         to_actor=args.to_actor,
         limit=args.limit,
     )
-    lines = []
+    lines = [HANDOFF_NOTICE] if summaries else []
     for item in summaries:
         target = f" -> {item.to_actor}" if item.to_actor else ""
+        origin = " [Git-tracked]" if item.git_tracked else ""
         lines.append(
-            f"{item.handoff_id} [{item.status}] ({item.from_actor}{target}) {item.summary}"
+            f"{item.handoff_id}{origin} [{item.status}] ({item.from_actor}{target}) {item.summary}"
         )
     if not lines:
-        lines = ["No handoffs."]
+        lines = ["No handoffs.", _MISSING_HINT]
     emit_output(
         lines,
         {"handoffs": [handoff_summary_to_dict(item) for item in summaries]},

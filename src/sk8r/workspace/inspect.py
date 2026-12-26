@@ -1,19 +1,18 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: Gemini Carbon (High)
-Date: 2026-12-23
+Written by: Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: Gemini Carbon (High), Claude Sonnet 5.6, Gemini Helium (High), Gemini Helium (High), Claude Sonnet 5.6
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/workspace.md
 """
 
 from __future__ import annotations
 
-import stat
-import tomllib
 from pathlib import Path
 
 from sk8r.core.errors import GitError, NotAGitRepositoryError, Sk8rError
 from sk8r.core.git import CoreGit
-from sk8r.core.paths import resolve_project_path
+from sk8r.core.paths import inspect_link_state, resolve_project_path
+from sk8r.core.settings import SettingsStore
 from sk8r.handoff.adapters.markdown import DEFAULT_HANDOFFS_REL, MarkdownHandoffStorage
 from sk8r.workspace.manifest import load_workspace_manifest
 from sk8r.workspace.models import (
@@ -23,33 +22,26 @@ from sk8r.workspace.models import (
 )
 
 
-def _read_project_handoffs_rel(project_dir: Path) -> str:
+def _handoff_settings(project_dir: Path) -> tuple[str, bool]:
     cfg = project_dir / "sk8r.toml"
-    if not cfg.exists():
-        return DEFAULT_HANDOFFS_REL
-    st = cfg.lstat()
-    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
-        return DEFAULT_HANDOFFS_REL
     try:
-        parsed = tomllib.loads(cfg.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
-        return DEFAULT_HANDOFFS_REL
-    project_tbl = parsed.get("project")
-    if isinstance(project_tbl, dict):
-        raw = project_tbl.get("handoffs")
-        if isinstance(raw, str) and raw.strip():
-            return raw.strip()
-    return DEFAULT_HANDOFFS_REL
+        if inspect_link_state(cfg) or not cfg.is_file():
+            return DEFAULT_HANDOFFS_REL, False
+        settings = SettingsStore().load(project_config_path=cfg)
+    except (OSError, Sk8rError):
+        return DEFAULT_HANDOFFS_REL, False
+    return str(settings.get("project", "handoffs")), settings.get("project", "share_handoffs") is True
 
 
 def _count_open_handoffs_readonly(project_dir: Path) -> int:
-    handoffs_rel = _read_project_handoffs_rel(project_dir)
+    handoffs_rel, share = _handoff_settings(project_dir)
     storage = MarkdownHandoffStorage(
         project_dir,
         handoffs_rel=handoffs_rel,
         state_dir=project_dir / ".sk8r-state",
         local_mode=False,
     )
+    storage.set_share_handoffs(share)
     return storage.count_open()
 
 

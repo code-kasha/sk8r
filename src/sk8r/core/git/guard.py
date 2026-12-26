@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (Medium)
-Date: 2026-12-24
+Written by: Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (Medium), Claude Sonnet 5.6, Gemini Helium (High), Gemini Helium (High), Claude Sonnet 5.6
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/core/git.md
 """
 
@@ -41,7 +41,7 @@ _SUBCOMMAND_FLAGS: dict[str, frozenset[str]] = {
             "--numstat", "--shortstat", "--no-ext-diff", "--no-textconv", "-z",
         }
     ),
-    "ls-files": frozenset({"-z", "--cached", "--others", "--exclude-standard", "--error-unmatch"}),
+    "ls-files": frozenset({"-z", "--cached", "--others", "--exclude-standard", "--error-unmatch", "--with-tree=HEAD"}),
     "config": frozenset({"--name-only", "--get-regexp", "--includes", "--local", "--global", "--system", "--null"}),
     "add": frozenset({"-N", "--intent-to-add"}),
     "commit": frozenset({"--no-verify", "--no-gpg-sign", "--only", "-m", "--allow-empty"}),

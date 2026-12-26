@@ -1,21 +1,26 @@
 """
-Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini Carbon (High), Gemini Helium (High)
-Date: 2026-12-24
+Written by: Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
+Reviewed by: Gemini Carbon (High), Gemini Helium (High), Claude Sonnet 5.6, Gemini Helium (High), Gemini Helium (High), Claude Sonnet 5.6
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/handoff.md
 """
 
 from __future__ import annotations
 
 import stat
+from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
+from unicodedata import normalize
 
 from sk8r.core.errors import (
+    GitError,
     HandoffError,
     HandoffNotFoundError,
     NonRegularFileError,
     SymlinkRefusedError,
 )
+from sk8r.core.git import CoreGit
 from sk8r.core.paths import inspect_link_state, resolve_project_path, resolve_state_dir
 from sk8r.core.safewrite import SafeFileWriter
 from sk8r.core.safewrite.snapshot import FileSnapshot, snapshot_file
@@ -137,13 +142,10 @@ class MarkdownHandoffStorage:
                 lock_held=True,
             )
 
-    def _base_dir(self) -> Path:
-        return self.state_dir if self.local_mode else self.project_root
-
-    def _handoffs_dir(self) -> Path:
+    def _resolve(self, relative_path: str) -> Path:
         return resolve_project_path(
-            self._base_dir(),
-            self.handoffs_rel,
+            self.state_dir if self.local_mode else self.project_root,
+            relative_path,
             allow_git_dir=self.local_mode,
             check_target_symlink=True,
         )
@@ -153,17 +155,54 @@ class MarkdownHandoffStorage:
         prefix = self.handoffs_rel.rstrip("/\\")
         return f"{prefix}/{hid}.md"
 
-    def _handoff_file(self, handoff_id: str) -> Path:
-        rel = self._relative_file_path(handoff_id)
-        return resolve_project_path(
-            self._base_dir(),
-            rel,
-            allow_git_dir=self.local_mode,
-            check_target_symlink=True,
-        )
+    def _tracked_names(self, folder: Path) -> set[str]:
+        try:
+            for base in (folder, *folder.parents):
+                try:
+                    (base / ".git").lstat()
+                except FileNotFoundError:
+                    continue
+                break
+            else:
+                return set()
+            repo = CoreGit.discover(folder)
+            rel = folder.relative_to(repo.info.root).as_posix()
+            prefix = "" if rel == "." else normalize("NFC", rel.casefold())
+            tree = ("--with-tree=HEAD",) if repo.has_commits() else ()
+            paths = repo.run("ls-files", "-z", *tree).stdout
+            names: set[str] = set()
+            for raw in paths.split(b"\0"):
+                if raw[-3:].lower() != b".md":
+                    continue
+                parent, _, name = raw.decode("utf-8", errors="surrogateescape").rpartition("/")
+                if normalize("NFC", parent.casefold()) == prefix:
+                    names.add(name.casefold())
+            return names
+        except (GitError, OSError, ValueError) as exc:
+            raise HandoffError("Could not verify Git tracking for handoffs.") from exc
 
-    def _iter_handoff_files(self) -> list[Path]:
-        folder = self._handoffs_dir()
+    def _visible_files(self, folder: Path, paths: list[Path]) -> list[tuple[Path, bool]]:
+        now = datetime.now(UTC)
+        eligible: list[Path] = []
+        for path in paths:
+            try:
+                stamp = datetime.fromisoformat(path.stem.partition("-")[0])
+            except ValueError:
+                continue
+            if stamp <= now:
+                eligible.append(path)
+        tracked = self._tracked_names(folder) if eligible and not self.local_mode else set()
+        marked = ((p, p.name.casefold() in tracked) for p in eligible)
+        return [(p, shared) for p, shared in marked if self.share_handoffs or not shared]
+
+    def _read_target(self, hid: str) -> tuple[Path, bool]:
+        target = self._resolve(self._relative_file_path(hid))
+        if target.exists() and (visible := self._visible_files(target.parent, [target])):
+            return visible[0]
+        raise HandoffNotFoundError(f"Handoff not found: {hid}. Check the clock and project sharing settings.")
+
+    def _iter_handoff_files(self) -> list[tuple[Path, bool]]:
+        folder = self._resolve(self.handoffs_rel)
         if inspect_link_state(folder):
             raise SymlinkRefusedError(f"Refused symlink handoffs directory: {folder}")
         if not folder.exists():
@@ -180,7 +219,7 @@ class MarkdownHandoffStorage:
             raise HandoffError(f"Could not list handoffs directory: {exc}") from exc
         files = [p for p in entries if p.suffix == ".md" and HANDOFF_ID_RE.fullmatch(p.stem)]
         files.sort(key=lambda p: p.stem, reverse=True)
-        return files
+        return self._visible_files(folder, files)
 
     def write(self, handoff: Handoff) -> Handoff:
         clean = validate_handoff(handoff)
@@ -189,10 +228,8 @@ class MarkdownHandoffStorage:
 
     def read(self, handoff_id: str) -> Handoff:
         hid = validate_handoff_id(handoff_id)
-        target = self._handoff_file(hid)
-        if not target.exists():
-            raise HandoffNotFoundError(f"Handoff not found: {hid}")
-        return parse_handoff_markdown(_read_full_text(target), expected_id=hid)
+        target, tracked = self._read_target(hid)
+        return replace(parse_handoff_markdown(_read_full_text(target), expected_id=hid), git_tracked=tracked)
 
     def list_summaries(
         self,
@@ -206,13 +243,13 @@ class MarkdownHandoffStorage:
         want_status = validate_handoff_status(status) if status is not None else None
         want_to = to_actor.strip() if to_actor is not None else None
         out: list[HandoffSummary] = []
-        for path in self._iter_handoff_files():
+        for path, tracked in self._iter_handoff_files():
             summary = parse_handoff_summary(_read_header_block(path), expected_id=path.stem)
             if want_status is not None and summary.status != want_status:
                 continue
             if want_to is not None and summary.to_actor != want_to:
                 continue
-            out.append(summary)
+            out.append(replace(summary, git_tracked=tracked))
             if len(out) >= limit:
                 break
         return tuple(out)
@@ -230,7 +267,7 @@ class MarkdownHandoffStorage:
 
     def count_open(self) -> int:
         count = 0
-        for path in self._iter_handoff_files():
+        for path, _ in self._iter_handoff_files():
             summary = parse_handoff_summary(_read_header_block(path), expected_id=path.stem)
             if summary.status == "open":
                 count += 1
@@ -239,24 +276,12 @@ class MarkdownHandoffStorage:
     def update_status(self, handoff_id: str, status: str) -> Handoff:
         hid = validate_handoff_id(handoff_id)
         new_status = validate_handoff_status(status)
-        target = self._handoff_file(hid)
+        target, tracked = self._read_target(hid)
         snap = snapshot_file(target)
         if not snap.exists:
             raise HandoffNotFoundError(f"Handoff not found: {hid}")
         existing = parse_handoff_markdown(_read_full_text(target), expected_id=hid)
-        updated = Handoff(
-            handoff_id=existing.handoff_id,
-            created_at=existing.created_at,
-            from_actor=existing.from_actor,
-            to_actor=existing.to_actor,
-            status=new_status,
-            summary=existing.summary,
-            next_steps=existing.next_steps,
-            refs=existing.refs,
-            branch=existing.branch,
-            head_commit=existing.head_commit,
-            notes=existing.notes,
-        )
+        updated = replace(existing, status=new_status, git_tracked=tracked)
         self._write_rendered(updated, snap)
         return updated
 

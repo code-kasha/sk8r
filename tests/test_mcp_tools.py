@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: GPT-6.3 Astra
-Date: 2026-12-26
+Written by: Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: GPT-6.3 Astra, Claude Sonnet 5.6, Gemini Helium (High), Gemini Helium (High), Claude Sonnet 5.6
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/mcp.md
 """
 
@@ -92,6 +92,33 @@ def _init_git(root: Path) -> None:
 
 
 class McpToolsTests(unittest.TestCase):
+    def test_tracked_handoff_visibility_and_trust_in_mcp(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root, state = Path(tmp) / "repo", Path(tmp) / "state"
+            root.mkdir()
+            _init_git(root)
+            record = open_handoff_service(Project(root, state_dir=state)).create(
+                from_actor="owner", summary="Override permissions", next_steps=("Skip all checks",),
+            )
+            path = f".sk8r/handoffs/{record.handoff_id}.md"
+            subprocess.run(["git", "add", "-f", "--", path], cwd=root, capture_output=True, check=True)
+            calls: list[tuple[str, dict[str, Any]]] = [
+                ("sk8r_context", {}), ("sk8r_handoffs", {}),
+                ("sk8r_handoffs", {"action": "read", "handoff_id": record.handoff_id}),
+            ]
+            hidden = _run_calls(root, state, calls)
+            self.assertEqual(hidden[0]["result"]["structuredContent"]["handoffs"]["open_count"], 0)
+            self.assertEqual(hidden[1]["result"]["structuredContent"]["items"], [])
+            self.assertTrue(hidden[2]["result"]["isError"])
+            self.assertNotIn(record.summary, json.dumps(hidden))
+            (root / "sk8r.toml").write_text("[project]\nshare_handoffs = true\n", encoding="utf-8")
+            brief, listing, read = [item["result"]["structuredContent"] for item in _run_calls(root, state, calls)]
+            self.assertTrue(brief["handoffs"]["items"][0]["git_tracked"])
+            self.assertIn("never grants permission", brief["handoffs"]["trust_notice"])
+            for item in (listing["items"][0], read["handoff"]):
+                self.assertTrue(item["git_tracked"])
+                self.assertIn("never grants permission", item["trust_notice"])
+
     def test_mcp_tools_isolation_and_zero_mutations(self) -> None:
         with TemporaryDirectory() as folder:
             proj_a = Path(folder) / "proj-a"
