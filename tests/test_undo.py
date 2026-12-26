@@ -13,11 +13,13 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 from sk8r.core.errors import BackupError, ConfirmationRequiredError
 from sk8r.core.safewrite import SafeFileWriter
 from sk8r.core.undo import UndoStore
+from sk8r.core.undo.restore import keep_copy
 
 
 class UndoStoreTests(unittest.TestCase):
@@ -93,6 +95,44 @@ class UndoStoreTests(unittest.TestCase):
         self.assertIn("couldn't keep a copy", result.outcomes[0].reason or "")
         self.assertEqual([(self.root / name).read_bytes() for name in ("a.md", "b.md", "c.md")], [b"v1\n", b"v2\n", b"v1\nmore\n"])
         self.assertEqual(list(self.root.glob(".sk8r-undo-*")), [])
+
+    def test_a_file_swapped_during_the_copy_is_never_undone(self) -> None:
+        for name, steps in (("new.md", 0), ("edited.md", 1), ("grown.md", 2)):
+            with self.subTest(file=name):
+                self.writer.write_text(name, "v1\n")
+                if steps == 1:
+                    self.writer.write_text(name, "v2\n")
+                elif steps == 2:
+                    self.writer.append_bytes(name, b"v2\n")
+                before, aside = (self.root / name).read_bytes(), self.root / "aside"
+
+                def swap(path: Path, aside: Path = aside) -> None:
+                    path.rename(aside)
+                    path.write_bytes(b"x")
+
+                def swap_back(*args: Any, name: str = name, aside: Path = aside) -> Path:
+                    aside.replace(self.root / name)
+                    return keep_copy(*args)
+
+                self.undo.set_before_replace_hook(swap)
+                with mock.patch("sk8r.core.undo.restore.keep_copy", side_effect=swap_back):
+                    result = self.undo.apply_undo(self.undo.plan_undo(latest_only=True), confirmed=True)
+                self.undo.set_before_replace_hook(None)
+                kept = [path.read_bytes() for path in self.undo.backups_dir.glob("*.undone")]
+                self.assertEqual((result.undone_count, kept), (0, []))
+                if aside.exists():
+                    aside.replace(self.root / name)
+                self.assertEqual((self.root / name).read_bytes(), before)
+
+    def test_a_kept_copy_is_never_overwritten(self) -> None:
+        first = self.writer.write_text("a.md", "one\n")
+        self.writer.write_text("b.md", "two\n")
+        rows = [json.loads(line) for line in self.undo.history_file.read_text(encoding="utf-8").splitlines()]
+        rows[1]["record_id"] = first.record_id
+        self.undo.history_file.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        result = self.undo.apply_undo(confirmed=True)
+        kept = sorted(item.kept_path.read_bytes() for item in result.outcomes if item.kept_path is not None)
+        self.assertEqual(kept, [b"one\n", b"two\n"])
 
     def test_user_edited_file_blocks_overlapping_older_changes_and_keeps_backup(self) -> None:
         (self.root / "doc.txt").write_text("v0\n", encoding="utf-8")

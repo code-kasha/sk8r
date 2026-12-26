@@ -175,6 +175,30 @@ class CliGuardTests(unittest.TestCase):
             self.assertEqual((root / "TODO.md").read_text(encoding="utf-8"), "# Human edit\n")
             self.assertFalse((root / "log.md").exists())
 
+    def test_cli_undo_never_slides_to_an_older_change_unreviewed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root, state = Path(tmp) / "proj", Path(tmp) / "state"
+            root.mkdir()
+            _init_git_repo(root)
+            common = ["--project", str(root), "--state-dir", str(state), "--json"]
+            self.assertEqual(_run_cli([*common, "setup", "apply", "--mode", "project", "--yes"])[0], EXIT_OK)
+            self.assertEqual(_run_cli([*common, "handoff", "write", "--from", "a", "--summary", "Only copy"])[0], EXIT_OK)
+            self.assertEqual(_run_cli([*common, "log", "append", "Newest"])[0], EXIT_OK)
+            with (root / "log.md").open("ab") as handle:
+                handle.write(b"human\n")
+
+            code, _, err = _run_cli([*common, "undo", "restore", "--yes"])
+            self.assertEqual(code, EXIT_ERROR)
+            self.assertIn("log.md", _parse_json(err)["message"])
+            handoffs = root / ".sk8r" / "handoffs"
+            self.assertEqual(len(list(handoffs.glob("2*.md"))), 1)
+
+            digest = _parse_json(_run_cli([*common, "undo", "preview"])[1])["plan_digest"]
+            self.assertIn(digest, _run_cli([*common[:-1], "undo", "preview"])[1])
+            code, out, err = _run_cli([*common, "undo", "restore", "--yes", "--expect-digest", digest])
+            self.assertEqual((code, _parse_json(out)["undone_count"]), (EXIT_OK, 1), err)
+            self.assertEqual(list(handoffs.glob("2*.md")), [])
+
 
 if __name__ == "__main__":
     unittest.main()

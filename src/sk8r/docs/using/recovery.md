@@ -29,6 +29,9 @@ available space before retrying. Keep the original until you have verified the r
 back one more step. With `--all`, both cover **every change since the first setup**, also the ones to your plan, log and
 handoffs. sk8r keeps a copy of the text it removes, and tells you where.
 
+If the latest change can't be taken back, for example because you edited the file since, nothing is undone. The preview
+then shows the next change and a digest. To take that one back, run `sk8r undo restore --yes --expect-digest DIGEST`.
+
 Ask sk8r for an undo preview. With `--all`, it can include several changes across different files. Read every
 path and the reasons for any skipped changes. If anything looks unexpected, decline. A preview
 or a declined request leaves the files untouched.

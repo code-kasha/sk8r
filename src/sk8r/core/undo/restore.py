@@ -13,7 +13,7 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from sk8r.core.errors import BackupError, Sk8rError
+from sk8r.core.errors import BackupError, ConcurrentChangeError, Sk8rError
 from sk8r.core.paths import assert_no_links_within
 from sk8r.core.safewrite.backup import write_verified_backup
 from sk8r.core.safewrite.snapshot import (
@@ -23,7 +23,7 @@ from sk8r.core.safewrite.snapshot import (
     sha256_bytes,
     snapshot_file,
 )
-from sk8r.core.undo.line_endings import file_matches, find_append
+from sk8r.core.undo.line_endings import file_matches, find_append, matches_except_line_endings
 from sk8r.core.undo.models import UndoOutcome, UndoRecord, is_valid_sha256
 from sk8r.core.undo.verify import read_slice
 
@@ -32,8 +32,11 @@ def fail_outcome(rec: UndoRecord, reason: str | None, backup_path: Path | None =
     return UndoOutcome(record=rec, undone=False, reason=reason, backup_path=backup_path)
 
 
-def keep_copy(backups_dir: Path, rec: UndoRecord, data: bytes) -> Path:
-    return write_verified_backup(backups_dir, rec.record_id, ".undone", data, sha256_bytes(data))
+def keep_copy(backups_dir: Path, rec: UndoRecord, data: bytes, expected_sha256: str | None) -> Path:
+    digest = sha256_bytes(data)
+    if digest != expected_sha256 and not matches_except_line_endings(data, expected_sha256):
+        raise ConcurrentChangeError("The text to keep isn't the text that undo would remove.")
+    return write_verified_backup(backups_dir, rec.record_id, f".{digest[:12]}.undone", data, digest)
 
 
 def atomic_restore_bytes(
@@ -62,7 +65,7 @@ def atomic_restore_bytes(
         try:
             assert_no_links_within(project_root, target, check_target=True)
             if expected_snapshot.exists:
-                kept = keep_copy(backups_dir, rec, read_regular_bytes(target))
+                kept = keep_copy(backups_dir, rec, read_regular_bytes(target), expected_snapshot.sha256)
             recheck = snapshot_file(target, include_hash=True)
         except BackupError as exc:
             stage.unlink(missing_ok=True)
@@ -110,7 +113,7 @@ def apply_created_undo(
         before_replace_hook(target)
     try:
         assert_no_links_within(project_root, target, check_target=True)
-        kept = keep_copy(backups_dir, rec, read_regular_bytes(target))
+        kept = keep_copy(backups_dir, rec, read_regular_bytes(target), snap.sha256)
         recheck = snapshot_file(target, include_hash=True)
     except BackupError as exc:
         return fail_outcome(rec, f"couldn't keep a copy of it ({exc})")
@@ -160,7 +163,8 @@ def apply_bounded_append_undo(
         before_replace_hook(target)
     try:
         assert_no_links_within(project_root, target, check_target=True)
-        kept = keep_copy(backups_dir, rec, read_slice(target, keep, snap.size - keep))
+        removed = read_slice(target, keep, snap.size - keep)
+        kept = keep_copy(backups_dir, rec, removed, rec.append_sha256)
         recheck = snapshot_file(target, include_hash=False)
     except BackupError as exc:
         return fail_outcome(rec, f"couldn't keep a copy of it ({exc})", backup_path)

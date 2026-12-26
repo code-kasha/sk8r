@@ -31,6 +31,20 @@ def _older_line(plan: UndoPlan) -> list[str]:
     return [f"Older changes that stay: {plan.older_count}. Add `--all` to include them."]
 
 
+def _refuse_unreviewed_older_change(plan: UndoPlan, args: argparse.Namespace) -> None:
+    if args.undo_all or args.dry_run or not args.yes or args.expect_digest is not None:
+        return
+    if not plan.actionable_count or plan.items[0].will_undo:
+        return
+    newest = plan.items[0]
+    raise UndoError(
+        f"sk8r: nothing was undone. The latest change, to `{newest.record.relative_path}`, can't be taken back: "
+        f"{newest.reason}. `sk8r undo preview` shows the next one. To take that back, pass its digest with "
+        "`--expect-digest`.",
+        message_id="core.20k",
+    )
+
+
 def _format_undo_plan_lines(plan: UndoPlan) -> list[str]:
     if plan.is_empty and not plan.damaged:
         return ["Nothing to undo."]
@@ -41,6 +55,7 @@ def _format_undo_plan_lines(plan: UndoPlan) -> list[str]:
         reason = f" ({item.reason})" if item.reason else ""
         lines.append(f"[{tag}] {rec.record_id} {rec.kind} {rec.relative_path}{reason}")
     lines.extend(_older_line(plan))
+    lines.append(f"Digest: {undo_plan_digest(plan)}")
     for damaged in plan.damaged:
         lines.append(f"[damaged] line {damaged.line_number}: {damaged.reason}")
     return lines
@@ -82,6 +97,7 @@ def cmd_undo_restore(project: Project, args: argparse.Namespace) -> int:
             "sk8r: undo plan changed since preview. Run `sk8r undo preview` again, with the same `--all` choice.",
             message_id="core.20k",
         )
+    _refuse_unreviewed_older_change(plan, args)
     action_payload = {
         "action": "undo.restore",
         "project_root": str(project.project_root),
