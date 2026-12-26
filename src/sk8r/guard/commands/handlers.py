@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
-Date: 2026-12-25
+Written by: Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6, Gemini Helium (High), Claude Sonnet 5.6
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -37,6 +37,14 @@ BASH_MOVE = frozenset({"mv"})
 CMD_DELETE = frozenset({"del", "erase", "rd", "rmdir"})
 CMD_MOVE = frozenset({"move", "ren", "rename"})
 SHELLS = frozenset({"bash", "sh", "dash", "zsh", "pwsh", "powershell", "cmd", "cmd.exe"})
+_XARGS_REQUIRED = frozenset({
+    "--arg-file", "--delimiter", "--max-args", "--max-chars", "--max-procs", "--process-slot-var",
+})
+_XARGS_OPTIONAL = frozenset({"--eof", "--replace", "--max-lines"})
+_XARGS_SWITCHES = frozenset({
+    "--null", "--open-tty", "--interactive", "--no-run-if-empty", "--show-limits",
+    "--verbose", "--exit", "--help", "--version",
+})
 
 
 @dataclass
@@ -70,6 +78,35 @@ def cmd_name(raw: str, *, powershell: bool) -> str:
         cleaned = cleaned.rsplit(sep, 1)[-1]
     name = cleaned.lower() if powershell or os.name == "nt" else cleaned
     return name[:-4] if (os.name == "nt" and name.endswith(".exe")) else name
+
+
+def xargs_command_index(words: list[str], idx: int) -> int | None:
+    while idx < len(words):
+        word = words[idx]
+        if word == "--":
+            return idx + 1
+        if not word.startswith("-") or word == "-":
+            return idx
+        idx += 1
+        if word.startswith("--"):
+            flag, equals, _ = word.partition("=")
+            if flag in _XARGS_REQUIRED:
+                if not equals:
+                    idx += 1
+            elif flag not in _XARGS_OPTIONAL and (flag not in _XARGS_SWITCHES or equals):
+                return None
+            continue
+        for pos, flag in enumerate(word[1:], start=1):
+            if flag in "0oprtx":
+                continue
+            if flag in "eil":
+                break
+            if flag not in "adEIJLnPRSs":
+                return None
+            if pos == len(word) - 1:
+                idx += 1
+            break
+    return idx if idx == len(words) else None
 
 
 def check_across_cwds(

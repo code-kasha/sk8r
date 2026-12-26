@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
-Date: 2026-12-24
+Written by: Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6, Gemini Helium (High), Claude Sonnet 5.6
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -96,6 +96,37 @@ class GuardCommandsEdgeTests(unittest.TestCase):
             with self.subTest(cmd=cmd):
                 allowed, _, _ = self._check(cmd, shell="bash")
                 self.assertFalse(allowed)
+
+    def test_xargs_keeps_the_command_after_optional_values(self) -> None:
+        for options in (
+            "-e", "-0e", "-i", "-l", "--eof", "--replace", "--max-lines",
+            "-eSTOP", "-i{}", "-l2", "--eof=STOP", "--replace={}", "--max-lines=2",
+        ):
+            with self.subTest(options=options):
+                self.assertEqual(self._check(f"xargs {options} rm -f {{}}")[1], "unclear_command_target")
+                self.assertTrue(self._check(f"xargs {options} echo {{}}")[0])
+
+    def test_xargs_checks_nested_commands_without_treating_data_as_code(self) -> None:
+        for cmd in (
+            "xargs -- doas rm -rf .git",
+            "xargs xargs -e rm",
+            "xargs -0n 1 sudo mv",
+            "xargs -I {} env doas rm {}",
+            "xargs --process-slot-var SLOT git rm",
+            "xargs rg --pre=sh pattern",
+            "xargs --unknown-option echo",
+            "xargs --max-a=2 echo",
+            "xargs -n",
+            'xargs "$UNRESOLVED_TOOL"',
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self._check(cmd)[1], "unclear_command_target")
+        for cmd in (
+            "xargs", "xargs -0n 1 echo rm", "xargs -I rm echo rm",
+            "xargs -E rm -L 1 -- echo", "xargs --max-args=2 grep rm", "xargs -- rg -- --pre",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertTrue(self._check(cmd)[0])
 
     def test_group_a_powershell_bypasses_are_stopped(self) -> None:
         root_str = str(self.repo)

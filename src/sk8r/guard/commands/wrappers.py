@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
-Date: 2026-12-25
+Written by: Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6, Gemini Helium (High), Claude Sonnet 5.6
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -38,10 +38,6 @@ _CHDIR_FLAGS = {"sudo": ("-D", "--chdir"), "env": ("-C", "--chdir")}
 _CMD_RUN_RE = re.compile(r"//?[ck]")
 TIMEOUT_ARG_FLAGS = frozenset({"-s", "--signal", "-k", "--kill-after"})
 _START_ARG_FLAGS = frozenset({"/d", "/node", "/affinity", "/machine"})
-_XARGS_ARG_FLAGS = frozenset({
-    "-I", "-n", "--max-args", "-P", "--max-procs", "-d", "--delimiter",
-    "-L", "--max-lines", "-s", "--max-chars", "-a", "--arg-file", "-E", "-e", "-R", "--replace",
-})
 _PS_VALUE_FLAGS = frozenset({
     "-executionpolicy", "-ep", "-windowstyle", "-w", "-inputformat",
     "-outputformat", "-configurationname", "-settingsfile", "-file", "-f",
@@ -247,17 +243,22 @@ def unwrap_command(
                     break
             continue
         if low == "xargs":
-            idx = _skip_flags(words, idx + 1, _XARGS_ARG_FLAGS)
-            inner_words, inner_issue, _ = unwrap_command(words[idx:], state, eval_script_fn=eval_script_fn)
-            if inner_issue is not None:
+            start = handlers.xargs_command_index(words, idx + 1)
+            if start is None:
+                return [], unclear_decision("The options passed to `xargs` are not clear."), chdir_seen
+            inner_words, inner_issue, _ = unwrap_command(words[start:], state, eval_script_fn=eval_script_fn)
+            if inner_issue is not None or not inner_words:
                 return [], inner_issue, chdir_seen
-            if inner_words and (
-                (inner := handlers.cmd_name(inner_words[0], powershell=False))
-                in (handlers.BASH_DELETE | handlers.BASH_MOVE | handlers.SHELLS | {"eval", "find"})
-                or (inner in git_handler.GIT_COMMANDS and git_handler.is_risky_git(inner_words[1:]))
+            if UNKNOWN in inner_words[0]:
+                return [], unclear_decision("The command passed to `xargs` is not clear."), chdir_seen
+            inner = handlers.cmd_name(inner_words[0], powershell=False)
+            args = inner_words[1:]
+            if (
+                inner in (handlers.BASH_DELETE | handlers.BASH_MOVE | handlers.SHELLS | {"eval", "find"})
+                or (inner in git_handler.GIT_COMMANDS and git_handler.is_risky_git(args))
             ):
                 return [], unclear_decision(f"Targets passed through `xargs {inner}` are not clear."), chdir_seen
-            return [], None, chdir_seen
+            return [], check_unknown_command(inner, args, powershell=False), chdir_seen
         break
     state.prefix += tuple(words[:idx])
     return words[idx:], None, chdir_seen

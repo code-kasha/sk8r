@@ -161,6 +161,7 @@ print(decision.allowed, decision.code, decision.reason)
 | `CommandState` | `commands/handlers.py` | GUARD-D5 |
 | `clone_state` | `commands/handlers.py` | GUARD-D5 |
 | `cmd_name` | `commands/handlers.py` | GUARD-D5 |
+| `xargs_command_index` | `commands/handlers.py` | GUARD-D5 |
 | `check_across_cwds` | `commands/handlers.py` | GUARD-D5 |
 | `check_targets` | `commands/handlers.py` | GUARD-D5 |
 | `check_move` | `commands/handlers.py` | GUARD-D5 |
@@ -252,6 +253,27 @@ print(decision.allowed, decision.code, decision.reason)
 - **Bash quoting, redirects & ANSI-C escapes:** Matches GNU Bash's `$"..."` locale double-quoted strings, exact `\u` (1–4 hex digits) vs `\U` (1–8 hex digits) widths and `\a`/`\b`/`\e`/`\f`/`\v`/`\cX` escapes in `$'...'` (`lib/sh/strtrans.c`), escaped single quotes inside `$'...'` when scanning `$(...)` subshells, and leading redirects reordered behind statement words (`>/dev/null cd .. && rm -rf ...`). GNU Bash `shellblank(c)` treats only space and tab as blanks. `[Tested: test_bash_locale_quotes_ansi_c_unicode_width_and_subshell_escapes]` `[Tested: test_bash_leading_redirect_preserves_cd_and_command]`
 - **Ruled out:** Simulating shell control flow, invoking Git or loading full policy on every command check, trying to parse arbitrary scripting languages, or loosening unknown-command checks globally instead of narrowly allowing provably read-only `sed`, `awk`, `pytest -k`/`-m`, `gh` text subcommands, and PowerShell `printf` text arguments (`safe_text.py` and `wrappers.py`, keeping `sed` `e`/`w`/`-i`/`-f` and `awk` `system`/pipes/redirects/`@`/`-f`/calls stopped).
 - **Conscious choices & boundaries:** Deliberately conservative — when the guard isn't sure, it says no (a question costs less than a lost project). Safe patterns that rely on control flow or pipelines stop and ask to be rewritten, including `cd build; rm -rf *`, `cd build || exit 1; rm -rf *`, `set -e; cd build; rm -rf *`, `pushd build; ...` without `&&`, `Set-Location build; Remove-Item *`, `Get-ChildItem ... | Remove-Item`, and unknown commands with delete/move text in their arguments (such as `python -c "print('rm -rf .git')"`). The guard reads a command the way the shell does, so special spaces, quotes and escapes that slip in by accident are covered. By choice, it does not chase names put together from pieces on purpose (such as `& ('r'+'m')`) and does not look inside scripts, `source`d files, interpreter calls without shell delete/move names (for example Python `shutil.rmtree`), or custom binaries: it is a helmet, not a wall or an antivirus.
+
+#### Reading a command passed to xargs
+
+An optional value can hide the command if Guard consumes the next word by mistake.
+`xargs_command_index` follows the [GNU xargs option syntax](https://man7.org/linux/man-pages/man1/xargs.1.html).
+The short options `-e`, `-i` and `-l` take optional values in the same word.
+Their long forms `--eof`, `--replace` and `--max-lines` require an equals sign for a value.
+Only options with required values can consume a separate word. Guard handles grouped short
+options and stops parsing options at `--`. It also recognizes the required values of
+[`-J`, `-R` and `-S` on FreeBSD](https://github.com/freebsd/freebsd-src/blob/main/usr.bin/xargs/xargs.1).
+Guard refuses unknown options, abbreviated long names and missing required values.
+
+Guard cannot see the future input stream. It stops recognized destructive commands with
+input-dependent targets and applies the usual argument checks to other programs, including
+unfamiliar wrappers. Plain text commands can still print words such as `rm`.
+Guard inspects the command line only. If the input stream supplies the program name,
+Guard can allow the command without knowing which program will run. Name the program
+explicitly and use the stream for data.
+
+[Tested: test_xargs_keeps_the_command_after_optional_values]
+[Tested: test_xargs_checks_nested_commands_without_treating_data_as_code]
 
 ### GUARD-D6: Private-state rule-file watch for post-command notices
 
