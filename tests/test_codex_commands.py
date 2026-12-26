@@ -104,6 +104,10 @@ class CodexCommandsTests(unittest.TestCase):
                 "del %X%",
                 "del,sk8r.toml",
                 "call del %X%",
+                "2>nul del/q sk8r.toml",
+                "2>nul rd/s/q .git",
+                "2>nul d^el sk8r.toml",
+                "2>nul move/y sk8r.toml b.toml",
             ):
                 with self.subTest(win_bad=bad):
                     code, reply = self._run_cmd(bad)
