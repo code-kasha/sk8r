@@ -7,7 +7,7 @@ Docs: src/sk8r/docs/code/trucks/opencode.md
 
 from __future__ import annotations
 
-import importlib.util
+import hashlib
 import io
 import json
 import os
@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -25,6 +26,7 @@ from sk8r.guard.commands import check_command
 from sk8r.trucks.opencode import OpenCodeTruck, build_opencode_extension
 from sk8r.trucks.opencode.config import PLUGIN_CONTENT, PLUGIN_PATH
 from sk8r.trucks.opencode.hook import main as hook_main
+from sk8r.trucks.shared.installed_files import HookFile
 
 _NODE = shutil.which("node") or ""
 _MODEL_SLUG = "opencode/deepseek-v4.1-flash-free"
@@ -180,25 +182,21 @@ class OpenCodeCommandsTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("sk8r.toml", reply["context"])
 
-        old_raw = subprocess.run(
-            ["git", "show", "ee14aab:src/sk8r/trucks/opencode/config.py"],
-            cwd=Path(__file__).resolve().parents[1],
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-        old_module_path = self.base / "old_opencode_config.py"
-        old_module_path.write_text(old_raw, encoding="utf-8")
-        spec = importlib.util.spec_from_file_location("old_opencode_config", old_module_path)
-        assert spec is not None and spec.loader is not None
-        old_module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(old_module)
+        plugin_from_0_5_0 = "d8e64cc2cfc37b007cb53d4f30beea36c359d4135c3b93b65a60ade5fde6172e"
+        plugin, skill = OpenCodeTruck.files
+        assert isinstance(plugin, HookFile)
+        self.assertIn(plugin_from_0_5_0, plugin.previous_hashes)
+        old_plugin = b"export default {}\n"
+        known = replace(plugin, previous_hashes=(hashlib.sha256(old_plugin).hexdigest(),))
+        older = mock.patch.object(OpenCodeTruck, "files", (known, skill))
+        older.start()
+        self.addCleanup(older.stop)
 
         _git(self.repo, "checkout", "--", "sk8r.toml")
         project = Project(self.repo, user_data={})
         self.assertTrue(project.connection.register(build_opencode_extension()))
         (self.repo / PLUGIN_PATH).parent.mkdir(parents=True, exist_ok=True)
-        (self.repo / PLUGIN_PATH).write_bytes(old_module.PLUGIN_CONTENT)
+        (self.repo / PLUGIN_PATH).write_bytes(old_plugin)
         with mock.patch.object(OpenCodeTruck, "_check_program", return_value=None):
             findings = [f for f in project.doctor.run(quick=False).findings if f.code == "opencode.plugin"]
         self.assertEqual(len(findings), 1)
