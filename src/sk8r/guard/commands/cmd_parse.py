@@ -22,6 +22,9 @@ from sk8r.guard.commands.tokens import (
 _CMD_OP_RE = re.compile(r"[0-9]?>>?(?:&[0-9])?|[0-9]?<[>&]?|&&|\|\||[&|()]")
 _CMD_DUP_REDIR_RE = re.compile(r"&[0-9]$")
 _CMD_SWITCH_RE = re.compile(r"^/(?:-?[A-Za-z]|a:[^/]*)$", re.IGNORECASE)
+_CMD_ATTACHED_SWITCH_RE = re.compile(
+    r"/(?:-?[A-Za-z]|a:[^/\s,;=&|<>()\"]*)(?=$|[/\s,;=&|<>()\"])", re.IGNORECASE
+)
 _CMD_ENV_RE = re.compile(r"%([A-Za-z_][A-Za-z0-9_():.~=-]*)%")
 _CMD_DELAYED_RE = re.compile(r"![A-Za-z_][^!\n]*!")
 _CMD_FOR_MOD_RE = re.compile(r"%~[dpnxfsatz$A-Za-z0-9:*]*", re.IGNORECASE)
@@ -128,7 +131,10 @@ def tokenize_cmd(text: str) -> list[Token]:
             at += 1
             if at < len(src) and src[at] == "\n":
                 at += 1
-            if at < len(src) and (src[at] in _CMD_ESCAPED or (expect_redir_target and src[at] in " \t,;=")):
+            if at < len(src) and (
+                src[at] in _CMD_ESCAPED
+                or (expect_redir_target and (src[at] in ",;=" or (src[at] != "\n" and src[at].isspace())))
+            ):
                 add(src[at])
                 at += 1
             continue
@@ -138,7 +144,7 @@ def tokenize_cmd(text: str) -> list[Token]:
         if ch == "\n":
             push_op("\n")
             at += 1
-        elif ch in " \t":
+        elif ch.isspace():
             finish()
             at += 1
         elif ch in ",;=":
@@ -164,7 +170,9 @@ def tokenize_cmd(text: str) -> list[Token]:
                 push_op(match[0])
                 at = match.end()
         elif ch == "/" and parts is not None and (
-            (cur := "".join(parts)).lower() in _CMD_BUILTINS or cur.startswith("/")
+            (cur := "".join(parts)).lower() in _CMD_BUILTINS
+            or cur.startswith("/")
+            or (stmt_builtin and not expect_redir_target and _CMD_ATTACHED_SWITCH_RE.match(src, at))
         ):
             finish()
             add("/")

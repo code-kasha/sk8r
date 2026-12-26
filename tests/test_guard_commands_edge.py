@@ -200,6 +200,29 @@ class GuardCommandsEdgeTests(unittest.TestCase):
             self.assertFalse(allowed_ps)
             self.assertIn("project's Git history", reason_ps)
 
+    def test_cmd_attached_operand_switches_and_unicode_spaces(self) -> None:
+        denied = [
+            ("cmd", "del sk8r.toml/q"),
+            ("cmd", "2>nul del sk8r.toml/q"),
+            ("cmd", "erase sk8r.toml/f/q"),
+            ("cmd", "rd .git/s/q"),
+            ("cmd", "move sk8r.toml/y out.toml"),
+            ("cmd", "ren sk8r.toml/x out.toml"),
+            ("cmd", "del\u00a0sk8r.toml"),
+            ("cmd", "del\u3000sk8r.toml"),
+            ("cmd", "del\u2003sk8r.toml"),
+            ("cmd", "rd\u000b/s\u000c/q\u00a0.git"),
+            ("powershell", 'cmd /c "del sk8r.toml/q"'),
+            ("powershell", 'cmd /c "2>nul del sk8r.toml/q"'),
+            ("powershell", 'cmd /c "del\u00a0sk8r.toml"'),
+        ]
+        for shell, cmd in denied:
+            with self.subTest(shell=shell, cmd=cmd):
+                self.assertFalse(self._check(cmd, shell=shell)[0])
+        for ok in ("del build/out.txt", "del build/q", "2>nul del build/q"):
+            with self.subTest(ok=ok):
+                self.assertTrue(self._check(ok, shell="cmd")[0])
+
 
 if __name__ == "__main__":
     unittest.main()
