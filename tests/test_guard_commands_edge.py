@@ -223,6 +223,15 @@ class GuardCommandsEdgeTests(unittest.TestCase):
             with self.subTest(ok=ok):
                 self.assertTrue(self._check(ok, shell="cmd")[0])
 
+    def test_rg_pre_is_stopped_while_plain_searches_stay_allowed(self) -> None:
+        for shell in ("bash", "powershell"):
+            for bad in ("rg --pre rm x sk8r.toml", "rg --pre=rm x sk8r.toml", "rg -n --pre=sh x sk8r.toml"):
+                with self.subTest(shell=shell, bad=bad):
+                    self.assertFalse(self._check(bad, shell=shell)[0])
+            for ok in ('rg "rm -rf" src', "rg -- --pre src", "rg -- '--pre=rm' src"):
+                with self.subTest(shell=shell, ok=ok):
+                    self.assertTrue(self._check(ok, shell=shell)[0])
+
 
 if __name__ == "__main__":
     unittest.main()

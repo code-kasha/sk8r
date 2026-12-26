@@ -247,7 +247,19 @@ def unwrap_command(
     return words[idx:], None, chdir_seen
 
 
+def _has_rg_pre(args: list[str]) -> bool:
+    for arg in args:
+        if arg == "--":
+            return False
+        low = norm_ps_dash(arg).lower()
+        if low == "--pre" or low.startswith("--pre="):
+            return True
+    return False
+
+
 def check_unknown_command(name: str, args: list[str], *, powershell: bool) -> GuardDecision | None:
+    if name.lower() == "rg" and _has_rg_pre(args):
+        return unclear_decision("The preprocessor passed to `rg --pre` is not clear.")
     if name.lower() in (_PS_TEXT_CMDS if powershell else _BASH_TEXT_CMDS) or not args:
         return None
     del_names = _PS_ARG_DELETE_NAMES if powershell else _BASH_ARG_DELETE_NAMES
