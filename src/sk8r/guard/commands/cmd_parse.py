@@ -20,6 +20,7 @@ from sk8r.guard.commands.tokens import (
 )
 
 _CMD_OP_RE = re.compile(r"[0-9]?>>?(?:&[0-9])?|[0-9]?<[>&]?|&&|\|\||[&|()]")
+_CMD_DUP_REDIR_RE = re.compile(r"&[0-9]$")
 _CMD_SWITCH_RE = re.compile(r"^/(?:-?[A-Za-z]|a:[^/]*)$", re.IGNORECASE)
 _CMD_ENV_RE = re.compile(r"%([A-Za-z_][A-Za-z0-9_():.~=-]*)%")
 _CMD_DELAYED_RE = re.compile(r"![A-Za-z_][^!\n]*!")
@@ -28,6 +29,8 @@ _CMD_BUILTINS = frozenset({
     "del", "erase", "rd", "rmdir", "move", "ren", "rename",
     "cd", "chdir", "pushd", "popd", "cmd", "call", "set", "if", "for",
 })
+_CMD_STMT_SEPS = frozenset({"\n", "&&", "||", "|", "&", "(", ")"})
+_CMD_CTRL_PREFIXES = frozenset({"do", "else"})
 _CMD_PUNCT_SEP = frozenset(".+:[]")
 _CMD_ESCAPED = frozenset('&|<>()^"')
 _CMD_IF_UNARY = frozenset({"exist", "defined", "errorlevel", "cmdextversion"})
@@ -65,14 +68,27 @@ def _read_cmd_var(text: str, at: int) -> tuple[str, int]:
     return "%", at + 1
 
 
-def _in_cmd_builtin_stmt(tokens: list[Token], parts: list[str] | None, *, quoted: bool) -> bool:
+def _in_cmd_builtin_stmt(tokens: list[Token], parts: list[str] | None) -> bool:
     idx = len(tokens)
-    while idx > 0 and not (tokens[idx - 1].operator and tokens[idx - 1].text in ("\n", "&&", "||", "|", "&", "(", ")")):
+    while idx > 0 and not (tokens[idx - 1].operator and tokens[idx - 1].text in _CMD_STMT_SEPS):
         idx -= 1
-    if idx < len(tokens):
-        first = tokens[idx]
-        return not first.operator and not first.quoted and first.text.lower() in _CMD_BUILTINS
-    return parts is not None and not quoted and "".join(parts).lower() in _CMD_BUILTINS
+    while idx < len(tokens):
+        tok = tokens[idx]
+        if tok.operator:
+            idx += 1
+            if not _CMD_DUP_REDIR_RE.search(tok.text):
+                if idx < len(tokens) and not tokens[idx].operator:
+                    idx += 1
+                elif idx == len(tokens):
+                    return True
+            continue
+        if not tok.quoted and tok.text.lower() in _CMD_CTRL_PREFIXES:
+            idx += 1
+            continue
+        return tok.text.lower() in _CMD_BUILTINS
+    if parts is None:
+        return True
+    return "".join(parts).lower() in (_CMD_BUILTINS | _CMD_CTRL_PREFIXES)
 
 
 def tokenize_cmd(text: str) -> list[Token]:
@@ -134,7 +150,7 @@ def tokenize_cmd(text: str) -> list[Token]:
             finish()
             at += 1
         elif ch in ",;=":
-            if _in_cmd_builtin_stmt(tokens, parts, quoted=quoted):
+            if _in_cmd_builtin_stmt(tokens, parts):
                 finish()
             else:
                 add(ch)
