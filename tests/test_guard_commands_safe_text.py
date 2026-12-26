@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Pending review
+Reviewed by: Gemini Helium (High)
 Date: 2026-12-26
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -72,9 +72,13 @@ class GuardSafeTextCommandsTests(unittest.TestCase):
             "awk '/rm -rf/' a.md",
             '"rm -rf" -eq $name',
             '5 -ne 4',
+            "$name -eq 'rm -rf x'",
+            "(Get-Item x).Name -eq 'rm -rf x'",
+            "[string]$name -ne 'rm -rf x'",
         ]
         ps_denied = [
             "sed -ne 'e rm -rf .git' a.md",
+            ".\\sed.exe -ne 'e rm -rf .git' a.md",
             "sed 's/.*/rm -rf .git/e' a.md",
             "awk 'BEGIN { system(\"rm -rf .git\") }'",
             'pytest -o "rm -rf .git"',

@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6
-Reviewed by: Pending review
+Reviewed by: Gemini Helium (High)
 Date: 2026-12-26
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -17,16 +17,16 @@ _Step = tuple[int, str, bool]
 
 
 def _read_set(pattern: str, start: int) -> tuple[str, bool, int] | None:
-    pos, chars, negated = start + 1, "", False
+    pos, chars, negated, has_class = start + 1, "", False, False
     if pattern[pos : pos + 1] in ("!", "^"):
         negated, pos = True, pos + 1
     first = pos
     while pos < len(pattern):
         if pattern[pos] == "]" and pos > first:
-            return chars, negated, pos + 1
+            return ("", True, pos + 1) if has_class else (chars, negated, pos + 1)
         if pattern.startswith("[:", pos) and (end := pattern.find(":]", pos + 2)) >= 0:
-            closing = pattern.find("]", end + 2)
-            return None if closing < 0 else ("", True, closing + 1)
+            has_class, pos = True, end + 2
+            continue
         pos += pattern[pos] == "\\"
         low = pattern[pos : pos + 1]
         if pattern[pos + 1 : pos + 2] == "-" and pattern[pos + 2 : pos + 3] not in ("", "]"):
@@ -124,7 +124,7 @@ def clean_pattern(pattern: str) -> tuple[int, str]:
     up = 0
     for part in text.split("/"):
         if part == ".." and parts:
-            parts.pop()
+            parts = parts if parts == [parts[0]] and parts[0].endswith(":") else parts[:-1]
         elif part == "..":
             up += 1
         elif part not in ("", "."):

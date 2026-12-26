@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Pending review
+Reviewed by: Gemini Helium (High)
 Date: 2026-12-26
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -183,10 +183,8 @@ def _check_git_rm(
     parsed: _GitGlobal, states: list[tuple[handlers.CommandState, list[Path | None]]]
 ) -> GuardDecision | None:
     dry_run, from_file, raw_specs = _parse_dry_run_args(parsed.sub_args, _RM_SHORT_FLAGS, allow_from_file=True)
-    if dry_run:
-        return None
-    if from_file:
-        return unclear_decision("The paths passed to `git rm --pathspec-from-file` are not clear.")
+    if dry_run or from_file:
+        return None if dry_run else unclear_decision("The paths in `--pathspec-from-file` are not clear.")
     has_exclude, positives = False, []
     for raw in raw_specs:
         if UNKNOWN in raw:

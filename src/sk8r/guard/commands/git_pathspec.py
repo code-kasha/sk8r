@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Pending review
+Reviewed by: Gemini Helium (High)
 Date: 2026-12-26
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -18,6 +18,7 @@ from sk8r.guard.models import GuardDecision
 
 _VALID_MAGICS = frozenset({"", "top", "icase", "glob", "literal", "exclude"})
 _MAX_WORKTREES = 256
+_MAX_PATTERN_CHARS = 1000
 
 
 def parse_git_pathspec(
@@ -79,6 +80,8 @@ def check_git_pattern_in_cwd(
 ) -> GuardDecision | None:
     if cwd is None:
         return unclear_folder_decision(raw, shell=shell)
+    if len(pattern) > _MAX_PATTERN_CHARS:
+        return unclear_decision("The Git path pattern is too long to check safely.")
     is_absolute = pattern.startswith("/") or re.match(r"[A-Za-z]:[\\/]", pattern)
     up, cleaned = clean_pattern(pattern)
     parts = cleaned.split("/")
@@ -87,7 +90,7 @@ def check_git_pattern_in_cwd(
         folder = ("/" if pattern.startswith("/") else "") + "/".join(parts[:first]) + "/"
         if (start := context.normalize_shell_path(folder, shell=shell, cwd=cwd)) is None:
             return unclear_folder_decision(raw, shell=shell)
-        cwd, parts, first = start, parts[first:], 0
+        cwd, parts, first, up = start, parts[first:], 0, 0
     for _ in range(up):
         cwd = cwd.parent
     pattern = "/".join(parts)

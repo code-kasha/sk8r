@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Pending review
+Reviewed by: Gemini Helium (High)
 Date: 2026-12-26
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -103,6 +103,8 @@ class GuardGitCommandsTests(unittest.TestCase):
             "git rm '[[:lower:]]k8r.toml'",
             "git rm ':(icase)[[:lower:]]K8R.toml'",
             "git rm '[s-a]k8r.toml'",
+            "git rm '[[:digit:][:lower:]]k8r.toml'",
+            f"git rm 'build/{'?' * 2000}'",
             "git rm ':(icase)BUILD/../SK8R.TOML'",
             "git rm 'build/../*.toml'",
             "git -C sub rm '../*/settings.json'",
@@ -136,6 +138,7 @@ class GuardGitCommandsTests(unittest.TestCase):
             "git rm -r build ':!build/keep.txt'",
             "git rm 'build/*.txt'",
             "git rm 'build/[z-a].txt'",
+            "git rm 'build/[[:digit:][:lower:]].txt'",
             "git --config-env=user.name=WHO rm build/a.txt",
             "git status",
             "git commit -m 'rm -rf .git'",

@@ -36,6 +36,7 @@ MAX_COMMAND_CHARS = 1_000_000
 _UNKNOWN_NAME = "__sk8r_unknown__"
 _MAYBE_SEPS = frozenset({"||", "|", "|&"})
 _JOINING_SEPS = _MAYBE_SEPS | {"&&"}
+_PS_VALUE_STARTS = "0123456789$([@{-+!," + VARIABLE + UNKNOWN
 _SAFE_EVAL_CMDS = frozenset({
     "ssh-agent", "direnv", "brew", "pyenv", "rbenv", "nodenv", "starship", "zoxide", "fnm", "mise",
 })
@@ -169,7 +170,7 @@ def _eval_statement(
         issue := wrappers.check_unknown_command("$(...)", [n for t in tokens for n in t.nested], powershell=powershell)
     ):
         return issue, []
-    is_command = cmd_mode or state.called or (not tokens[0].quoted and tokens[0].text[:1].isalpha())
+    is_command = cmd_mode or state.called or not (tokens[0].quoted or tokens[0].text[:1] in _PS_VALUE_STARTS)
     compares = len(cmd_words) > 1 and norm_ps_dash(cmd_words[1]).lower() in ps_handlers.PS_COMPARISONS
     if powershell and compares and not is_command:
         return None, []
