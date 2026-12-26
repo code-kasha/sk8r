@@ -1,6 +1,6 @@
 """
 Written by: Claude Opus 5.6, Gemini 4 Neon
-Reviewed by: Gemini Helium (High), Claude Sonnet 5.6
+Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6, GPT-6.3 Astra, GPT-6.2 Sol, DeepSeek V4.1 Flash
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -8,6 +8,7 @@ Docs: src/sk8r/docs/code/guard.md
 from __future__ import annotations
 
 import tempfile
+import time
 import unittest
 from collections.abc import Iterator
 from itertools import product
@@ -252,6 +253,10 @@ class GuardCommandsMatrixTests(unittest.TestCase):
                 self.assertTrue(self._allowed(ok, "cmd"), f"Denied harmless cmd command: {ok!r}")
         self.assertTrue(self._allowed("cmd /c del /q %TEMP%\\sk8r_temp_junk_file", "powershell"))
         self.assertFalse(self._allowed('echo "a"^"b" && del sk8r.toml', "powershell"))
+        for padded in ("2>nul " * 1000 + "," * 2500, "echo " + "a " * 3900 + "," * 20000):
+            start = time.perf_counter()
+            self._allowed(padded, "cmd")
+            self.assertLess(time.perf_counter() - start, 0.5)
 
     def test_bash_locale_quotes_ansi_c_unicode_width_and_subshell_escapes(self) -> None:
         denied = [

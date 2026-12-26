@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: pending
+Reviewed by: Gemini Helium (High), GPT-6.3 Astra, Claude Opus 5.6, GPT-6.2 Sol, Claude Sonnet 5.6, DeepSeek V4.1 Flash
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -68,35 +68,14 @@ def _read_cmd_var(text: str, at: int) -> tuple[str, int]:
     return "%", at + 1
 
 
-def _in_cmd_builtin_stmt(tokens: list[Token], parts: list[str] | None) -> bool:
-    idx = len(tokens)
-    while idx > 0 and not (tokens[idx - 1].operator and tokens[idx - 1].text in _CMD_STMT_SEPS):
-        idx -= 1
-    while idx < len(tokens):
-        tok = tokens[idx]
-        if tok.operator:
-            idx += 1
-            if not _CMD_DUP_REDIR_RE.search(tok.text):
-                if idx < len(tokens) and not tokens[idx].operator:
-                    idx += 1
-                elif idx == len(tokens):
-                    return True
-            continue
-        if not tok.quoted and tok.text.lower() in _CMD_CTRL_PREFIXES:
-            idx += 1
-            continue
-        return tok.text.lower() in _CMD_BUILTINS
-    if parts is None:
-        return True
-    return "".join(parts).lower() in (_CMD_BUILTINS | _CMD_CTRL_PREFIXES)
-
-
 def tokenize_cmd(text: str) -> list[Token]:
     cleaned = text.replace(UNKNOWN, "").replace(VARIABLE, "").replace(DEFAULT_SEP, "").replace(REQUIRED, "")
     src = cleaned.replace("\r\n", "\n").replace("\r", "\n")
     tokens: list[Token] = []
     parts: list[str] | None = None
     word_len, quoted, in_quote, at = 0, False, False, 0
+    stmt_builtin: bool | None = None
+    expect_redir_target = False
 
     def add(piece: str, *, is_quoted: bool = False) -> None:
         nonlocal parts, word_len, quoted
@@ -109,10 +88,24 @@ def tokenize_cmd(text: str) -> list[Token]:
         quoted |= is_quoted
 
     def finish() -> None:
-        nonlocal parts, word_len, quoted
+        nonlocal parts, word_len, quoted, stmt_builtin, expect_redir_target
         if parts is not None:
-            tokens.append(Token("".join(parts), quoted=quoted))
+            tok = Token("".join(parts), quoted=quoted)
+            tokens.append(tok)
+            if expect_redir_target:
+                expect_redir_target = False
+            elif stmt_builtin is None and (tok.quoted or tok.text.lower() not in _CMD_CTRL_PREFIXES):
+                stmt_builtin = tok.text.lower() in _CMD_BUILTINS
             parts, word_len, quoted = None, 0, False
+
+    def push_op(op: str) -> None:
+        nonlocal stmt_builtin, expect_redir_target
+        finish()
+        tokens.append(Token(op, operator=True))
+        if op in _CMD_STMT_SEPS:
+            stmt_builtin, expect_redir_target = None, False
+        else:
+            expect_redir_target = not bool(_CMD_DUP_REDIR_RE.search(op))
 
     while at < len(src):
         ch = src[at]
@@ -135,13 +128,7 @@ def tokenize_cmd(text: str) -> list[Token]:
             at += 1
             if at < len(src) and src[at] == "\n":
                 at += 1
-            in_redir_target = (
-                bool(tokens)
-                and tokens[-1].operator
-                and tokens[-1].text not in _CMD_STMT_SEPS
-                and not _CMD_DUP_REDIR_RE.search(tokens[-1].text)
-            )
-            if at < len(src) and (src[at] in _CMD_ESCAPED or (in_redir_target and src[at] in " \t,;=")):
+            if at < len(src) and (src[at] in _CMD_ESCAPED or (expect_redir_target and src[at] in " \t,;=")):
                 add(src[at])
                 at += 1
             continue
@@ -149,14 +136,22 @@ def tokenize_cmd(text: str) -> list[Token]:
             at += 1
             continue
         if ch == "\n":
-            finish()
-            tokens.append(Token("\n", operator=True))
+            push_op("\n")
             at += 1
         elif ch in " \t":
             finish()
             at += 1
         elif ch in ",;=":
-            if _in_cmd_builtin_stmt(tokens, parts):
+            should_split = (
+                stmt_builtin
+                if stmt_builtin is not None
+                else (
+                    expect_redir_target
+                    or parts is None
+                    or "".join(parts).lower() in (_CMD_BUILTINS | _CMD_CTRL_PREFIXES)
+                )
+            )
+            if should_split:
                 finish()
             else:
                 add(ch)
@@ -166,8 +161,7 @@ def tokenize_cmd(text: str) -> list[Token]:
                 add(ch)
                 at += 1
             else:
-                finish()
-                tokens.append(Token(match[0], operator=True))
+                push_op(match[0])
                 at = match.end()
         elif ch == "/" and parts is not None and (
             (cur := "".join(parts)).lower() in _CMD_BUILTINS or cur.startswith("/")
