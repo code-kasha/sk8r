@@ -37,6 +37,7 @@ ENV_TEXT_RE = re.compile(r"-[i0v]*S|--split-string(?:=|$)")
 _CHDIR_FLAGS = {"sudo": ("-D", "--chdir"), "env": ("-C", "--chdir")}
 _CMD_RUN_RE = re.compile(r"//?[ck]")
 TIMEOUT_ARG_FLAGS = frozenset({"-s", "--signal", "-k", "--kill-after"})
+_START_ARG_FLAGS = frozenset({"/d", "/node", "/affinity", "/machine"})
 _XARGS_ARG_FLAGS = frozenset({
     "-I", "-n", "--max-args", "-P", "--max-procs", "-d", "--delimiter",
     "-L", "--max-lines", "-s", "--max-chars", "-a", "--arg-file", "-E", "-e", "-R", "--replace",
@@ -231,6 +232,19 @@ def unwrap_command(
         if low == "timeout":
             idx = _skip_flags(words, idx + 1, TIMEOUT_ARG_FLAGS)
             idx += 1 if idx < len(words) else 0
+            continue
+        if low == "start":
+            idx += 1
+            while idx < len(words):
+                cur = words[idx].lower()
+                if cur == "":
+                    idx += 1
+                elif cur.startswith("/"):
+                    norm = "/" + cur.lstrip("/")
+                    chdir_seen |= norm == "/d"
+                    idx += 2 if norm in _START_ARG_FLAGS else 1
+                else:
+                    break
             continue
         if low == "xargs":
             idx = _skip_flags(words, idx + 1, _XARGS_ARG_FLAGS)

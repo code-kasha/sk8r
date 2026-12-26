@@ -74,6 +74,20 @@ def _skip_timeout_flags(words: list[str], idx: int) -> int:
     return idx + (1 if idx < len(words) else 0)
 
 
+def _skip_start_flags(words: list[str], idx: int) -> int:
+    idx += 1
+    while idx < len(words):
+        cur = words[idx].lower()
+        if cur == "":
+            idx += 1
+        elif cur.startswith("/"):
+            norm = "/" + cur.lstrip("/")
+            idx += 2 if norm in ("/d", "/node", "/affinity", "/machine") else 1
+        else:
+            break
+    return idx
+
+
 def _scan_tokens(tokens: list[Token], *, shell: str, flag_unknown_cmd: bool, depth: int) -> bool:
     if depth >= 4:
         return True
@@ -155,6 +169,9 @@ def _scan_tokens(tokens: list[Token], *, shell: str, flag_unknown_cmd: bool, dep
                 continue
             if name == "timeout":
                 idx = _skip_timeout_flags(words, idx)
+                continue
+            if name == "start":
+                idx = _skip_start_flags(words, idx)
                 continue
             if (
                 not cmd_mode

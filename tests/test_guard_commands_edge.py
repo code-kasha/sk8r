@@ -245,6 +245,19 @@ class GuardCommandsEdgeTests(unittest.TestCase):
             with self.subTest(ok=ok):
                 self.assertTrue(self._check(ok, shell="bash")[0])
 
+    def test_start_wrapper_unwraps_inner_command(self) -> None:
+        for shell in ("bash", "cmd", "powershell"):
+            for bad in (
+                "start /b /wait cmd /c del sk8r.toml",
+                'start "" /b /wait cmd /c del,sk8r.toml',
+                "start /d .. /b /wait cmd /c rd /s /q repo",
+            ):
+                with self.subTest(shell=shell, bad=bad):
+                    self.assertFalse(self._check(bad, shell=shell)[0])
+            for ok in ("start /b /wait cmd /c del build/out.txt", "start https://example.com"):
+                with self.subTest(shell=shell, ok=ok):
+                    self.assertTrue(self._check(ok, shell=shell)[0])
+
 
 if __name__ == "__main__":
     unittest.main()
