@@ -11,7 +11,7 @@ from itertools import product
 from math import prod
 from pathlib import Path
 
-from sk8r.guard.commands import expand, handlers, ps_handlers, wrappers
+from sk8r.guard.commands import expand, git_handler, handlers, ps_handlers, wrappers
 from sk8r.guard.commands.tokens import VARIABLE, Token
 
 _FIRST_VALUE_COMMANDS = ps_handlers.PS_RENAME | {"trap"}
@@ -41,7 +41,10 @@ def split_script_values(
         choices.update({name: state.env[name] for name in names if len(state.env.get(name, ())) > 1})
         names_folder |= bool(names & {"PWD", "pwd"}) or (cmd_mode and "%cd%" in tok.text.lower())
     commands = {handlers.cmd_name(value, powershell=powershell) for value in seen}
-    reads_text = "env" in commands and any(wrappers.ENV_TEXT_RE.match(value) for value in seen)
+    reads_text = ("env" in commands and any(wrappers.ENV_TEXT_RE.match(value) for value in seen)) or (
+        bool(commands & git_handler.GIT_COMMANDS)
+        and any(v == "foreach" or v == "-x" or v.startswith("--exec") for v in seen)
+    )
     is_script = has_text and (reads_text or commands & handlers.SHELLS)
     if not has_choice or not (is_script or commands & _FIRST_VALUE_COMMANDS):
         return None

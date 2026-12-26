@@ -89,7 +89,7 @@ def _dispatch(
     if name in ("source", ".") and not powershell and wrappers.STDIN_FILES & set(args[:1]):
         return unclear_decision(f"Commands passed on standard input to `{name}` are not clear.")
     if name.lower() in git_handler.GIT_COMMANDS:
-        return git_handler.check_git(args, state)
+        return git_handler.check_git(args, state, eval_script_fn=_eval_script)
     if cmd_mode:
         if name in handlers.BASH_DELETE - handlers.CMD_DELETE:
             return handlers.check_targets([a for a in args if not a.startswith("-")], state)

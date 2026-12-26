@@ -7,10 +7,11 @@ Docs: src/sk8r/docs/code/guard.md
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from sk8r.guard.commands import context, git_pathspec, handlers
+from sk8r.guard.commands import context, git_exec, git_pathspec, handlers
 from sk8r.guard.commands.decisions import unclear_decision
 from sk8r.guard.commands.targets import GLOB_CHARS
 from sk8r.guard.commands.tokens import UNKNOWN
@@ -64,11 +65,9 @@ def _parse_git_global(args: list[str], state: handlers.CommandState | None) -> _
         if arg == "--":
             return None
         if arg in ("-C", "-c") or (len(arg) > 2 and arg[:2] in ("-C", "-c")):
-            flag = arg[:2]
-            val = arg[2:] if len(arg) > 2 else (args[idx + 1] if idx + 1 < len(args) else None)
+            flag, val = arg[:2], (arg[2:] if len(arg) > 2 else (args[idx + 1] if idx + 1 < len(args) else None))
             idx += 0 if len(arg) > 2 else int(val is not None)
-            if val is None:
-                unclear = True
+            unclear |= val is None
             if flag == "-C":
                 if val is None or UNKNOWN in val:
                     cwds, unclear = list[Path | None]([None]), True
@@ -272,20 +271,30 @@ def is_risky_git(args: list[str]) -> bool:
         return False
     if parsed.subcmd in ("rm", "mv"):
         return True
-    return parsed.subcmd == "worktree" and any(
-        a.lower() == "remove" for a in parsed.sub_args if not a.startswith("-")
-    )
+    if parsed.subcmd == "worktree":
+        return any(a.lower() == "remove" for a in parsed.sub_args if not a.startswith("-"))
+    scripts, _, unclear = git_exec.extract_git_exec_scripts(parsed.subcmd, parsed.sub_args)
+    return bool(scripts) or unclear
 
 
-def check_git(args: list[str], state: handlers.CommandState) -> GuardDecision | None:
+def check_git(
+    args: list[str],
+    state: handlers.CommandState,
+    *,
+    eval_script_fn: Callable[[str, handlers.CommandState, bool], GuardDecision | None] | None = None,
+) -> GuardDecision | None:
     parsed = _parse_git_global(args, state)
-    if parsed is None or parsed.subcmd not in ("rm", "mv", "worktree"):
+    if parsed is None or parsed.subcmd not in ("rm", "mv", "worktree", "submodule", "rebase"):
         return None
+    if parsed.subcmd in ("submodule", "rebase"):
+        scripts, _, unclear = git_exec.extract_git_exec_scripts(parsed.subcmd, parsed.sub_args)
+        if not scripts and not unclear:
+            return None
     states, err = _resolve_git_states(parsed, state)
     if err is not None:
         return err
-    if parsed.subcmd == "rm":
-        return _check_git_rm(parsed, states)
-    if parsed.subcmd == "mv":
-        return _check_git_mv(parsed, states)
-    return _check_git_worktree(parsed, states)
+    if parsed.subcmd in ("rm", "mv", "worktree"):
+        return _check_git_rm(parsed, states) if parsed.subcmd == "rm" else (
+            _check_git_mv(parsed, states) if parsed.subcmd == "mv" else _check_git_worktree(parsed, states)
+        )
+    return git_exec.check_git_exec(parsed.subcmd, parsed.sub_args, states, eval_script_fn)

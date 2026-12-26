@@ -182,6 +182,48 @@ class GuardGitCommandsTests(unittest.TestCase):
                     self.assertTrue(self._check(cmd))
             sub_run.assert_not_called()
 
+    def test_git_submodule_foreach_and_rebase_exec_check_nested_commands(self) -> None:
+        denied = [
+            "git submodule foreach 'rm -rf .git'",
+            "git submodule foreach --recursive 'rm -f ../sk8r.toml'",
+            "git submodule foreach -- 'git rm sk8r.toml'",
+            "git submodule foreach rm -rf .git",
+            "git.exe submodule foreach 'rm -rf .git'",
+            "git submodule foreach \"$unknown\"",
+            "git rebase -x 'rm -rf .git' main",
+            "git rebase --exec 'rm -f sk8r.toml' main",
+            "git rebase --exec='git rm sk8r.toml' main",
+            "git rebase -ix 'rm -rf .git' main",
+            "git rebase -x 'pytest' -x 'rm -rf .git' main",
+            "git -C build rebase -x 'rm -rf *' main",
+            "git rebase -x \"$unknown\" main",
+            "git rebase -x",
+            "if test -f x; then c='git status'; else c='rm -rf .git'; fi; git submodule foreach \"$c\"",
+            "if test -f x; then c='pytest'; else c='rm -rf .git'; fi; git rebase -x \"$c\" main",
+            "d=build; git rebase -x 'rm -rf \"$d\"/*' main",
+        ]
+        allowed = [
+            "git submodule foreach 'git status'",
+            "git submodule foreach --recursive 'echo $name'",
+            "git submodule status",
+            "git rebase -x 'pytest' main",
+            "git rebase --exec='rm -rf build' main",
+            "git rebase main",
+        ]
+        with mock.patch("subprocess.run") as sub_run:
+            for cmd in denied:
+                with self.subTest(denied=cmd):
+                    self.assertFalse(self._check(cmd))
+            for cmd in allowed:
+                with self.subTest(allowed=cmd):
+                    self.assertTrue(self._check(cmd))
+            for shell in ("powershell", "cmd"):
+                with self.subTest(shell=shell):
+                    self.assertFalse(self._check('git.exe submodule foreach "rm -rf .git"', shell=shell))
+                    self.assertFalse(self._check('git rebase -x "rm -rf .git" main', shell=shell))
+                    self.assertTrue(self._check('git submodule foreach "git status"', shell=shell))
+            sub_run.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
