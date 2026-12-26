@@ -1,0 +1,187 @@
+"""
+Written by: Gemini 4 Neon
+Reviewed by: Pending review
+Date: 2026-12-26
+Docs: src/sk8r/docs/code/guard.md
+"""
+
+from __future__ import annotations
+
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from sk8r.guard.commands import check_command
+from sk8r.trucks.shared.protected_files import GUARD_FILES, is_guard_path
+
+_POLICY = """schema_version = 1
+
+[project]
+name = "demo"
+kind = "code"
+
+[agents]
+lead = "lead"
+agreement = "AGENTS.md"
+
+[teammates.lead]
+model = "test-model"
+"""
+
+
+def _git(cwd: Path, *args: str) -> None:
+    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
+    subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
+
+
+def _repo(root: Path) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    _git(root, "init", "-q")
+    (root / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
+    (root / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
+    (root / "build").mkdir()
+    (root / "build" / "a.txt").write_text("a\n", encoding="utf-8")
+    (root / "sub").mkdir()
+    (root / "sub" / "note.txt").write_text("n\n", encoding="utf-8")
+    (root / ".claude").mkdir()
+    (root / ".claude" / "settings.json").write_text("{}\n", encoding="utf-8")
+    (root / "packages" / "app").mkdir(parents=True)
+    (root / "packages" / "app" / "opencode.json").write_text("{}\n", encoding="utf-8")
+    _git(root, "add", "sk8r.toml", "AGENTS.md")
+    _git(root, "commit", "-q", "-m", "init")
+    return root
+
+
+class GuardGitCommandsTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        self.repo = _repo(self.base / "repo")
+        self.other = _repo(self.base / "other")
+
+    def _check(self, command: str, *, shell: str = "bash", cwd: Path | None = None) -> bool:
+        return check_command(
+            command,
+            shell=shell,
+            cwd=self.repo if cwd is None else cwd,
+            project_root=self.repo,
+            protected_files=GUARD_FILES,
+            is_guard_path=is_guard_path,
+        ).allowed
+
+    def test_git_rm_stops_protected_and_unclear_targets_without_calling_git(self) -> None:
+        denied = [
+            "git rm sk8r.toml",
+            "git rm -f sk8r.toml",
+            "git rm --cached sk8r.toml",
+            "git rm --cached AGENTS.md",
+            "git rm -rf .",
+            "git rm -r .claude",
+            "git rm .claude/settings.json",
+            "git rm packages/app/opencode.json",
+            "git rm -r .git",
+            "git.exe rm -f sk8r.toml",
+            "git -c user.name=Test rm sk8r.toml",
+            "git -C sub rm ../sk8r.toml",
+            "git -Csub rm ../AGENTS.md",
+            "git -C ../other rm sk8r.toml",
+            "git -C ../other rm AGENTS.md",
+            "git --git-dir=.git --work-tree=. rm sk8r.toml",
+            "git --git-dir=../other/.git rm --cached sk8r.toml",
+            "git --git-dir /tmp/unknown-gitdir rm build/a.txt",
+            "git rm -- -n sk8r.toml",
+            "git rm -n --no-dry-run sk8r.toml",
+            "git rm --pathspec-from-file=paths.txt",
+            "git rm --pathspec-from-file -",
+            "git rm ':(top)sk8r.toml'",
+            "git rm ':/sk8r.toml'",
+            "git -C sub rm ':(top)AGENTS.md'",
+            "git rm ':(icase)SK8R.TOML'",
+            "git --icase-pathspecs rm AGENTS.MD",
+            "git rm '*.toml'",
+            "git rm '*.json'",
+            "git rm 'packages/*.json'",
+            "git rm '*'",
+            "git rm -r . ':!sk8r.toml'",
+            "git rm ':!build'",
+            "git rm ':(attr:text)build/a.txt'",
+            "git rm $unknown",
+            "xargs git rm",
+            "find . -exec git rm {} +",
+        ]
+        allowed = [
+            "git rm build/a.txt",
+            "git rm --cached build/a.txt",
+            "git rm -n sk8r.toml",
+            "git rm --dry-run -f sk8r.toml",
+            "git rm -rfn .",
+            "git rm -n --pathspec-from-file=paths.txt",
+            "git -C build rm a.txt",
+            "git rm -r build ':!build/keep.txt'",
+            "git rm 'build/*.txt'",
+            "git status",
+            "git commit -m 'rm -rf .git'",
+            "git reset --hard",
+            "git clean -fdx",
+        ]
+        with mock.patch("subprocess.run") as sub_run:
+            for cmd in denied:
+                with self.subTest(denied=cmd):
+                    self.assertFalse(self._check(cmd))
+            for cmd in allowed:
+                with self.subTest(allowed=cmd):
+                    self.assertTrue(self._check(cmd))
+            for shell in ("powershell", "cmd"):
+                with self.subTest(shell=shell):
+                    self.assertFalse(self._check("git.exe rm -f sk8r.toml", shell=shell))
+                    self.assertTrue(self._check("git.exe rm -n sk8r.toml", shell=shell))
+                    self.assertTrue(self._check("git rm build/a.txt", shell=shell))
+            sub_run.assert_not_called()
+
+    def test_git_mv_and_worktree_remove_protect_files_and_projects(self) -> None:
+        wt_sk8r = self.base / "wt-sk8r"
+        _git(self.repo, "worktree", "add", "-q", "-b", "wt-a", str(wt_sk8r))
+        wt_plain = self.base / "wt-plain"
+        wt_plain.mkdir()
+
+        denied = [
+            "git mv AGENTS.md old.md",
+            "git mv -f build/a.txt sk8r.toml",
+            "git mv .claude/settings.json build/",
+            "git mv -- -n sk8r.toml",
+            "git mv -n --no-dry-run sk8r.toml old.toml",
+            "git -C sub mv ../sk8r.toml old.toml",
+            "git.exe mv AGENTS.md old.md",
+            "git mv $unknown build/x.txt",
+            "git worktree remove .",
+            "git worktree remove --force .",
+            f"git worktree remove '{self.other.as_posix()}'",
+            f"git worktree remove --force '{wt_sk8r.as_posix()}'",
+            "git worktree remove wt-sk8r",
+            "git.exe worktree remove -f wt-sk8r",
+            "git worktree remove $unknown",
+        ]
+        allowed = [
+            "git mv build/a.txt build/b.txt",
+            "git mv -n AGENTS.md old.md",
+            "git mv --dry-run sk8r.toml old.toml",
+            "git mv -fn sk8r.toml old.toml",
+            "git -C build mv a.txt b.txt",
+            f"git worktree remove '{wt_plain.as_posix()}'",
+            "git worktree list",
+        ]
+        with mock.patch("subprocess.run") as sub_run:
+            for cmd in denied:
+                with self.subTest(denied=cmd):
+                    self.assertFalse(self._check(cmd))
+            for cmd in allowed:
+                with self.subTest(allowed=cmd):
+                    self.assertTrue(self._check(cmd))
+            sub_run.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

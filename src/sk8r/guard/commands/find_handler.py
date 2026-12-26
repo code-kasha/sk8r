@@ -12,7 +12,7 @@ import os
 from collections.abc import Callable
 from dataclasses import replace
 
-from sk8r.guard.commands import nested
+from sk8r.guard.commands import git_handler, nested
 from sk8r.guard.commands.context import is_ancestor, normalize_shell_path, same_path
 from sk8r.guard.commands.decisions import unclear_decision
 from sk8r.guard.commands.handlers import (
@@ -171,7 +171,12 @@ def check_find(
                     issue := dispatch_fn(inner, cmd_words[1:], exec_state, False, False, False)
                 ):
                     return issue
-                if deletes or inner in SHELLS or inner == "eval":
+                if (
+                    deletes
+                    or inner in SHELLS
+                    or inner == "eval"
+                    or (inner in git_handler.GIT_COMMANDS and git_handler.is_risky_git(cmd_words[1:]))
+                ):
                     destructive, first_action = True, (pos if first_action < 0 else first_action)
             pos = end
         pos += 1

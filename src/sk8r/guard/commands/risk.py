@@ -13,6 +13,7 @@ from sk8r.guard.commands import (
     cmd_parse,
     collect,
     find_handler,
+    git_handler,
     handlers,
     ps_handlers,
     statements,
@@ -148,6 +149,10 @@ def _scan_tokens(tokens: list[Token], *, shell: str, flag_unknown_cmd: bool, dep
                 break
             if name in direct:
                 return True
+            if name in git_handler.GIT_COMMANDS:
+                if git_handler.is_risky_git(rest):
+                    return True
+                break
             if name in handlers.SHELLS:
                 if _shell_arg_is_risky(name, rest, piped=was_piped, has_stdin=has_stdin, depth=depth):
                     return True

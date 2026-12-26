@@ -8,7 +8,7 @@ The read-only, zero-dependency engine is available through `sk8r guard check` an
 
 Passing `--model` checks membership. Passing `--path` checks the supplied project-relative path against policy. Callers checking a proposed agent write should supply both. The guard evaluates the path text. The code performing the write still needs to resolve the destination safely and enforce its own filesystem checks.
 
-**Layout:** Package (`guard/`) split into data shapes (`models.py`), Git baseline verification (`baseline.py`), the `policy/` subpackage (`policy/loader.py`, `policy/paths.py`, `policy/evaluate.py`), the client-independent command guard (`commands/tokens.py`, `commands/token_helpers.py`, `commands/cmd_parse.py`, `commands/statements.py`, `commands/context.py`, `commands/expand.py`, `commands/collect.py`, `commands/blocks.py`, `commands/child_env.py`, `commands/empty_values.py`, `commands/script_values.py`, `commands/resolve.py`, `commands/decisions.py`, `commands/nested.py`, `commands/targets.py`, `commands/handlers.py`, `commands/wrappers.py`, `commands/find_handler.py`, `commands/ps_handlers.py`, `commands/risk.py`, `commands/evaluate.py`), rule-file watch (`watch.py`), and curated re-exports (`__init__.py`).
+**Layout:** Package (`guard/`) split into data shapes (`models.py`), Git baseline verification (`baseline.py`), the `policy/` subpackage (`policy/loader.py`, `policy/paths.py`, `policy/evaluate.py`), the client-independent command guard (`commands/tokens.py`, `commands/token_helpers.py`, `commands/cmd_parse.py`, `commands/statements.py`, `commands/context.py`, `commands/expand.py`, `commands/collect.py`, `commands/blocks.py`, `commands/child_env.py`, `commands/empty_values.py`, `commands/script_values.py`, `commands/resolve.py`, `commands/decisions.py`, `commands/nested.py`, `commands/targets.py`, `commands/handlers.py`, `commands/wrappers.py`, `commands/find_handler.py`, `commands/git_handler.py`, `commands/git_pathspec.py`, `commands/ps_handlers.py`, `commands/risk.py`, `commands/evaluate.py`), rule-file watch (`watch.py`), and curated re-exports (`__init__.py`).
 
 ## Minimal runnable example
 
@@ -173,6 +173,12 @@ print(decision.allowed, decision.code, decision.reason)
 | `unwrap_command` | `commands/wrappers.py` | GUARD-D5 |
 | `check_unknown_command` | `commands/wrappers.py` | GUARD-D5 |
 | `check_find` | `commands/find_handler.py` | GUARD-D5 |
+| `GIT_COMMANDS` | `commands/git_handler.py` | GUARD-D9 |
+| `is_risky_git` | `commands/git_handler.py` | GUARD-D9 |
+| `check_git` | `commands/git_handler.py` | GUARD-D9 |
+| `parse_git_pathspec` | `commands/git_pathspec.py` | GUARD-D9 |
+| `check_git_pattern_in_cwd` | `commands/git_pathspec.py` | GUARD-D9 |
+| `matching_worktrees` | `commands/git_pathspec.py` | GUARD-D9 |
 | `PS_DELETE` | `commands/ps_handlers.py` | GUARD-D5 |
 | `PS_MOVE` | `commands/ps_handlers.py` | GUARD-D5 |
 | `PS_RENAME` | `commands/ps_handlers.py` | GUARD-D5 |
@@ -257,3 +263,10 @@ print(decision.allowed, decision.code, decision.reason)
 - **Chosen design:** Before a delete or move, the guard searches the target folder for a `sk8r.toml`, the nearest levels first. It does the same for every folder a wildcard matches. A pattern with `**` counts everything below that point. The check of `find` with a clean-up name uses the same search and the same limit. `[Tested: test_find_cleans_projects_with_large_package_folders]` Linked folders on Windows are followed once, because some delete commands follow them too. After `MAX_NESTED_ENTRIES` entries for one command, the guard isn't sure, so it says no. `[Tested: test_folder_that_holds_another_project_is_stopped_at_any_depth]` `[Tested: test_other_folders_can_still_be_deleted]` `[Tested: test_folder_too_large_to_search_is_stopped]` `[Tested: test_linked_folders_do_not_loop]`
 - **Ruled out:** Searching package folders (`PACKAGE_FOLDERS`, such as `node_modules` and `.venv`). They're large and deleted often, and people don't keep projects in them. `[Tested: test_package_folders_are_not_searched]`
 - **Limits & failure modes:** A project inside a package folder isn't found. Folders the guard can't read are skipped. The system temp folder isn't searched, unless the project itself is there.
+
+### GUARD-D9: Stop `git rm`, `git mv`, and `git worktree remove` on protected targets without calling Git
+
+- **Where:** `commands/git_handler.py` (`GIT_COMMANDS`, `is_risky_git`, `check_git`), `commands/git_pathspec.py` (`parse_git_pathspec`, `check_git_pattern_in_cwd`), wired from `evaluate.py`, `risk.py`, `find_handler.py`, and `wrappers.py`.
+- **Problem:** `git rm` (including `--cached`), `git mv`, and `git worktree remove` could delete or move `sk8r.toml`, the agreement, guard files, the project, its Git history, or another sk8r project without triggering `rm`/`mv` checks.
+- **Chosen design:** Handles `git` and `git.exe` across Bash, PowerShell, and `cmd` without spawning Git. Parses global options before the subcommand (`-C`, `-c`, `--git-dir`, `--work-tree`, `--literal-pathspecs`, `--glob-pathspecs`, `--icase-pathspecs`), inline `GIT_DIR`/`GIT_WORK_TREE`, combined flags, `--`, `--pathspec-from-file` (refused as unclear), and Git pathspec magic (`:(top)`, `:/`, `:!`, `:^`, `:(icase)`, `:(glob)`, `:(literal)`). Matches Git's default cross-directory `*` wildcards against protected files, guard files, and nested sk8r projects, and resolves `git worktree remove` short names directly from `.git/worktrees/*/gitdir`. Ordinary files and real dry runs (`-n`/`--dry-run` before `--`, not cancelled by `--no-dry-run`) stay allowed. `[Tested: test_git_rm_stops_protected_and_unclear_targets_without_calling_git]` `[Tested: test_git_mv_and_worktree_remove_protect_files_and_projects]`
+- **Ruled out:** Invoking `git` during a check, or stopping `git reset --hard`, `git clean`, `git checkout -- .`, `git restore`, `git switch -f`, `git stash drop`, `git branch -D`, and `git push --force` — sk8r protects the project's rules and repository, while unsaved work stays the person's to manage.

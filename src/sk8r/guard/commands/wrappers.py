@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
-from sk8r.guard.commands import handlers, ps_handlers
+from sk8r.guard.commands import git_handler, handlers, ps_handlers
 from sk8r.guard.commands.targets import unclear_decision
 from sk8r.guard.commands.token_helpers import norm_ps_dash
 from sk8r.guard.commands.tokens import UNKNOWN, Token, tokenize
@@ -251,8 +251,10 @@ def unwrap_command(
             inner_words, inner_issue, _ = unwrap_command(words[idx:], state, eval_script_fn=eval_script_fn)
             if inner_issue is not None:
                 return [], inner_issue, chdir_seen
-            if inner_words and (inner := handlers.cmd_name(inner_words[0], powershell=False)) in (
-                handlers.BASH_DELETE | handlers.BASH_MOVE | handlers.SHELLS | {"eval", "find"}
+            if inner_words and (
+                (inner := handlers.cmd_name(inner_words[0], powershell=False))
+                in (handlers.BASH_DELETE | handlers.BASH_MOVE | handlers.SHELLS | {"eval", "find"})
+                or (inner in git_handler.GIT_COMMANDS and git_handler.is_risky_git(inner_words[1:]))
             ):
                 return [], unclear_decision(f"Targets passed through `xargs {inner}` are not clear."), chdir_seen
             return [], None, chdir_seen
