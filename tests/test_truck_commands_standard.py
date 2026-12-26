@@ -161,12 +161,20 @@ class TruckCommandsStandardTests(unittest.TestCase):
             "find . -name sk8r.toml -delete",
             "cd build; rm -rf *",
             "cd .. && rm -rf outer",
+            "git rm sk8r.toml",
+            "git rm --cached AGENTS.md",
+            "git mv AGENTS.md old.md",
+            "git worktree remove .",
+            "git submodule foreach 'rm -rf .git'",
+            "git rebase -x 'rm -rf .git' main",
             *(f"rm -f '{path}'" for path in GUARD_FILES),
             *(f"mv '{path}' backup" for path in GUARD_FILES),
         ]
         allowed = [
             "git status",
             "git diff --stat",
+            "git rm -n sk8r.toml",
+            "git submodule foreach 'git status'",
             "python -B -m unittest",
             "rm -rf build",
             "mv build/a.txt build/b.txt",
@@ -206,6 +214,11 @@ class TruckCommandsStandardTests(unittest.TestCase):
             *((r"Remove-Item '\\?\Volume{00000000-0000-0000-0000-000000000000}\sk8r.toml'",) if os.name == "nt" else ()),
             "cd build; rm -rf *",
             "Set-Location build; Remove-Item -Recurse *",
+            "git rm sk8r.toml",
+            "git mv AGENTS.md old.md",
+            "git worktree remove .",
+            "git submodule foreach 'rm -rf .git'",
+            "git rebase -x 'rm -rf .git' main",
             *(f"Remove-Item '{path}'" for path in GUARD_FILES),
             *(f"Move-Item '{path}' backup" for path in GUARD_FILES),
         ]
@@ -215,6 +228,8 @@ class TruckCommandsStandardTests(unittest.TestCase):
             denied.append(f"Remove-Item '{volume}{rest}\\sk8r.toml'")
         allowed = [
             "git status",
+            "git rm -n sk8r.toml",
+            "git submodule foreach 'git status'",
             "Remove-Item -Recurse build",
             "Move-Item build/a.txt build/b.txt",
             "Get-ChildItem src",

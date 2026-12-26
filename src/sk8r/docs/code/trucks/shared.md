@@ -82,6 +82,7 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 | `ProjectFiles.doctor_notes` | `project_files.py` | TRUCK-D11 |
 | `ProjectFiles.broken` | `project_files.py` | TRUCK-D11 |
 | `ProjectFiles.tidy` | `project_files.py` | TRUCK-D11 |
+| `ProjectFiles.installed_hook_command` | `project_files.py` | TRUCK-D11 |
 | `ProjectFiles.plan_setup` | `project_files.py` | TRUCK-D11 |
 | `ProjectFiles.check_setup` | `project_files.py` | TRUCK-D11 |
 | `ProjectFiles.extension` | `project_files.py` | TRUCK-D11 |

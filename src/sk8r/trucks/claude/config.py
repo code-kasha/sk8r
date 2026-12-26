@@ -21,6 +21,85 @@ WRITE_TOOL_MATCHER = "Write|Edit|NotebookEdit"
 SHELL_TOOL_MATCHER = "Bash|PowerShell"
 BASH_COMMAND_FILTERS = (
     "Bash(rm *)",
+    "Bash(rm.exe *)",
+    "Bash(*/rm *)",
+    "Bash(mv *)",
+    "Bash(mv.exe *)",
+    "Bash(*/mv *)",
+    "Bash(rmdir *)",
+    "Bash(unlink *)",
+    "Bash(shred *)",
+    "Bash(cmd *)",
+    "Bash(cmd.exe *)",
+    "Bash(bash *)",
+    "Bash(bash.exe *)",
+    "Bash(sh *)",
+    "Bash(sh.exe *)",
+    "Bash(dash *)",
+    "Bash(zsh *)",
+    "Bash(eval *)",
+    "Bash(trap *)",
+    "Bash(pwsh *)",
+    "Bash(pwsh.exe *)",
+    "Bash(powershell *)",
+    "Bash(powershell.exe *)",
+    "Bash(find *-delete*)",
+    "Bash(find *-exec*)",
+    "Bash(find *-ok*)",
+    "Bash(rg* --pre*)",
+    "Bash(start *)",
+    "Bash(sudo *)",
+    "Bash(env *)",
+    "Bash(xargs *)",
+    "Bash(exec *)",
+    "Bash(ionice *)",
+    "Bash(source /dev/*)",
+    "Bash(. /dev/*)",
+    "Bash(source /proc/self/fd/0*)",
+    "Bash(. /proc/self/fd/0*)",
+    "Bash(git* rm *)",
+    "Bash(git* mv *)",
+    "Bash(git* worktree* remove *)",
+    "Bash(git* submodule* foreach *)",
+    "Bash(git* rebase* -*x*)",
+    "Bash(git* rebase* --exec*)",
+    "Bash(git* alias.*)",
+    "Bash(gh alias *)",
+    "Bash(gh.exe alias *)",
+)
+POWERSHELL_COMMAND_FILTERS = (
+    "PowerShell(Remove-Item *)",
+    "PowerShell(rm.exe *)",
+    "PowerShell(Move-Item *)",
+    "PowerShell(mv.exe *)",
+    "PowerShell(Rename-Item *)",
+    "PowerShell(Invoke-Expression *)",
+    "PowerShell(pwsh *)",
+    "PowerShell(pwsh.exe *)",
+    "PowerShell(powershell *)",
+    "PowerShell(powershell.exe *)",
+    "PowerShell(cmd *)",
+    "PowerShell(cmd.exe *)",
+    "PowerShell(bash *)",
+    "PowerShell(bash.exe *)",
+    "PowerShell(sh *)",
+    "PowerShell(sh.exe *)",
+    "PowerShell(rg* --pre*)",
+    "PowerShell(Start-Process *)",
+    "PowerShell(start *)",
+    "PowerShell(sudo *)",
+    "PowerShell(git* rm *)",
+    "PowerShell(git* mv *)",
+    "PowerShell(git* worktree* remove *)",
+    "PowerShell(git* submodule* foreach *)",
+    "PowerShell(git* rebase* -*x*)",
+    "PowerShell(git* rebase* --exec*)",
+    "PowerShell(git* alias.*)",
+    "PowerShell(gh alias *)",
+    "PowerShell(gh.exe alias *)",
+)
+_LEGACY_0_6_BASH_FILTERS = (
+    "Bash(rm *)",
     "Bash(*/rm *)",
     "Bash(mv *)",
     "Bash(*/mv *)",
@@ -36,7 +115,7 @@ BASH_COMMAND_FILTERS = (
     "Bash(find *-delete*)",
     "Bash(find *-exec*)",
 )
-POWERSHELL_COMMAND_FILTERS = (
+_LEGACY_0_6_POWERSHELL_FILTERS = (
     "PowerShell(Remove-Item *)",
     "PowerShell(Move-Item *)",
     "PowerShell(Rename-Item *)",
@@ -73,7 +152,9 @@ def _base_handler() -> dict[str, Any]:
     }
 
 
-def expected_groups() -> dict[str, list[dict[str, Any]]]:
+def _groups_for_filters(
+    bash_filters: tuple[str, ...], ps_filters: tuple[str, ...]
+) -> dict[str, list[dict[str, Any]]]:
     handler = _base_handler()
     post_group = {
         "matcher": SHELL_TOOL_MATCHER,
@@ -87,13 +168,11 @@ def expected_groups() -> dict[str, list[dict[str, Any]]]:
             },
             {
                 "matcher": "Bash",
-                "hooks": [{**handler, "if": pattern, "onFailure": "block"} for pattern in BASH_COMMAND_FILTERS],
+                "hooks": [{**handler, "if": pattern, "onFailure": "block"} for pattern in bash_filters],
             },
             {
                 "matcher": "PowerShell",
-                "hooks": [
-                    {**handler, "if": pattern, "onFailure": "block"} for pattern in POWERSHELL_COMMAND_FILTERS
-                ],
+                "hooks": [{**handler, "if": pattern, "onFailure": "block"} for pattern in ps_filters],
             },
         ],
         "PostToolUse": [dict(post_group)],
@@ -102,8 +181,21 @@ def expected_groups() -> dict[str, list[dict[str, Any]]]:
     }
 
 
+def expected_groups() -> dict[str, list[dict[str, Any]]]:
+    return _groups_for_filters(BASH_COMMAND_FILTERS, POWERSHELL_COMMAND_FILTERS)
+
+
 def parse_settings(raw: bytes, source: str = SETTINGS_PATH) -> dict[str, Any]:
     return parse_json_file(raw, source)
+
+
+def _matches_groups(owned: dict[str, list[dict[str, Any]]], target: dict[str, list[dict[str, Any]]]) -> bool:
+    return (
+        owned.get("PreToolUse") == target["PreToolUse"]
+        and owned.get("PostToolUse") == target["PostToolUse"]
+        and owned.get("PostToolUseFailure") == target["PostToolUseFailure"]
+        and owned.get("SessionStart") == target["SessionStart"]
+    )
 
 
 def guard_state(settings: bytes | None) -> str:
@@ -111,13 +203,11 @@ def guard_state(settings: bytes | None) -> str:
     if not owned:
         return "missing"
     expected = expected_groups()
-    if (
-        owned.get("PreToolUse") == expected["PreToolUse"]
-        and owned.get("PostToolUse") == expected["PostToolUse"]
-        and owned.get("PostToolUseFailure") == expected["PostToolUseFailure"]
-        and owned.get("SessionStart") == expected["SessionStart"]
-    ):
+    if _matches_groups(owned, expected):
         return "ready"
+    legacy_0_6 = _groups_for_filters(_LEGACY_0_6_BASH_FILTERS, _LEGACY_0_6_POWERSHELL_FILTERS)
+    if _matches_groups(owned, legacy_0_6):
+        return "outdated"
     legacy_pre = [expected["PreToolUse"][0]]
     if (
         owned.get("PreToolUse") == legacy_pre

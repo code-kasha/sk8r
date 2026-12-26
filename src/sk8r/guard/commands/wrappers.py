@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
-from sk8r.guard.commands import handlers, ps_handlers
+from sk8r.guard.commands import git_handler, handlers, ps_handlers, safe_text
 from sk8r.guard.commands.targets import unclear_decision
 from sk8r.guard.commands.token_helpers import norm_ps_dash
 from sk8r.guard.commands.tokens import UNKNOWN, Token, tokenize
@@ -47,7 +47,7 @@ _PS_VALUE_FLAGS = frozenset({
     "-outputformat", "-configurationname", "-settingsfile", "-file", "-f",
 })
 _BASH_TEXT_CMDS = frozenset({
-    "echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "ack", "git", "gh", "cat",
+    "echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "ack", "git", "cat",
     "head", "tail", "less", "more", "wc", "sort", "uniq", "tr", "cut", "tee",
     "test", "[", "[[", "true", "false", ":", "mkdir", "touch", "ls", "stat", "file",
     "pwd", "dirname", "basename", "realpath", "readlink", "which", "type", "date",
@@ -60,7 +60,7 @@ _PS_TEXT_CMDS = frozenset({
     "gc", "get-childitem", "gci", "dir", "ls", "get-item", "gi", "test-path",
     "join-path", "split-path", "resolve-path", "select-object", "select",
     "where-object", "where", "format-table", "format-list", "new-item", "ni",
-    "mkdir", "md", "git", "rg", "grep", "egrep", "fgrep", "ag", "ack",
+    "mkdir", "md", "git", "printf", "rg", "grep", "egrep", "fgrep", "ag", "ack",
 })
 _BASH_ARG_DELETE_NAMES = handlers.BASH_DELETE | handlers.BASH_MOVE | frozenset({
     "remove-item", "move-item", "rename-item",
@@ -251,8 +251,10 @@ def unwrap_command(
             inner_words, inner_issue, _ = unwrap_command(words[idx:], state, eval_script_fn=eval_script_fn)
             if inner_issue is not None:
                 return [], inner_issue, chdir_seen
-            if inner_words and (inner := handlers.cmd_name(inner_words[0], powershell=False)) in (
-                handlers.BASH_DELETE | handlers.BASH_MOVE | handlers.SHELLS | {"eval", "find"}
+            if inner_words and (
+                (inner := handlers.cmd_name(inner_words[0], powershell=False))
+                in (handlers.BASH_DELETE | handlers.BASH_MOVE | handlers.SHELLS | {"eval", "find"})
+                or (inner in git_handler.GIT_COMMANDS and git_handler.is_risky_git(inner_words[1:]))
             ):
                 return [], unclear_decision(f"Targets passed through `xargs {inner}` are not clear."), chdir_seen
             return [], None, chdir_seen
@@ -276,9 +278,13 @@ def check_unknown_command(name: str, args: list[str], *, powershell: bool) -> Gu
         return unclear_decision("The preprocessor passed to `rg --pre` is not clear.")
     if name.lower() in (_PS_TEXT_CMDS if powershell else _BASH_TEXT_CMDS) or not args:
         return None
+    if name.lower() in safe_text.GH_COMMANDS and args[0].lower() == "alias" and "-" in args:
+        return unclear_decision("The nickname that `gh alias` reads from another command is not clear.")
+    filtered = safe_text.filter_safe_text_args(name, args, powershell=powershell)
+    check_args = args if filtered is None else filtered
     del_names = _PS_ARG_DELETE_NAMES if powershell else _BASH_ARG_DELETE_NAMES
     pattern = _PS_QUOTED_DELETE_RE if powershell else _BASH_QUOTED_DELETE_RE
-    for arg in args:
+    for arg in check_args:
         if handlers.cmd_name(arg, powershell=powershell).lower() in del_names or (
             any(ch in arg for ch in " \t\n;&|()")
             and (pattern.search(arg) or _FIND_DESTRUCTIVE_RE.search(arg))

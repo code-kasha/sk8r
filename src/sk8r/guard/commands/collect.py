@@ -29,6 +29,7 @@ from sk8r.guard.commands.tokens import DEFAULT_SEP, UNKNOWN, VARIABLE, Token, to
 CD_COMMANDS = frozenset({"cd", "chdir", "set-location", "sl", "pushd", "push-location"})
 _TAINT_BUILTINS = frozenset({"read", "mapfile", "readarray", "unset", "getopts"})
 _DECL_BUILTINS = frozenset({"export", "readonly", "local", "typeset", "declare"})
+_CMD_GIT_SET_RE = re.compile(r"(?i)(git_\w+)[= ]?(.*)", re.DOTALL)
 EXPORTING_COMMANDS = frozenset({"export", "declare", "typeset", "local", "set"})
 BASH_ASSIGN_BUILTINS = _TAINT_BUILTINS | _DECL_BUILTINS
 _SAME_SHELL_WRAPPERS = frozenset({"command", "builtin", "time", "exec"})
@@ -258,6 +259,8 @@ def collect_env_and_cwds(
                         tainted.add(cm.group(1))
                     elif tricky and a.isidentifier():
                         tainted.add(a)
+            elif cmd_mode and name == "set" and (git_value := _CMD_GIT_SET_RE.match(" ".join(args))):
+                _add(f"env:{git_value[1].lower()}", git_value[2])
             elif powershell and name in _PS_VAR_BUILTINS:
                 unsure.add("values")
             elif (

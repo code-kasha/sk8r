@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini Helium (High), Claude Opus 5.6
+Reviewed by: Gemini Helium (High), Claude Opus 5.6, GPT-6.2 Sol
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/antigravity.md
 """
@@ -11,6 +11,7 @@ import io
 import json
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from typing import Any
@@ -142,25 +143,24 @@ class AntigravityCommandsTests(unittest.TestCase):
         _git(self.repo, "add", "sk8r.toml")
         _git(self.repo, "commit", "-q", "--allow-empty", "-m", "setup")
 
-        legacy_hooks = {
-            "sk8r": {
-                "PreToolUse": [
-                    {
-                        "matcher": "write_file|edit_file|replace_file_content|multi_replace_file_content|write_to_file",
-                        "hooks": [{"type": "command", "command": "sk8r-antigravity-hook", "timeout": 15}],
-                    }
-                ],
-                "SessionStart": [{"type": "command", "command": "sk8r-antigravity-hook", "timeout": 15}],
-            }
-        }
         hooks_path = self.repo / PLUGIN_HOOKS_REL
-        hooks_path.write_text(json.dumps(legacy_hooks, indent=2) + "\n", encoding="utf-8")
-
-        with mock.patch.object(AntigravityTruck, "_check_program", return_value=None):
-            findings = [f for f in project.doctor.run(quick=False).findings if f.code == "antigravity.plugin"]
-        self.assertEqual(len(findings), 1)
-        self.assertEqual(findings[0].group, "tidy")
-        self.assertIn("older version", findings[0].summary)
+        for command in ("sk8r-antigravity-hook", "sk8r-agy-hook"):
+            handler = {"type": "command", "command": command, "timeout": 15}
+            matcher = "write_file|edit_file|replace_file_content|multi_replace_file_content|write_to_file"
+            legacy_hooks = {
+                "sk8r": {"PreToolUse": [{"matcher": matcher, "hooks": [handler]}], "SessionStart": [handler]}
+            }
+            hooks_path.write_text(json.dumps(legacy_hooks, indent=2) + "\n", encoding="utf-8")
+            with self.subTest(command=command), mock.patch.object(AntigravityTruck, "_check_program", return_value=None):
+                findings = [f for f in project.doctor.run(quick=False).findings if f.code == "antigravity.plugin"]
+                self.assertEqual([f.group for f in findings], ["tidy"])
+                self.assertIn("older version", findings[0].summary)
+            with self.subTest(missing=command), mock.patch(
+                "sk8r.trucks.shared.project_files.find_program", return_value=None, create=True
+            ):
+                findings = [f for f in project.doctor.run(quick=False).findings if f.code == "antigravity.plugin"]
+                self.assertEqual([f.group for f in findings], ["broken"])
+                self.assertIn(f"`{command}` is not on PATH", findings[0].summary)
 
         upgrade = project.setup.plan_setup(mode="project")
         project.setup.apply_setup(upgrade, confirmed=True)
@@ -170,6 +170,11 @@ class AntigravityCommandsTests(unittest.TestCase):
         self.assertIn("PostInvocation", installed["sk8r"])
         with mock.patch.object(AntigravityTruck, "_check_program", return_value=None):
             self.assertEqual([f for f in project.doctor.run(quick=False).findings if f.code == "antigravity.plugin"], [])
+
+    def test_the_old_hook_name_still_starts_the_guard(self) -> None:
+        scripts = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
+        names = scripts["project"]["scripts"]
+        self.assertEqual(names["sk8r-agy-hook"], names["sk8r-antigravity-hook"])
 
 
 if __name__ == "__main__":
