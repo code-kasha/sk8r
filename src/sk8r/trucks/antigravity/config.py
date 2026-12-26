@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini Helium (High)
+Reviewed by: Gemini Helium (High), GPT-6.2 Sol
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/antigravity.md
 """
@@ -20,6 +20,7 @@ WRITE_TOOL_MATCHER = (
 )
 SHELL_TOOL_MATCHER = "run_command"
 HOOK_TIMEOUT_SECONDS = 15
+OLD_HOOK_COMMAND = "sk8r-agy-hook"
 LEGACY_HOOKS_HASHES = (
     "eb9bb43ef46ba12c45076991099b1b3023a6c0bb81c1382f9e3b49b0ade884d3",
     "28cd960758aaadbc6efa99238eaa1aa6a09406a41fc746e5795c7a81ce664ac5",

@@ -143,6 +143,10 @@ class ProjectFiles(BaseTruck):
             ),
         )
 
+    def installed_hook_command(self, _root: Path) -> str:
+        """The program that the installed files start. Override it when an older setup starts another name."""
+        return self.hook_command
+
     def _own_files(self) -> tuple[str, ...]:
         return tuple(file.path for file in self.files)
 
@@ -177,7 +181,7 @@ class ProjectFiles(BaseTruck):
     def _check_program(self, root: Path) -> dict[str, str] | None:
         mod = sys.modules[__name__]
         subproc = mod.subprocess
-        command, path = self.hook_command, self.files[0].path
+        command, path = self.installed_hook_command(root), self.files[0].path
         hint = f"Install sk8r so `{command} --check` works in the shell that starts {self.title}."
         program = mod.find_program(command, project=root)
         if program is None:

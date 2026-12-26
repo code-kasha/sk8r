@@ -32,6 +32,7 @@ print(connection.run_command("antigravity-info", ()))
 | `WRITE_TOOL_MATCHER` | `config.py` | AGY-D3 |
 | `SHELL_TOOL_MATCHER` | `config.py` | AGY-D8 |
 | `LEGACY_HOOKS_HASHES` | `config.py` | AGY-D8 |
+| `OLD_HOOK_COMMAND` | `config.py` | AGY-D8 |
 | `HOOK_TIMEOUT_SECONDS` | `config.py` | AGY-D4 |
 | `SKILL_MARKDOWN` | `config.py` | AGY-D1 |
 | `render_plugin_manifest` | `config.py` | AGY-D1 |
@@ -43,6 +44,7 @@ print(connection.run_command("antigravity-info", ()))
 | `extract_command_line` | `payload.py` | AGY-D8 |
 | `AntigravityTruck` | `truck.py` | AGY-D1, AGY-D2, AGY-D3, AGY-D7, AGY-D8 |
 | `AntigravityTruck.read_event` | `truck.py` | AGY-D3, AGY-D4, AGY-D6, AGY-D8 |
+| `AntigravityTruck.installed_hook_command` | `truck.py` | AGY-D8 |
 | `AntigravityTruck.session_root` | `truck.py` | AGY-D4 |
 | `AntigravityTruck.edited_files` | `truck.py` | AGY-D2 |
 | `AntigravityTruck.model_names` | `truck.py` | AGY-D2 |
@@ -129,7 +131,7 @@ print(connection.run_command("antigravity-info", ()))
   - **Shell language per OS:** `command_shell()` returns `"powershell"` on Windows (`sys.platform == "win32"`) and `"bash"` on Linux and macOS. Antigravity's runtime tool spec and 1,900 observed Windows calls use `pwsh` on Windows, while Linux and macOS run the user's POSIX shell (`bash`/`zsh`). Using the OS shell avoids false positives from parsing PowerShell syntax as Bash.
   - **Rule-change notices via `PostInvocation`:** Per bundled Antigravity hook docs (`~/.gemini/antigravity-cli/builtin/skills/agy-customizations/docs/hooks.md`), `PostToolUse` only supports `overwriteResult` (which would replace the command's output), whereas `PostInvocation` accepts `injectSteps: [{"systemMessage": {"systemMessage": note}}]` without touching tool output.
   - **Clean upgrade from write-only plugins:** `LEGACY_HOOKS_HASHES` carries the LF SHA-256 of the pre-command-guard `hooks.json` so Doctor reports untouched earlier installs as `"from an older version"` (`tidy`) instead of `broken`, and setup updates them cleanly.
-  - **The old name keeps working:** plugins from 0.4.0 to 0.5.0 start `sk8r-agy-hook`. 0.6.0 removed that name, so Antigravity edited without a guard until setup ran again. The name is back and starts the same hook. Those plugins check file edits; delete and move commands are checked after setup. `[Tested: test_the_old_hook_name_still_starts_the_guard]`
+  - **The old name keeps working:** plugins from 0.4.0 to 0.5.0 start `sk8r-agy-hook`. 0.6.0 removed that name, so Antigravity edited without a guard until setup ran again. The name is back and starts the same hook. Those plugins check file edits; delete and move commands are checked after setup. Doctor tests the program that the installed plugin starts (`installed_hook_command`), so a missing old name counts as broken. `[Tested: test_the_old_hook_name_still_starts_the_guard]`
   - `[Tested: test_antigravity_checks_run_command_with_cwd_and_os_shell]` `[Tested: test_antigravity_post_invocation_notices_rule_changes_without_overwrite]` `[Tested: test_antigravity_legacy_hooks_report_outdated_and_upgrade_cleanly]` `[Tested: test_every_truck_matches_on_bash_commands_on_linux]` `[Tested: test_every_truck_matches_on_powershell_commands_on_windows]` `[Tested: test_every_truck_delivers_rule_change_notes_without_replacing_output]`
 - **Ruled out:** `PostToolUse` with `overwriteResult`, or running dual-shell parsing on Windows when Antigravity runs PowerShell.
 - **Limits & failure modes:** Antigravity `PreToolUse` supports tool-name matchers only (no argument filter), so every `run_command` pays one hook start (~324 ms median on Windows). `PostInvocation` has no matcher and fires once per model turn (~331 ms median on Windows). When `sk8r-antigravity-hook` cannot start, Antigravity lets both file edits and delete/move commands through.

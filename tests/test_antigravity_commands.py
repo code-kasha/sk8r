@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini Helium (High), Claude Opus 5.6
+Reviewed by: Gemini Helium (High), Claude Opus 5.6, GPT-6.2 Sol
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/antigravity.md
 """
@@ -155,6 +155,12 @@ class AntigravityCommandsTests(unittest.TestCase):
                 findings = [f for f in project.doctor.run(quick=False).findings if f.code == "antigravity.plugin"]
                 self.assertEqual([f.group for f in findings], ["tidy"])
                 self.assertIn("older version", findings[0].summary)
+            with self.subTest(missing=command), mock.patch(
+                "sk8r.trucks.shared.project_files.find_program", return_value=None, create=True
+            ):
+                findings = [f for f in project.doctor.run(quick=False).findings if f.code == "antigravity.plugin"]
+                self.assertEqual([f.group for f in findings], ["broken"])
+                self.assertIn(f"`{command}` is not on PATH", findings[0].summary)
 
         upgrade = project.setup.plan_setup(mode="project")
         project.setup.apply_setup(upgrade, confirmed=True)
