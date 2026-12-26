@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
+Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6, GPT-6.3 Astra, GPT-6.2 Sol, DeepSeek V4.1 Flash
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/guard.md
 """
@@ -81,8 +81,7 @@ def _dispatch(
             return unclear_decision(f"The command passed to `{name}` is encoded or not clear.")
         is_cmd = inner_shell == "cmd"
         sub = handlers.clone_state(
-            state, "powershell" if is_cmd else inner_shell,
-            cwds=[None] if chdir_seen else state.cwds,
+            state, "powershell" if is_cmd else inner_shell, cwds=[None] if chdir_seen else state.cwds
         )
         sub.env = child_env.child_env(state, inner_shell)
         sub.exported = dict.fromkeys(sub.env, True)

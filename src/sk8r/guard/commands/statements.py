@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
+Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6, GPT-6.3 Astra, GPT-6.2 Sol, DeepSeek V4.1 Flash
 Date: 2026-12-24
 Docs: src/sk8r/docs/code/guard.md
 """
