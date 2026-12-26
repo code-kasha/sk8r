@@ -32,6 +32,7 @@ Issues = "https://github.com/code-kasha/sk8r/issues"
 
 [project.scripts]
 sk8r = "sk8r.cli:main"
+sk8r-agy-hook = "sk8r.trucks.antigravity.hook:main"
 sk8r-antigravity-hook = "sk8r.trucks.antigravity.hook:main"
 sk8r-claude-hook = "sk8r.trucks.claude.hook:main"
 sk8r-codex-hook = "sk8r.trucks.codex.hook:main"
