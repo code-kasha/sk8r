@@ -232,6 +232,19 @@ class GuardCommandsEdgeTests(unittest.TestCase):
                 with self.subTest(shell=shell, ok=ok):
                     self.assertTrue(self._check(ok, shell=shell)[0])
 
+    def test_bash_leading_redirect_preserves_cd_and_command(self) -> None:
+        for bad in (
+            ">/dev/null cd .. && rm -rf repo",
+            "2>/dev/null cd .. && rm -rf repo",
+            ">/dev/null rm -rf .git",
+            "echo ok && >/dev/null rm -rf .git",
+        ):
+            with self.subTest(bad=bad):
+                self.assertFalse(self._check(bad, shell="bash")[0])
+        for ok in (">/dev/null", ">/dev/null rm -rf build", "echo ok && >/dev/null rm -rf build"):
+            with self.subTest(ok=ok):
+                self.assertTrue(self._check(ok, shell="bash")[0])
+
 
 if __name__ == "__main__":
     unittest.main()

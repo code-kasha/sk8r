@@ -48,7 +48,7 @@ def single_nested_parts(val: str, nested: tuple[str, ...]) -> list[str]:
     return [t.text for t in tokenize(nested[0], powershell=False) if not t.operator]
 
 
-def _reorder_cmd_redirects(stmt: list[Token]) -> list[Token]:
+def _reorder_redirects(stmt: list[Token]) -> list[Token]:
     words: list[Token] = []
     redirs: list[Token] = []
     idx = 0
@@ -57,7 +57,8 @@ def _reorder_cmd_redirects(stmt: list[Token]) -> list[Token]:
         if tok.operator:
             redirs.append(tok)
             idx += 1
-            if not _CMD_DUP_REDIR_RE.search(tok.text) and idx < len(stmt) and not stmt[idx].operator:
+            takes_target = tok.text not in ("<<", "<<-") and not _CMD_DUP_REDIR_RE.search(tok.text)
+            if takes_target and idx < len(stmt) and not stmt[idx].operator:
                 redirs.append(stmt[idx])
                 idx += 1
         else:
@@ -69,10 +70,11 @@ def _reorder_cmd_redirects(stmt: list[Token]) -> list[Token]:
 def iter_statements(tokens: list[Token], *, powershell: bool, cmd_mode: bool = False) -> list[Statement]:
     seps = _CMD_SEPS if cmd_mode else (_PS_SEPS if powershell else _BASH_SEPS)
     prefixes = () if cmd_mode else (_PS_PREFIXES if powershell else _BASH_PREFIXES)
+    keep_redirs = cmd_mode or not powershell
     items: list[Statement] = []
     idx = 0
     while idx < len(tokens):
-        if tokens[idx].operator and (not cmd_mode or tokens[idx].text in seps):
+        if tokens[idx].operator and (not keep_redirs or tokens[idx].text in seps):
             op = tokens[idx].text
             if not powershell and op == "(":
                 end = find_matching_paren(tokens, idx)
@@ -89,7 +91,7 @@ def iter_statements(tokens: list[Token], *, powershell: bool, cmd_mode: bool = F
                 break
             had_prefix, negated = True, negated or kw == "!"
             idx += 2 if kw in ("function", "filter") else 1
-        if idx >= len(tokens) or (tokens[idx].operator and (not cmd_mode or tokens[idx].text in seps)):
+        if idx >= len(tokens) or (tokens[idx].operator and (not keep_redirs or tokens[idx].text in seps)):
             if had_prefix:
                 items.append(Statement("op", [], had_prefix=True))
             continue
@@ -126,10 +128,10 @@ def iter_statements(tokens: list[Token], *, powershell: bool, cmd_mode: bool = F
             items.append(Statement("bash_header", stmt, sep=sep, had_prefix=True))
             idx += 1 if idx < len(tokens) else 0
         elif not powershell and sep == "(":
-            items.append(Statement("cmd", stmt, sep="", had_prefix=had_prefix))
+            items.append(Statement("cmd", _reorder_redirects(stmt), sep="", had_prefix=had_prefix))
         else:
-            if cmd_mode:
-                stmt = _reorder_cmd_redirects(stmt)
+            if keep_redirs:
+                stmt = _reorder_redirects(stmt)
             items.append(Statement("cmd", stmt, sep=sep, had_prefix=had_prefix, negated=negated))
             idx += 1 if idx < len(tokens) else 0
     return items
