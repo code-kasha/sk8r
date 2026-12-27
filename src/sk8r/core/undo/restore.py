@@ -14,8 +14,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 from sk8r.core.errors import BackupError, ConcurrentChangeError, Sk8rError
-from sk8r.core.paths import assert_no_links_within
-from sk8r.core.safewrite.backup import write_verified_backup
+from sk8r.core.paths import assert_no_links_within, assert_safe_private_path
+from sk8r.core.safewrite.backup import verify_backup_file, write_verified_backup
 from sk8r.core.safewrite.snapshot import (
     FileSnapshot,
     clear_readonly,
@@ -23,7 +23,7 @@ from sk8r.core.safewrite.snapshot import (
     sha256_bytes,
     snapshot_file,
 )
-from sk8r.core.undo.line_endings import file_matches, find_append, matches_except_line_endings
+from sk8r.core.undo.line_endings import file_matches, find_append
 from sk8r.core.undo.models import UndoOutcome, UndoRecord, is_valid_sha256
 from sk8r.core.undo.verify import read_slice
 
@@ -34,9 +34,14 @@ def fail_outcome(rec: UndoRecord, reason: str | None, backup_path: Path | None =
 
 def keep_copy(backups_dir: Path, rec: UndoRecord, data: bytes, expected_sha256: str | None) -> Path:
     digest = sha256_bytes(data)
-    if digest != expected_sha256 and not matches_except_line_endings(data, expected_sha256):
+    if digest != expected_sha256:
         raise ConcurrentChangeError("The text to keep isn't the text that undo would remove.")
-    return write_verified_backup(backups_dir, rec.record_id, f".{digest[:12]}.undone", data, digest)
+    suffix = f".{digest[:12]}.undone"
+    existing = assert_safe_private_path(backups_dir.parent, backups_dir / f"{rec.record_id}{suffix}")
+    if existing.exists():
+        verify_backup_file(existing, data, digest)
+        return existing
+    return write_verified_backup(backups_dir, rec.record_id, suffix, data, digest)
 
 
 def atomic_restore_bytes(
@@ -159,12 +164,16 @@ def apply_bounded_append_undo(
     keep = _length_before_append(rec, target, snap.size) if snap.exists else None
     if keep is None:
         return fail_outcome(rec, "it has changed since", backup_path)
+    try:
+        tail_sha256 = sha256_bytes(read_slice(target, keep, snap.size - keep))
+    except OSError:
+        return fail_outcome(rec, "it changed while sk8r was working", backup_path)
     if before_replace_hook is not None:
         before_replace_hook(target)
     try:
         assert_no_links_within(project_root, target, check_target=True)
         removed = read_slice(target, keep, snap.size - keep)
-        kept = keep_copy(backups_dir, rec, removed, rec.append_sha256)
+        kept = keep_copy(backups_dir, rec, removed, tail_sha256)
         recheck = snapshot_file(target, include_hash=False)
     except BackupError as exc:
         return fail_outcome(rec, f"couldn't keep a copy of it ({exc})", backup_path)

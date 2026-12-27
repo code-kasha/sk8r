@@ -34,13 +34,17 @@ def _older_line(plan: UndoPlan) -> list[str]:
 def _refuse_unreviewed_older_change(plan: UndoPlan, args: argparse.Namespace) -> None:
     if args.undo_all or args.dry_run or not args.yes or args.expect_digest is not None:
         return
-    if not plan.actionable_count or plan.items[0].will_undo:
+    if not plan.actionable_count or (plan.items[0].will_undo and not plan.damaged):
         return
     newest = plan.items[0]
+    problem = (
+        "Part of the undo history is damaged, so the latest change isn't certain"
+        if plan.damaged
+        else f"The latest change, to `{newest.record.relative_path}`, can't be taken back: {newest.reason}"
+    )
     raise UndoError(
-        f"sk8r: nothing was undone. The latest change, to `{newest.record.relative_path}`, can't be taken back: "
-        f"{newest.reason}. `sk8r undo preview` shows the next one. To take that back, pass its digest with "
-        "`--expect-digest`.",
+        f"sk8r: nothing was undone. {problem}. `sk8r undo preview` shows what can be taken back. If that's "
+        "what you want, pass its digest with `--expect-digest`.",
         message_id="core.20k",
     )
 

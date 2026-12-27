@@ -199,6 +199,18 @@ class CliGuardTests(unittest.TestCase):
             self.assertEqual((code, _parse_json(out)["undone_count"]), (EXIT_OK, 1), err)
             self.assertEqual(list(handoffs.glob("2*.md")), [])
 
+            self.assertEqual(_run_cli([*common, "handoff", "write", "--from", "a", "--summary", "Only copy"])[0], EXIT_OK)
+            self.assertEqual(_run_cli([*common, "pulse", "set", "--next", "Newest"])[0], EXIT_OK)
+            for name in ("history.jsonl", "history.last_good.jsonl"):
+                path = state / "undo" / name
+                *older, newest = path.read_text(encoding="utf-8").splitlines()
+                broken = {**json.loads(newest), "after_sha256": None}
+                path.write_text("\n".join([*older, json.dumps(broken)]) + "\n", encoding="utf-8")
+            code, _, err = _run_cli([*common, "undo", "restore", "--yes"])
+            self.assertEqual(code, EXIT_ERROR)
+            self.assertIn("damaged", _parse_json(err)["message"])
+            self.assertEqual(len(list(handoffs.glob("2*.md"))), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

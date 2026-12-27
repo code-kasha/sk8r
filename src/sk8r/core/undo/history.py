@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Claude Opus 5.6
-Date: 2026-12-24
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/core/undo.md
 """
 
@@ -13,6 +13,7 @@ import json
 import os
 import stat
 import uuid
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -267,6 +268,15 @@ def load_entries_from(path: Path) -> tuple[list[UndoRecord], set[str], list[Dama
     return records, reversed_ids, damaged
 
 
+def _conflicting_ids(records: list[UndoRecord]) -> set[str]:
+    seen: dict[str, UndoRecord] = {}
+    return {
+        rec.record_id
+        for rec in records
+        if replace(seen.setdefault(rec.record_id, rec), sequence_ns=rec.sequence_ns) != rec
+    }
+
+
 def load_active_history(
     history_file: Path,
     last_good_file: Path,
@@ -277,6 +287,13 @@ def load_active_history(
         found, copied_reversals, _ = load_entries_from(last_good_file)
         copies = [rec for rec in found if path_key(rec.relative_path) not in damaged_paths]
         records, reversed_ids = combine_in_order(records, copies), reversed_ids | copied_reversals
-    active = [rec for rec in records if rec.committed and rec.record_id not in reversed_ids]
+    conflicting = _conflicting_ids([rec for rec in records if rec.committed])
+    damaged.extend(
+        DamagedRecord(0, "another change has the same record ID", rec.record_id, rec.relative_path)
+        for rec in records
+        if rec.committed and rec.record_id in conflicting
+    )
+    unusable = reversed_ids | conflicting
+    active = [rec for rec in records if rec.committed and rec.record_id not in unusable]
     active.reverse()
     return tuple(active), tuple(damaged)

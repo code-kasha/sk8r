@@ -18,6 +18,7 @@ from unittest import mock
 
 from sk8r.core.errors import BackupError, ConfirmationRequiredError
 from sk8r.core.safewrite import SafeFileWriter
+from sk8r.core.safewrite.snapshot import sha256_bytes
 from sk8r.core.undo import UndoStore
 from sk8r.core.undo.restore import keep_copy
 
@@ -97,8 +98,10 @@ class UndoStoreTests(unittest.TestCase):
         self.assertEqual(list(self.root.glob(".sk8r-undo-*")), [])
 
     def test_a_file_swapped_during_the_copy_is_never_undone(self) -> None:
-        for name, steps in (("new.md", 0), ("edited.md", 1), ("grown.md", 2)):
-            with self.subTest(file=name):
+        cases = ((0, b"x"), (1, b"x"), (2, b"x"), (0, b"v1\r\n"), (1, b"v2\r\n"), (2, b"v1\r\nv2\r\n"))
+        for number, (steps, other) in enumerate(cases):
+            name = f"{number}.md"
+            with self.subTest(steps=steps, other=other):
                 self.writer.write_text(name, "v1\n")
                 if steps == 1:
                     self.writer.write_text(name, "v2\n")
@@ -106,9 +109,9 @@ class UndoStoreTests(unittest.TestCase):
                     self.writer.append_bytes(name, b"v2\n")
                 before, aside = (self.root / name).read_bytes(), self.root / "aside"
 
-                def swap(path: Path, aside: Path = aside) -> None:
+                def swap(path: Path, aside: Path = aside, other: bytes = other) -> None:
                     path.rename(aside)
-                    path.write_bytes(b"x")
+                    path.write_bytes(other)
 
                 def swap_back(*args: Any, name: str = name, aside: Path = aside) -> Path:
                     aside.replace(self.root / name)
@@ -125,14 +128,27 @@ class UndoStoreTests(unittest.TestCase):
                 self.assertEqual((self.root / name).read_bytes(), before)
 
     def test_a_kept_copy_is_never_overwritten(self) -> None:
+        self.writer.write_text("a.md", "one\n")
+        record = self.undo.plan_undo().items[0].record
+        one, two = (keep_copy(self.undo.backups_dir, record, data, sha256_bytes(data)) for data in (b"one\n", b"two\n"))
+        self.assertEqual((one.read_bytes(), two.read_bytes()), (b"one\n", b"two\n"))
+        self.assertEqual(keep_copy(self.undo.backups_dir, record, b"two\n", sha256_bytes(b"two\n")), two)
+        one.write_bytes(b"someone's edit\n")
+        result = self.undo.apply_undo(confirmed=True)
+        self.assertEqual(result.undone_count, 0)
+        self.assertEqual(one.read_bytes(), b"someone's edit\n")
+        self.assertTrue((self.root / "a.md").exists())
+
+    def test_two_changes_with_one_id_count_as_damaged(self) -> None:
+        self.writer.write_text("safe.md", "safe\n")
         first = self.writer.write_text("a.md", "one\n")
         self.writer.write_text("b.md", "two\n")
         rows = [json.loads(line) for line in self.undo.history_file.read_text(encoding="utf-8").splitlines()]
-        rows[1]["record_id"] = first.record_id
+        rows[2]["record_id"] = first.record_id
         self.undo.history_file.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
-        result = self.undo.apply_undo(confirmed=True)
-        kept = sorted(item.kept_path.read_bytes() for item in result.outcomes if item.kept_path is not None)
-        self.assertEqual(kept, [b"one\n", b"two\n"])
+        plan = self.undo.plan_undo()
+        self.assertEqual([item.record.relative_path for item in plan.items], ["safe.md"])
+        self.assertEqual({item.relative_path for item in plan.damaged}, {"a.md", "b.md"})
 
     def test_user_edited_file_blocks_overlapping_older_changes_and_keeps_backup(self) -> None:
         (self.root / "doc.txt").write_text("v0\n", encoding="utf-8")

@@ -286,15 +286,13 @@ def build_parser() -> argparse.ArgumentParser:
     undo_restore_p = _add_subparser(undo_sub, "restore", depth=2)
     for undo_p in (undo_preview_p, undo_restore_p):
         undo_p.add_argument("--all", dest="undo_all", action="store_true", help="Every change, not only the latest one")
-    undo_restore_p.add_argument("--yes", action="store_true")
-    undo_restore_p.add_argument("--dry-run", action="store_true")
-    undo_restore_p.add_argument("--expect-digest", default=None)
     undo_resolve_p = _add_subparser(undo_sub, "resolve", depth=2)
     resolve_group = undo_resolve_p.add_mutually_exclusive_group()
     resolve_group.add_argument("--id", dest="record_ids", action="append", default=None)
     resolve_group.add_argument("--all", dest="resolve_all", action="store_true")
-    undo_resolve_p.add_argument("--yes", action="store_true")
-    undo_resolve_p.add_argument("--dry-run", action="store_true")
-    undo_resolve_p.add_argument("--expect-digest", default=None)
+    for undo_p in (undo_restore_p, undo_resolve_p):
+        undo_p.add_argument("--yes", action="store_true")
+        undo_p.add_argument("--dry-run", action="store_true")
+        undo_p.add_argument("--expect-digest", default=None)
 
     return parser
