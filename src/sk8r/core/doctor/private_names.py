@@ -60,7 +60,7 @@ _CONFIG_DATA_SUFFIXES = frozenset(
 
 _RECORD_ID = r"[a-z]+-\d+-\d+-[0-9a-f]{12}"
 _STATE_FILES = {
-    "backups": re.compile(rf"\.?{_RECORD_ID}\.(bak|append|[0-9a-f]{{12}}\.undone)(\.tmp)?"),
+    "backups": re.compile(rf"\.?{_RECORD_ID}\.(bak|append|[0-9a-f]{{12}}\.undone)((\.[0-9a-f]{{8}})?\.tmp)?"),
     "locks": re.compile(r"write\.lock"),
     "undo": re.compile(r"history(\.last_good)?\.jsonl"),
     "unfinished": re.compile(rf"{_RECORD_ID}\.part|recovery-{_RECORD_ID}\.json"),

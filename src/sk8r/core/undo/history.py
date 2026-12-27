@@ -13,14 +13,13 @@ import json
 import os
 import stat
 import uuid
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from sk8r.core.errors import NonRegularFileError, UndoError, UnsafePathError
 from sk8r.core.paths import assert_safe_private_path, ensure_private_dir
 from sk8r.core.safewrite.snapshot import read_regular_bytes
-from sk8r.core.undo.combine import combine_in_order, path_key
+from sk8r.core.undo.combine import combine_in_order, merge_repeats, path_key
 from sk8r.core.undo.models import VALID_UNDO_KINDS, DamagedRecord, UndoRecord
 from sk8r.core.undo.recovery import RECOVERY_PREFIX, RECOVERY_SUFFIX
 from sk8r.core.undo.verify import validate_committed_integrity
@@ -268,15 +267,6 @@ def load_entries_from(path: Path) -> tuple[list[UndoRecord], set[str], list[Dama
     return records, reversed_ids, damaged
 
 
-def _conflicting_ids(records: list[UndoRecord]) -> set[str]:
-    seen: dict[str, UndoRecord] = {}
-    return {
-        rec.record_id
-        for rec in records
-        if replace(seen.setdefault(rec.record_id, rec), sequence_ns=rec.sequence_ns) != rec
-    }
-
-
 def load_active_history(
     history_file: Path,
     last_good_file: Path,
@@ -287,13 +277,13 @@ def load_active_history(
         found, copied_reversals, _ = load_entries_from(last_good_file)
         copies = [rec for rec in found if path_key(rec.relative_path) not in damaged_paths]
         records, reversed_ids = combine_in_order(records, copies), reversed_ids | copied_reversals
-    conflicting = _conflicting_ids([rec for rec in records if rec.committed])
+    records, conflicting = merge_repeats([rec for rec in records if rec.committed])
     damaged.extend(
         DamagedRecord(0, "another change has the same record ID", rec.record_id, rec.relative_path)
         for rec in records
-        if rec.committed and rec.record_id in conflicting
+        if rec.record_id in conflicting
     )
     unusable = reversed_ids | conflicting
-    active = [rec for rec in records if rec.committed and rec.record_id not in unusable]
+    active = [rec for rec in records if rec.record_id not in unusable]
     active.reverse()
     return tuple(active), tuple(damaged)

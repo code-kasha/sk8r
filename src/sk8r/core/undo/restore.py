@@ -39,6 +39,8 @@ def keep_copy(backups_dir: Path, rec: UndoRecord, data: bytes, expected_sha256: 
     suffix = f".{digest[:12]}.undone"
     existing = assert_safe_private_path(backups_dir.parent, backups_dir / f"{rec.record_id}{suffix}")
     if existing.exists():
+        if existing.lstat().st_nlink != 1:
+            raise BackupError(f"`{existing}` has another name through a hard link")
         verify_backup_file(existing, data, digest)
         return existing
     return write_verified_backup(backups_dir, rec.record_id, suffix, data, digest)
@@ -134,18 +136,18 @@ def apply_created_undo(
     return UndoOutcome(record=rec, undone=True, kept_path=kept)
 
 
-def _length_before_append(rec: UndoRecord, target: Path, size: int) -> int | None:
+def find_tail_to_remove(rec: UndoRecord, target: Path, size: int) -> tuple[int, str] | None:
     assert rec.append_offset is not None and rec.append_length is not None and rec.append_sha256 is not None
     if size == rec.append_offset + rec.append_length:
         tail = read_slice(target, rec.append_offset, rec.append_length)
         if len(tail) == rec.append_length and sha256_bytes(tail) == rec.append_sha256:
-            return rec.append_offset
+            return rec.append_offset, rec.append_sha256
     try:
         data = read_regular_bytes(target)
     except (OSError, Sk8rError):
         return None
     found = find_append(data, rec.append_offset, rec.append_length, rec.append_sha256)
-    return found[1] if found is not None else None
+    return (found[1], sha256_bytes(data[found[1] :])) if found is not None else None
 
 
 def apply_bounded_append_undo(
@@ -161,13 +163,10 @@ def apply_bounded_append_undo(
         snap = snapshot_file(target, include_hash=False)
     except Sk8rError:
         return fail_outcome(rec, "it changed while sk8r was working", backup_path)
-    keep = _length_before_append(rec, target, snap.size) if snap.exists else None
-    if keep is None:
+    observed = find_tail_to_remove(rec, target, snap.size) if snap.exists else None
+    if observed is None:
         return fail_outcome(rec, "it has changed since", backup_path)
-    try:
-        tail_sha256 = sha256_bytes(read_slice(target, keep, snap.size - keep))
-    except OSError:
-        return fail_outcome(rec, "it changed while sk8r was working", backup_path)
+    keep, tail_sha256 = observed
     if before_replace_hook is not None:
         before_replace_hook(target)
     try:
@@ -179,7 +178,7 @@ def apply_bounded_append_undo(
         return fail_outcome(rec, f"couldn't keep a copy of it ({exc})", backup_path)
     except (OSError, Sk8rError):
         return fail_outcome(rec, "it changed while sk8r was working", backup_path)
-    if not recheck.matches_metadata(snap) or _length_before_append(rec, target, recheck.size) != keep:
+    if not recheck.matches_metadata(snap) or find_tail_to_remove(rec, target, recheck.size) != observed:
         return fail_outcome(rec, "it changed while sk8r was working", backup_path)
     clear_readonly(target)
     try:

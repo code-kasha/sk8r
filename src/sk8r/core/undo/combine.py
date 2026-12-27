@@ -1,7 +1,7 @@
 """
 Written by: Claude Opus 5.6
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6
-Date: 2026-12-24
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/core/undo.md
 """
 
@@ -10,6 +10,7 @@ from __future__ import annotations
 import heapq
 import os
 import posixpath
+from dataclasses import replace
 
 from sk8r.core.undo.models import UndoRecord
 
@@ -40,3 +41,17 @@ def combine_in_order(records: list[UndoRecord], copies: list[UndoRecord]) -> lis
         waiting, start = [], position + 1
     add_until(len(copies))
     return combined
+
+
+def merge_repeats(records: list[UndoRecord]) -> tuple[list[UndoRecord], set[str]]:
+    seen: dict[str, UndoRecord] = {}
+    kept: list[UndoRecord] = []
+    conflicting: set[str] = set()
+    for rec in records:
+        first = seen.setdefault(rec.record_id, rec)
+        if first is rec:
+            kept.append(rec)
+        elif replace(first, sequence_ns=rec.sequence_ns) != rec:
+            kept.append(rec)
+            conflicting.add(rec.record_id)
+    return kept, conflicting

@@ -1,13 +1,14 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode)
-Date: 2026-12-23
+Date: 2026-12-27
 Docs: src/sk8r/docs/code/core/safewrite.md
 """
 
 from __future__ import annotations
 
 import os
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
@@ -54,9 +55,11 @@ def write_verified_backup(
         ) from exc
 
     backup_path = assert_safe_private_path(state_dir, backups_dir / f"{record_id}{suffix}", check_target=True)
-    temp_backup = assert_safe_private_path(state_dir, backups_dir / f".{record_id}{suffix}.tmp", check_target=True)
+    temp_backup = assert_safe_private_path(state_dir, backups_dir / f".{record_id}{suffix}.{uuid.uuid4().hex[:8]}.tmp", check_target=True)
+    created = False
     try:
         fd = os.open(temp_backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        created = True
         with os.fdopen(fd, "wb") as handle:
             handle.write(payload)
             handle.flush()
@@ -65,7 +68,8 @@ def write_verified_backup(
         os.replace(temp_backup, backup_path)
         fsync_directory(backups_dir)
     except OSError as exc:
-        temp_backup.unlink(missing_ok=True)
+        if created:
+            temp_backup.unlink(missing_ok=True)
         raise BackupError(
             f"sk8r: can't write backup `{backup_path}`: {exc}.",
             message_id="core.09d",

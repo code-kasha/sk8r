@@ -191,7 +191,7 @@ class PrivateFilesTests(unittest.TestCase):
         record = "wr-1700000000000000000-42-0123456789ab"
         private = (
             "CLAUDE.local.md", ".codex/auth.json", "sub/.claude/agent-memory-local/a/MEMORY.md",
-            "x/undo/history.jsonl", f"x/backups/{record}.bak", f"x/backups/{record}.append", f"x/backups/{record}.0123456789ab.undone",
+            "x/undo/history.jsonl", f"x/backups/{record}.bak", f"x/backups/{record}.append", f"x/backups/{record}.0123456789ab.undone", f"x/backups/.{record}.bak.01234567.tmp",
             f"x/unfinished/{record}.part", f"x/unfinished/recovery-{record}.json", "x/locks/write.lock",
             f"docs/.sk8r-stage-{record}.tmp", "a/20260101t000000z-ABCDEF.MD", ".sk8r/handoffs/20260101T000000Z-abcdef.md",
         )

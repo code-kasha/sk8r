@@ -19,7 +19,7 @@ from unittest import mock
 from sk8r.core.errors import BackupError, ConfirmationRequiredError
 from sk8r.core.safewrite import SafeFileWriter
 from sk8r.core.safewrite.snapshot import sha256_bytes
-from sk8r.core.undo import UndoStore
+from sk8r.core.undo import UndoStore, restore
 from sk8r.core.undo.restore import keep_copy
 
 
@@ -138,6 +138,55 @@ class UndoStoreTests(unittest.TestCase):
         self.assertEqual(result.undone_count, 0)
         self.assertEqual(one.read_bytes(), b"someone's edit\n")
         self.assertTrue((self.root / "a.md").exists())
+
+    def test_append_copy_matches_the_tail_that_was_checked(self) -> None:
+        self.writer.write_text("a.md", "old\n")
+        self.writer.append_bytes("a.md", b"new\n")
+        target, aside = self.root / "a.md", self.root / "aside"
+        calls: list[Path] = []
+
+        def check_then_swap(*args: Any) -> Any:
+            found = check(*args)
+            if not calls:
+                calls.append(target.rename(aside))
+                target.write_bytes(b"old\nbad\n")
+            return found
+
+        def swap_back(*args: Any) -> Path:
+            aside.replace(target)
+            return keep_copy(*args)
+
+        check = restore.find_tail_to_remove
+        with mock.patch.object(restore, "find_tail_to_remove", check_then_swap), mock.patch.object(restore, "keep_copy", swap_back):
+            result = self.undo.apply_undo(self.undo.plan_undo(latest_only=True), confirmed=True)
+        self.assertEqual(result.undone_count, 0)
+        self.assertEqual(target.read_bytes(), b"old\nnew\n")
+
+    def test_a_hard_linked_copy_is_not_a_copy(self) -> None:
+        target = self.root / "a.md"
+        target.write_bytes(b"")
+        self.writer.append_bytes("a.md", b"new\n")
+        record = self.undo.plan_undo().items[0].record
+        copy = keep_copy(self.undo.backups_dir, record, b"new\n", sha256_bytes(b"new\n"))
+        copy.unlink()
+        os.link(target, copy)
+        result = self.undo.apply_undo(confirmed=True)
+        self.assertEqual((result.undone_count, target.read_bytes()), (0, b"new\n"))
+
+    def test_repeated_entries_count_once_and_foreign_temporary_files_stay(self) -> None:
+        self.writer.write_text("a.md", "one\n")
+        self.writer.append_bytes("a.md", b"two\n")
+        *_, line = self.undo.history_file.read_text(encoding="utf-8").splitlines()
+        again = json.dumps({**json.loads(line), "sequence_ns": json.loads(line)["sequence_ns"] + 1})
+        with self.undo.history_file.open("a", encoding="utf-8") as handle:
+            handle.write(again + "\n")
+        plan = self.undo.plan_undo(latest_only=True)
+        self.assertEqual((plan.actionable_count, plan.older_count, plan.damaged), (1, 1, ()))
+        name = f"{plan.items[0].record.record_id}.{sha256_bytes(b'two' + bytes([10]))[:12]}.undone"
+        foreign = self.undo.backups_dir / f".{name}.tmp"
+        foreign.write_bytes(b"not ours")
+        self.assertEqual(self.undo.apply_undo(plan, confirmed=True).undone_count, 1)
+        self.assertEqual(foreign.read_bytes(), b"not ours")
 
     def test_two_changes_with_one_id_count_as_damaged(self) -> None:
         self.writer.write_text("safe.md", "safe\n")

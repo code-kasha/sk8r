@@ -91,6 +91,7 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
 | `validate_committed_integrity` | `verify.py` | UNDO-D2, UNDO-D7 |
 | `path_key` | `combine.py` | UNDO-D2 |
 | `combine_in_order` | `combine.py` | UNDO-D2 |
+| `merge_repeats` | `combine.py` | UNDO-D9 |
 | `history_digest` | `history.py` | UNDO-D2, UNDO-D4 |
 | `parse_history_line` | `history.py` | UNDO-D2, Q1 |
 | `preflight_history_writable` | `history.py` | UNDO-D2 |
@@ -124,6 +125,7 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
 | `latest_change` | `plan.py` | UNDO-D9 |
 | `fail_outcome` | `restore.py` | UNDO-D6 |
 | `keep_copy` | `restore.py` | UNDO-D9 |
+| `find_tail_to_remove` | `restore.py` | UNDO-D7, UNDO-D9 |
 | `atomic_restore_bytes` | `restore.py` | UNDO-D6, Q7 |
 | `apply_created_undo` | `restore.py` | UNDO-D6 |
 | `apply_bounded_append_undo` | `restore.py` | UNDO-D6, UNDO-D7, Q8 |
@@ -268,8 +270,8 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
 - **Chosen design:**
   - `sk8r undo preview` and `sk8r undo restore` cover the newest change that can still be undone. Newer changes that can't be undone are listed with the reason. In that case, and when part of the history is damaged, `restore --yes` stops until the reviewed digest is passed with `--expect-digest`, so it never slides to an older, unrelated change by itself. `--all` covers the whole history. Both choices give a different plan digest, so a reviewed preview can't approve the other one.
   - `latest_change()` cuts the finished plan instead of planning less. An item only depends on newer ones, so the checks stay the same.
-  - Before undo removes or replaces text, `keep_copy()` checks that it holds the text that undo is about to remove, then saves it as `backups/<record_id>.<start of its SHA-256>.undone` in the state folder and verifies it. If that fails, the change stays. The name depends on the text, so a different copy is never overwritten. An existing copy is reused only if it still has the same text. A leftover temporary file is replaced, because its text is still in the project file.
-  - Two different changes with one record ID count as damaged, because one reversal would hide both. `[Tested: test_two_changes_with_one_id_count_as_damaged]` The result names the copy. For an append, the copy has only the removed part. `[Intent]` `[Tested: test_latest_only_takes_back_one_change_and_keeps_what_it_removes]` `[Tested: test_nothing_is_undone_when_the_copy_cannot_be_kept]` `[Tested: test_a_file_swapped_during_the_copy_is_never_undone]` `[Tested: test_a_kept_copy_is_never_overwritten]` `[Tested: test_cli_undo_never_slides_to_an_older_change_unreviewed]` `[Tested: test_cli_undo_confirmation_and_plan_digest_pinning]`
+  - Before undo removes or replaces text, `keep_copy()` checks that it holds the text that undo is about to remove, then saves it as `backups/<record_id>.<start of its SHA-256>.undone` in the state folder and verifies it. If that fails, the change stays. The name depends on the text, so a different copy is never overwritten. An existing copy is reused only if it still has the same text and no other name through a hard link. For an append, the position and the checksum of the removed part come from one read. Each temporary file has its own name, so one that sk8r didn't create stays. `[Tested: test_append_copy_matches_the_tail_that_was_checked]` `[Tested: test_a_hard_linked_copy_is_not_a_copy]` `[Tested: test_repeated_entries_count_once_and_foreign_temporary_files_stay]`
+  - Two different changes with one record ID count as damaged, because one reversal would hide both. The same change recorded twice counts once. `[Tested: test_two_changes_with_one_id_count_as_damaged]` The result names the copy. For an append, the copy has only the removed part. `[Intent]` `[Tested: test_latest_only_takes_back_one_change_and_keeps_what_it_removes]` `[Tested: test_nothing_is_undone_when_the_copy_cannot_be_kept]` `[Tested: test_a_file_swapped_during_the_copy_is_never_undone]` `[Tested: test_a_kept_copy_is_never_overwritten]` `[Tested: test_cli_undo_never_slides_to_an_older_change_unreviewed]` `[Tested: test_cli_undo_confirmation_and_plan_digest_pinning]`
 - **Ruled out:** Leaving the default and only adding a warning, because an AI may run `--yes` without reading it. Grouping changes by command, because the history doesn't record which changes belong together.
 - **Limits & failure modes:** One setup writes several files, so taking back a setup needs several steps or `--all`. In Python, `plan_undo()` still returns the whole history. Pass `latest_only=True` for one change. An edit made after the last check and before the removal isn't in the copy (see `UNDO-D6`). sk8r doesn't put a copy back by itself, and doesn't delete old copies.
 
