@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, GPT-6.3 Astra
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Gemini Helium (High), Claude Opus 5.6, GPT-6.3 Astra, Hy4 flash Free (via OpenCode)
 Date: 2026-12-26
 Docs: src/sk8r/docs/INDEX.md
@@ -28,6 +28,7 @@ ALLOWED_ROOT_ENTRIES = frozenset(
         "AGENTS.md",
         "LICENSE",
         "README.md",
+        "TODO.md",
         "__pycache__",
         "pyproject.toml",
         "sk8r.toml",
@@ -47,6 +48,8 @@ def _python_files() -> list[Path]:
 
 class RepoRulesTests(unittest.TestCase):
     def test_only_approved_entries_exist_in_repo_root(self) -> None:
+        plan = REPO_ROOT / "TODO.md"
+        self.assertTrue(plan.is_file() and not plan.is_symlink(), "Expected a regular project plan")
         actual = {p.name for p in REPO_ROOT.iterdir()}
         unexpected = sorted(actual - ALLOWED_ROOT_ENTRIES)
         self.assertEqual(unexpected, [], f"Unexpected root entries: {unexpected}")
