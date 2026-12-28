@@ -6,12 +6,32 @@ give the next action, and point to the files or records that support it.
 
 ## Leave enough context to resume
 
+Start with the original task. Keep the person's exact wording where a small
+change would alter the instructions. Include later corrections and mark any
+superseded instruction. A fresh session needs to know more than the last step.
+
+| Field | What to preserve |
+| --- | --- |
+| Summary | The requested result, who it is for and the current state |
+| Notes — scope | Specific inputs, files or folders, allowed actions, exclusions, limits, and what counts as done |
+| Notes — environment | Working directory, exact version and command prefix from a successful invocation, when relevant. Omit secrets |
+| Notes — decisions | What the person chose and why, what still needs approval and when to stop |
+| Notes — evidence | What you observed, what you inferred, and what remains unverified. A policy check alone cannot establish that a client blocked an edit |
+| Next steps | One precise action and what to do if the expected state differs |
+| Refs | The task brief, decision record and evidence needed to check the next action |
+
+Keep it short. Use the evidence already available. Mark missing information
+as unknown. If a necessary command or instruction is missing on resumption,
+pause and clarify it before acting. Never guess a replacement or search
+unrelated settings. Compare the scope and first intended action with the
+latest user request.
+
 Suppose the museum visit moved to Sunday because the museum is closed Saturday. You updated
 the plan and log, and the next session needs to check trains. From the project directory, write
 the handoff with the sender and recipient identifiers your team uses.
 
 ```sh
-sk8r handoff write --from planner --to travel-helper --summary "Museum visit moved to Sunday." --next "Check Sunday trains. Do not book." --ref TODO.md --ref log.md
+sk8r handoff write --from planner --to travel-helper --summary "Compare Sunday return fares for two museum visitors." --notes "Rail only. Saturday closed. Limit 900 per person including 340 outbound. Return fares unknown. No booking." --next "Report the cheapest Sunday return within budget, or say none qualifies." --ref TODO.md --ref log.md
 ```
 
 By default, project handoffs are Markdown files under `.sk8r/handoffs/`, and Git ignores them.

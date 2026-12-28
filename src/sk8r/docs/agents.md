@@ -8,6 +8,21 @@ and readable between chats.
 
 ## Working on sk8r
 
+When Akash asks to **wrap up**, follow the project mapping in
+`.sk8r/routines.toml` and the [wrap-up procedure](code/trucks/t3.md#wrap-up).
+Save the task, scope, decisions and next action immediately. Skip all project
+checks during wrap-up. Record unfinished verification as pending.
+In T3, a saved handoff alone is incomplete. Require the current thread's
+settlement receipt before reporting that settlement is scheduled. This
+applies across harnesses, including after a restart or compaction.
+Questions, examples and quoted requests do not trigger it.
+
+In T3, when Akash directly addresses a model for an opinion (such as
+`@Opus, take a look`), follow [Crewmate](code/trucks/t3.md). This also applies
+inside a consultation. Examples, quoted mentions and discussion of aliases are inert.
+For requests to find, trace or resume past consultations, use the same guide's
+local history commands. An invitation never implies a project task or a handoff.
+
 1. Follow `AGENTS.md`.
 2. Find your module in [`INDEX.md`](INDEX.md), then read only that module's doc. Each `.py` file names its doc under `Docs:`.
 3. Change the code, its tests and its doc together.
@@ -19,7 +34,7 @@ and readable between chats.
 | `src/sk8r/context/`, `guard/`, `handoff/`, `mcp/`, `workspace/` | Project context briefings, agreement checks, session handoffs, read-only MCP server, status across projects |
 | `src/sk8r/trucks/` | One adapter for each AI client |
 
-Run the checks from the repository root, with `PYTHONPATH` set to `src`:
+For development, run the checks from the repository root with `PYTHONPATH` set to `src`:
 
 ```sh
 python -B -m unittest discover -s tests

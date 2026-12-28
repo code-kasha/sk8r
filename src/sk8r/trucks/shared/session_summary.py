@@ -1,12 +1,14 @@
 """
-Written by: GPT-6.2 Sol
-Reviewed by: GPT-6.3 Astra, Gemini Helium (High)
-Date: 2026-12-23
+Written by: GPT-6.2 Sol, GPT-6.3 Astra
+Reviewed by: GPT-6.3 Astra, Gemini Helium (High), Claude Opus 5.6, Gemini 4 Neon, Claude Opus 5.6, Gemini 4 Neon, DeepSeek V4.1 Flash (via OpenCode)
+Date: 2026-12-28
 Docs: src/sk8r/docs/code/trucks/codex.md
 """
 
 from __future__ import annotations
 
+import os
+import tomllib
 from pathlib import Path
 
 from sk8r.core.errors import Sk8rError
@@ -15,9 +17,48 @@ from sk8r.core.project import Project
 from sk8r.core.records.models import sanitize_display_text
 from sk8r.core.records.pulse_format import parse_pulse_block
 from sk8r.handoff import open_handoff_service
+from sk8r.trucks.shared.installed_files import read_installed
 
 _MAX_PLAN_BYTES = 262144
 _MAX_PULSE_LINE_CHARS = 160
+
+
+def wrap_up_config(root: Path) -> dict | None:
+    _, raw = read_installed(root, ".sk8r/routines.toml")
+    if raw is None:
+        return None
+    data = tomllib.loads(raw.decode("utf-8"))
+    if "wrap_up" not in data:
+        return None
+    rule = data["wrap_up"]
+    if (
+        not isinstance(rule, dict)
+        or set(rule) != {"trigger", "handoff", "t3"}
+        or rule["trigger"] not in ("wrap up", "wrap-up")
+        or rule["handoff"] != "write_and_read"
+        or rule["t3"] != "settle"
+    ):
+        raise ValueError("Invalid wrap_up mapping in .sk8r/routines.toml.")
+    return rule
+
+
+def _wrap_note(root: Path) -> str:
+    try:
+        rule = wrap_up_config(root)
+    except (Sk8rError, OSError, ValueError):
+        return "sk8r: Cannot verify .sk8r/routines.toml. Report wrap-up as incomplete."
+    if not rule:
+        return ""
+    note = (
+        f"sk8r: Only on a direct '{rule['trigger']}' request, save and read back the handoff "
+        "with the original task, scope and next step. Skip project checks."
+    )
+    if os.environ.get("T3CODE_THREAD_ID"):
+        note += (
+            " In T3 follow code/trucks/t3.md (Wrap up). Require t3_thread_organize "
+            "for this thread and settlesWhenTurnEnds=true. Report scheduling only."
+        )
+    return note
 
 
 def _read_pulse_summary(project: Project) -> tuple[tuple[str, ...], str | None]:
@@ -74,4 +115,6 @@ def session_summary(project_root: Path) -> str:
     except (Sk8rError, OSError, ValueError):
         pass
 
+    if note := _wrap_note(project_root):
+        lines.append(note)
     return "\n".join(lines)

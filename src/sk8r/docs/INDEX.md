@@ -22,6 +22,9 @@ print(sk8r.docs.read("code/core/git.md"))
 
 ## How the pieces connect (where to start)
 
+For local consultations see the [T3 workflow](code/trucks/t3.md) and
+[Crewmate conversation map](code/crewmate.md).
+
 `SetupEngine` + `SettingsStore` configure a project -> `RecordsStore` maintains `TODO.md` (with its top `Pulse`) and append-only `log.md` -> `SafeFileWriter` protects every write with locks, backups, and atomic swaps -> `UndoStore` previews and restores earlier versions, `CoreGit` makes safe local-only commits, and `CoreConnection` plugs in external extensions and AI-client adapters.
 
 - **New to the codebase?** Start with [`code/core/safewrite.md`](code/core/safewrite.md) or [`code/core/git.md`](code/core/git.md).

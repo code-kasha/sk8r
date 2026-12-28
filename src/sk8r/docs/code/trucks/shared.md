@@ -39,6 +39,7 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 | `is_guard_path` | `protected_files.py` | TRUCK-D5 |
 | `is_guard_file` | `protected_files.py` | TRUCK-D5 |
 | `session_summary` | `session_summary.py` | TRUCK-D6 |
+| `wrap_up_config` | `session_summary.py` | TRUCK-D6 |
 | `Moment` | `events.py` | TRUCK-D8 |
 | `Event` | `events.py` | TRUCK-D8 |
 | `Reply` | `events.py` | TRUCK-D8 |
@@ -136,6 +137,25 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 - **Adding a truck:** Add its hook to `_TRUCKS` in `tests/test_truck_standard.py`. It has to give the same answers as the others.
 
 ### TRUCK-D6: One read-only session summary
+
+The optional project file `.sk8r/routines.toml` maps a direct request to
+a saved and verified handoff, then to [T3 settlement](t3.md#wrap-up)
+when T3 hosts the session. Keeping the mapping separate from the committed
+guard policy leaves edit permissions unchanged. This checkout uses
+
+```toml
+[wrap_up]
+trigger = "wrap up"
+handoff = "write_and_read"
+t3 = "settle"
+```
+
+The trigger may also be `wrap-up`. Remove the old `checks` key when
+updating a local mapping. No commands, tool names or thread IDs
+are accepted. Without a mapping the summary stays unchanged. A malformed
+rule produces a warning. The summary mentions T3 only when
+`T3CODE_THREAD_ID` is present. Reading the rule on startup or compaction
+never writes a handoff or settles a thread.
 
 - **Where:** `session_summary.py` (`session_summary`).
 - **Chosen design:** The current Pulse and the number of open handoffs, shortened and cleaned. It reads the project's normal state folder and writes nothing. When something can't be read, that part is left out. Each truck puts the text in its tool's own format. `[Tested: test_antigravity_session_start_injects_readonly_pulse_and_handoff_summary]` `[Tested: test_claude_hook_failures_block_writes_but_not_sessions]`
