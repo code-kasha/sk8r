@@ -16,6 +16,9 @@ At the end, the person has a protected project, a next step that survives a new 
 - **Use their words.** Skip terms they don't need. Offer the reason when they ask, with a link to the page that has it.
 
 Start by asking which AI tool they use (Claude Code, Codex, Antigravity or OpenCode) and what they'd like to build.
+For a first project, suggest a frontier model they already have access to in that tool.
+Stay with the same model while they practise setup, review a change and pick up the task in a fresh chat.
+They can try other models later if they want to.
 Find out the rest yourself: `git --version`, `uv --version`, `sk8r --version`.
 
 ## 1. Install
