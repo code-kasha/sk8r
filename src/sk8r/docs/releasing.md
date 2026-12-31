@@ -8,6 +8,16 @@ Use this checklist for each code and public docs release until sk8r 2.0 has a de
 4. Update both short homepages together. Show the current version. Pin public links to the code tag, including its packaged docs index and any linked decision records. Publish or resolve the code tag before publishing docs that link to it.
 5. Review the pair together. After publication, check that the tag resolves to the reviewed code commit, the public docs point to the same release, and links resolve. Record both published SHAs in the release issue.
 
+## Python versions
+
+sk8r supports the four newest stable Python versions: 3.12 to 3.15 now. It works like a queue. When 3.16 is out and the whole suite
+passes on it, 3.16 comes in and 3.12 goes, without a transition. We recommend that people stay within these four. Name the change in the
+release notes.
+
+- **Change together:** `requires-python`, the classifiers, Ruff and Pyright in `pyproject.toml`, the test matrix in `ci.yml`, and the README, `INDEX.md`, `agents.md`, `using/start.md` and this page.
+- **Whoever installs with uv** doesn't have to do anything. uv downloads a suitable Python by itself.
+- Older release notes keep the versions they were tested on.
+
 ## v0.8.0rc2 (local candidate)
 
 - **Install it with uv:** `uv tool install "sk8r>=2"`. It goes out as plain `2.0.0`, because uv skips versions such as `2.0.0rc1` unless someone asks for them. See the [start guide](using/start.md#1-install).

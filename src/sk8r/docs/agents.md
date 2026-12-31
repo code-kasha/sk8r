@@ -4,7 +4,7 @@
 **Answering a question about sk8r?** Find it in [`using/questions.md`](using/questions.md), and read only the part it links to.
 **Changing sk8r itself?** Read on. `README.md` is for people: don't read it unless your task is to edit it.
 
-sk8r is a Python 3.11+ library and CLI with no runtime dependencies. It keeps a project's plan, log and settings safe
+sk8r is a Python 3.12+ library and CLI with no runtime dependencies. It keeps a project's plan, log and settings safe
 and readable between chats.
 
 ## Working on sk8r

@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/code-kasha/sk8r/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/code-kasha/sk8r/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/code-kasha/sk8r/releases"><img alt="Release" src="https://img.shields.io/github/v/release/code-kasha/sk8r?label=release"></a>
-  <a href="https://github.com/code-kasha/sk8r/blob/main/pyproject.toml"><img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB"></a>
+  <a href="https://github.com/code-kasha/sk8r/blob/main/pyproject.toml"><img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3776AB"></a>
   <a href="https://github.com/code-kasha/sk8r/blob/main/LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
 </p>
 
