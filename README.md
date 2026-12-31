@@ -165,6 +165,21 @@ Fantastic. Now we have something we can run, measure, argue over and improve.
 **Take what you need. Change what you disagree with. Throw away what you don't want. Build something better.**
 And if AI companies take a few ideas and make my life easier, I'll happily use whatever they offer.
 
+## The crew
+
+I decide what gets built, and I own what ships. These models wrote it with me:
+
+| Model | Named as an author in |
+| --- | --- |
+| Gemini 4 Neon | 229 of 281 Python files |
+| Claude Opus 5.6 | 148 |
+| GPT-6.3 Astra | 87, and drew the pictures |
+| GPT-6.2 Sol | 10 |
+| DeepSeek V4.1 Flash | 10 |
+
+Gemini Helium and Carbon, Claude Opus 5.5 and Sonnet 5.6, Hy4 Flash and Grok 4.5 helped with the reviews. Every Python file
+names its authors and reviewers.
+
 ## Thank you
 
 A few ideas in sk8r came from other people:
