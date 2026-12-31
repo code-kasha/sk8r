@@ -37,9 +37,13 @@ def _git(cwd: Path, *args: str) -> None:
     subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
 
 
-def _repo(root: Path) -> Path:
+def _repo(root: Path, *, real_git: bool = False) -> Path:
     root.mkdir(parents=True, exist_ok=True)
-    _git(root, "init", "-q")
+    if real_git:
+        _git(root, "init", "-q")
+    else:
+        (root / ".git" / "objects").mkdir(parents=True, exist_ok=True)
+        (root / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
     (root / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
     (root / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
     (root / "build").mkdir()
@@ -50,8 +54,9 @@ def _repo(root: Path) -> Path:
     (root / ".claude" / "settings.json").write_text("{}\n", encoding="utf-8")
     (root / "packages" / "app").mkdir(parents=True)
     (root / "packages" / "app" / "opencode.json").write_text("{}\n", encoding="utf-8")
-    _git(root, "add", "sk8r.toml", "AGENTS.md")
-    _git(root, "commit", "-q", "-m", "init")
+    if real_git:
+        _git(root, "add", "sk8r.toml", "AGENTS.md")
+        _git(root, "commit", "-q", "-m", "init")
     return root
 
 
@@ -189,6 +194,7 @@ class GuardGitCommandsTests(unittest.TestCase):
             sub_run.assert_not_called()
 
     def test_git_mv_and_worktree_remove_protect_files_and_projects(self) -> None:
+        self.repo = _repo(self.base / "real-repo", real_git=True)
         wt_sk8r = self.base / "wt-sk8r"
         _git(self.repo, "worktree", "add", "-q", "-b", "wt-a", str(wt_sk8r))
         wt_plain = self.base / "wt-plain"

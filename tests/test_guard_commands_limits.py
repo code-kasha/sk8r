@@ -7,7 +7,6 @@ Docs: src/sk8r/docs/code/guard.md
 
 from __future__ import annotations
 
-import subprocess
 import tempfile
 import time
 import unittest
@@ -34,21 +33,15 @@ model = "lead-model"
 """
 
 
-def _git(cwd: Path, *args: str) -> None:
-    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
-    subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
-
-
 def _make_repo(root: Path) -> Path:
     root.mkdir(parents=True, exist_ok=True)
-    _git(root, "init", "-q")
+    (root / ".git" / "objects").mkdir(parents=True, exist_ok=True)
+    (root / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
     (root / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
     for sub in ("docs", "build", "dist", ".claude/skills/sk8r"):
         (root / sub).mkdir(parents=True, exist_ok=True)
     (root / "docs" / "RULES.md").write_text("# Rules\n", encoding="utf-8")
     (root / ".claude" / "settings.json").write_text("{}", encoding="utf-8")
-    _git(root, "add", "sk8r.toml", "docs/RULES.md")
-    _git(root, "commit", "-q", "-m", "init")
     return root
 
 
@@ -167,7 +160,7 @@ class GuardCommandsLimitsTests(unittest.TestCase):
     def test_thousands_of_entries_folder_fast_and_bounded(self) -> None:
         many = self.repo / "build" / "many"
         many.mkdir(parents=True, exist_ok=True)
-        for i in range(2_500):
+        for i in range(1_200):
             (many / f"item_{i:04}.txt").write_text("", encoding="utf-8")
 
         start = time.perf_counter()

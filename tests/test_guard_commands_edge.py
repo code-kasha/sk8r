@@ -8,7 +8,6 @@ Docs: src/sk8r/docs/code/guard.md
 from __future__ import annotations
 
 import os
-import subprocess
 import tempfile
 import time
 import unittest
@@ -27,14 +26,10 @@ model = "lead-model"
 """
 
 
-def _git(cwd: Path, *args: str) -> None:
-    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
-    subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
-
-
 def _make_repo(root: Path) -> Path:
     root.mkdir(parents=True, exist_ok=True)
-    _git(root, "init", "-q")
+    (root / ".git" / "objects").mkdir(parents=True, exist_ok=True)
+    (root / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
     (root / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
     (root / "docs").mkdir(exist_ok=True)
     (root / "docs" / "RULES.md").write_text("# Rules\n", encoding="utf-8")
@@ -42,8 +37,6 @@ def _make_repo(root: Path) -> Path:
     (root / "build" / "out.txt").write_text("x", encoding="utf-8")
     (root / ".claude" / "skills" / "sk8r").mkdir(parents=True, exist_ok=True)
     (root / ".claude" / "settings.json").write_text("{}", encoding="utf-8")
-    _git(root, "add", "sk8r.toml", "docs/RULES.md")
-    _git(root, "commit", "-q", "-m", "init")
     return root
 
 

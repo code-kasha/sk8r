@@ -30,17 +30,22 @@ def _git(cwd: Path, *args: str) -> None:
     subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
 
 
-def _make_repo(root: Path, policy: str = _POLICY) -> Path:
+def _make_repo(root: Path, policy: str = _POLICY, *, real_git: bool = False) -> Path:
     root.mkdir(parents=True, exist_ok=True)
-    _git(root, "init", "-q")
+    if real_git:
+        _git(root, "init", "-q")
+    else:
+        (root / ".git" / "objects").mkdir(parents=True, exist_ok=True)
+        (root / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
     (root / "sk8r.toml").write_text(policy, encoding="utf-8")
     (root / "AGENTS.md").write_text("# Rules\n", encoding="utf-8")
     (root / "build").mkdir(exist_ok=True)
     (root / "docs").mkdir(exist_ok=True)
     (root / ".claude" / "skills" / "sk8r").mkdir(parents=True, exist_ok=True)
     (root / ".claude" / "settings.json").write_text("{}", encoding="utf-8")
-    _git(root, "add", "sk8r.toml", "AGENTS.md")
-    _git(root, "commit", "-q", "-m", "init")
+    if real_git:
+        _git(root, "add", "sk8r.toml", "AGENTS.md")
+        _git(root, "commit", "-q", "-m", "init")
     return root
 
 
@@ -169,9 +174,10 @@ class GuardCommandsTests(unittest.TestCase):
                 self.assertEqual(self._check(cmd, shell="powershell"), expected)
 
     def test_worktree_shared_git_dir_is_protected(self) -> None:
+        real_repo = _make_repo(self.base / "real-repo", real_git=True)
         wt = self.base / "wt"
-        _git(self.repo, "worktree", "add", "-q", "-b", "side", str(wt))
-        shared_git = self.repo / ".git"
+        _git(real_repo, "worktree", "add", "-q", "-b", "side", str(wt))
+        shared_git = real_repo / ".git"
         self.assertEqual(self._check(f"rm -rf '{shared_git.as_posix()}'", cwd=wt, root=wt), "protected_command_target")
         self.assertEqual(
             self._check(f"rm -rf '{(shared_git / 'objects').as_posix()}'", cwd=wt, root=wt),

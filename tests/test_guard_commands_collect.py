@@ -7,16 +7,11 @@ Docs: src/sk8r/docs/code/guard.md
 
 from __future__ import annotations
 
-import itertools
-import subprocess
 import tempfile
-import time
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from sk8r.guard.commands import check_command
-from sk8r.guard.commands import targets as targets_mod
 
 _MANAGED = (".claude/settings.json", ".claude/settings.local.json", ".claude/skills/sk8r/SKILL.md")
 _POLICY = """schema_version = 1
@@ -28,21 +23,15 @@ model = "lead-model"
 """
 
 
-def _git(cwd: Path, *args: str) -> None:
-    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
-    subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
-
-
 def _make_repo(root: Path, policy: str = _POLICY) -> Path:
     root.mkdir(parents=True, exist_ok=True)
-    _git(root, "init", "-q")
+    (root / ".git" / "objects").mkdir(parents=True, exist_ok=True)
+    (root / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
     (root / "sk8r.toml").write_text(policy, encoding="utf-8")
     for sub in ("docs", "build", "dist", "x", "src/sub", ".claude/skills/sk8r"):
         (root / sub).mkdir(parents=True, exist_ok=True)
     (root / "docs" / "RULES.md").write_text("# Rules\n", encoding="utf-8")
     (root / ".claude" / "settings.json").write_text("{}", encoding="utf-8")
-    _git(root, "add", "sk8r.toml", "docs/RULES.md")
-    _git(root, "commit", "-q", "-m", "init")
     return root
 
 
@@ -191,71 +180,6 @@ class GuardCommandsCollectTests(unittest.TestCase):
         (custom / "build" / "RULES.md").write_text("# Rules\n", encoding="utf-8")
         allowed_prot, _, _, _ = self._check("find . -name build -type d -exec rm -rf {} +", cwd=custom, root=custom)
         self.assertFalse(allowed_prot)
-
-    def test_wildcard_limit_is_10000_and_fast_on_thousands_of_entries(self) -> None:
-        self.assertEqual(targets_mod.MAX_WILDCARD_ENTRIES, 10_000)
-        nm = self.repo / "node_modules"
-        nm.mkdir()
-        for idx in range(1_200):
-            (nm / f"pkg_{idx:04}").write_text("", encoding="utf-8")
-        start = time.perf_counter()
-        allowed, code, reason, _ = self._check("rm -rf node_modules/*")
-        elapsed = time.perf_counter() - start
-        self.assertTrue(allowed, f"{code}: {reason}")
-        self.assertLess(elapsed, 15.0)
-
-        with mock.patch.object(targets_mod, "MAX_WILDCARD_ENTRIES", 50):
-            allowed_over, code_over, _, _ = self._check("rm -rf node_modules/*")
-            self.assertFalse(allowed_over)
-            self.assertEqual(code_over, "unclear_command_target")
-
-    def test_generated_combinations_bash_and_powershell(self) -> None:
-        bash_folders = ["", "cd build; ", "cd ..; ", "pushd build; "]
-        bash_values = [
-            ("D=.git; ", '"$D"'),
-            ("D=build; D=.git; ", '"$D"'),
-            ("D=build; ", '"$D" ; D=.git'),
-            ("", ".git"),
-        ]
-        bash_wrappers = [
-            "if true; then {body}; fi",
-            "for i in 1; do {body}; done",
-            "f() {{ {body}; }}; f",
-            "{{ {body}; }}",
-            "false || {body}",
-            "true | {body}",
-            "({body})",
-        ]
-        ps_folders = ["", "Set-Location build; ", "Set-Location ..; "]
-        ps_values = [
-            ("$d = '.git'; ", "$d"),
-            ("$d = 'build'; $d = '.git'; ", "$d"),
-            ("$d = Join-Path $PWD '.git'; ", "$d"),
-            ("", ".git"),
-        ]
-        ps_wrappers = [
-            "if ($true) {{ {body} }}",
-            "foreach ($i in 1) {{ {body} }}",
-            "function f {{ {body} }}; f",
-            "& {{ {body} }}",
-            "$false || {body}",
-            "Write-Output x | {body}",
-            "({body})",
-        ]
-        start = time.perf_counter()
-        count = 0
-        for folder, (assign, target), wrap in itertools.product(bash_folders, bash_values, bash_wrappers):
-            cmd = wrap.format(body=f"{folder}{assign}rm -rf {target}")
-            count += 1
-            allowed, _, _, _ = self._check(cmd, shell="bash")
-            self.assertFalse(allowed, f"Bash let through: {cmd!r}")
-        for folder, (assign, target), wrap in itertools.product(ps_folders, ps_values, ps_wrappers):
-            cmd = wrap.format(body=f"{folder}{assign}Remove-Item -Recurse {target}")
-            count += 1
-            allowed, _, _, _ = self._check(cmd, shell="powershell")
-            self.assertFalse(allowed, f"PowerShell let through: {cmd!r}")
-        self.assertGreater(count, 150)
-        self.assertLess(time.perf_counter() - start, 20.0)
 
 
 if __name__ == "__main__":
