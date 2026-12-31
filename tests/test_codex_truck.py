@@ -21,7 +21,7 @@ from sk8r.core.project import Project
 from sk8r.handoff import open_handoff_service
 from sk8r.trucks.codex.config import HOOKS_PATH, expected_groups
 from sk8r.trucks.codex.hook import main
-from tests.support import copy_repo, git_run
+from tests.support import copy_repo
 
 _POLICY = """schema_version = 1
 
@@ -40,10 +40,6 @@ model = "owner"
 [teammates.codex]
 model = "gpt-codex-test"
 """
-
-
-def _git(root: Path, *args: str) -> None:
-    git_run(root, *args)
 
 
 def _init_policy(root: Path) -> None:

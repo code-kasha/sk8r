@@ -30,7 +30,7 @@ from sk8r.trucks.codex.hook import main as codex_main
 from sk8r.trucks.opencode import build_opencode_extension
 from sk8r.trucks.opencode.hook import main as opencode_main
 from sk8r.trucks.shared.protected_files import GUARD_FILES
-from tests.support import copy_repo, git_run
+from tests.support import copy_repo
 
 _MODEL = "test-model"
 _POLICY = f"""schema_version = 1
@@ -106,10 +106,6 @@ _BUILDERS = {
     "codex": build_codex_extension,
     "opencode": build_opencode_extension,
 }
-
-
-def _git(cwd: Path, *args: str) -> None:
-    git_run(cwd, *args)
 
 
 def _project(root: Path, policy: str = _POLICY, agreement: str = "AGENTS.md") -> Path:

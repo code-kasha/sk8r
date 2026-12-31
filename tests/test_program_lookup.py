@@ -73,10 +73,6 @@ process.stdout.write(JSON.stringify(results))
 """
 
 
-def _git(cwd: Path, *args: str) -> None:
-    git_run(cwd, *args)
-
-
 def _stand_in(folder: Path, name: str) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
@@ -113,8 +109,8 @@ class ProgramLookupTests(unittest.TestCase):
         self.tools = str(Path(_GIT).parent)
 
     def _commit(self, message: str) -> None:
-        _git(self.root, "add", "-A")
-        _git(self.root, "commit", "-q", "--allow-empty", "-m", message)
+        git_run(self.root, "add", "-A")
+        git_run(self.root, "commit", "-q", "--allow-empty", "-m", message)
 
     def _places(self, name: str) -> dict[str, list[str]]:
         inside = self.root / "node_modules" / ".bin"

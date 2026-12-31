@@ -48,10 +48,6 @@ role = "Implementation"
 """
 
 
-def _git(cwd: Path, *args: str) -> None:
-    git_run(cwd, *args)
-
-
 def _init_policy_repo(root: Path) -> None:
     copy_repo(root, files={"sk8r.toml": _POLICY_TOML, "AGENTS.md": "# Agreement\n"}, commit_message="init policy")
 
@@ -118,8 +114,8 @@ class AntigravityTruckTests(unittest.TestCase):
             self.assertEqual(len(uncommitted_antigravity), 1)
             self.assertIn("policy", uncommitted_antigravity[0].summary.lower())
 
-            _git(root, "add", "sk8r.toml")
-            _git(root, "commit", "-m", "commit updated sk8r.toml")
+            git_run(root, "add", "sk8r.toml")
+            git_run(root, "commit", "-m", "commit updated sk8r.toml")
 
             for rel in (PLUGIN_MANIFEST_REL, PLUGIN_HOOKS_REL, PLUGIN_SKILL_REL):
                 (root / rel).write_bytes((root / rel).read_bytes().replace(b"\n", b"\r\n"))

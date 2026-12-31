@@ -21,7 +21,7 @@ from sk8r.core.project import Project
 from sk8r.handoff import open_handoff_service
 from sk8r.trucks.opencode.config import PLUGIN_PATH, SKILL_PATH
 from sk8r.trucks.opencode.hook import main as hook_main
-from tests.support import copy_repo, git_run
+from tests.support import copy_repo
 
 _PROVIDER = "opencode"
 _MODEL_ID = "deepseek-v4.1-flash-free"
@@ -41,10 +41,6 @@ never_create = [".env", "**/*.pem"]
 [teammates.deepseek]
 model = "{_MODEL_SLUG}"
 """
-
-
-def _git(cwd: Path, *args: str) -> None:
-    git_run(cwd, *args)
 
 
 def _policy_repo(root: Path, policy: str = _POLICY) -> Path:

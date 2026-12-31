@@ -49,10 +49,6 @@ role = "Implementation"
 """
 
 
-def _git(cwd: Path, *args: str) -> None:
-    git_run(cwd, *args)
-
-
 def _make_committed_repo(root: Path, *, policy: str = _POLICY_TOML, agreement: str = "# Rules\n") -> None:
     copy_repo(root, files={"sk8r.toml": policy, "AGENTS.md": agreement}, commit_message="init policy")
 
@@ -96,11 +92,11 @@ class GuardTests(unittest.TestCase):
                 path = root / name
                 original = path.read_bytes()
                 path.write_bytes(original + b"\n# staged\n")
-                _git(root, "add", name)
+                git_run(root, "add", name)
                 path.write_bytes(original)
-                _git(root, "diff", "--quiet", "HEAD", "--", name)
+                git_run(root, "diff", "--quiet", "HEAD", "--", name)
                 self.assertEqual(check_guard(root).code, code)
-                _git(root, "add", name)
+                git_run(root, "add", name)
 
     def test_guard_detects_missing_uncommitted_tampered_and_symlinked_policy(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -112,7 +108,7 @@ class GuardTests(unittest.TestCase):
 
             uncommitted = Path(tmp) / "uncommitted"
             uncommitted.mkdir()
-            _git(uncommitted, "init", "-q")
+            git_run(uncommitted, "init", "-q")
             (uncommitted / "sk8r.toml").write_text(_POLICY_TOML, encoding="utf-8")
             (uncommitted / "AGENTS.md").write_text("# Rules\n", encoding="utf-8")
             res = check_guard(uncommitted, model="gemini-4-neon")

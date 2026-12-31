@@ -49,10 +49,6 @@ model = "{_MODEL}"
 """
 
 
-def _git(cwd: Path, *args: str) -> None:
-    git_run(cwd, *args)
-
-
 def _policy_repo(root: Path, policy: str = _POLICY) -> Path:
     return copy_repo(root, files={"sk8r.toml": policy, "AGENTS.md": "# Agreement\n"})
 
@@ -249,8 +245,8 @@ class ClaudeTruckTests(unittest.TestCase):
         for name in (SETTINGS_PATH, SKILL_PATH):
             (root / name).write_bytes((root / name).read_bytes().replace(b"\n", b"\r\n"))
         self.assertEqual([a for a in project.setup.plan_setup(mode="project").actions if a.owner == "claude"], [])
-        _git(root, "add", "sk8r.toml")
-        _git(root, "commit", "--allow-empty", "-m", "setup")
+        git_run(root, "add", "sk8r.toml")
+        git_run(root, "commit", "--allow-empty", "-m", "setup")
 
         def doctor(executable: str | None = "git") -> list[tuple[str, str]]:
             with mock.patch("sk8r.trucks.shared.project_files.find_program", return_value=executable):

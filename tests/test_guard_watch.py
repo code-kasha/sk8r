@@ -32,10 +32,6 @@ model = "lead-model"
 """
 
 
-def _git(cwd: Path, *args: str) -> None:
-    git_run(cwd, *args)
-
-
 class GuardWatchTests(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -115,24 +111,24 @@ class GuardWatchTests(unittest.TestCase):
     def test_deleted_policy_with_custom_agreement_reports_only_policy(self) -> None:
         custom = self.base / "custom"
         custom.mkdir()
-        _git(custom, "init", "-q")
+        git_run(custom, "init", "-q")
         (custom / "docs").mkdir()
         (custom / "docs" / "RULES.md").write_text("# Custom\n", encoding="utf-8")
         (custom / "sk8r.toml").write_text(_POLICY.replace("AGENTS.md", "docs/RULES.md"), encoding="utf-8")
-        _git(custom, "add", "sk8r.toml", "docs/RULES.md")
-        _git(custom, "commit", "-q", "-m", "init")
+        git_run(custom, "add", "sk8r.toml", "docs/RULES.md")
+        git_run(custom, "commit", "-q", "-m", "init")
         (custom / "sk8r.toml").unlink()
         self.assertEqual(check_session_rules(custom), ("sk8r.toml",))
 
     def test_deleted_policy_with_custom_agreement_rule_changes_only_names_policy(self) -> None:
         custom = self.base / "custom_watch"
         custom.mkdir()
-        _git(custom, "init", "-q")
+        git_run(custom, "init", "-q")
         (custom / "docs").mkdir()
         (custom / "docs" / "RULES.md").write_text("# Custom\n", encoding="utf-8")
         (custom / "sk8r.toml").write_text(_POLICY.replace("AGENTS.md", "docs/RULES.md"), encoding="utf-8")
-        _git(custom, "add", "sk8r.toml", "docs/RULES.md")
-        _git(custom, "commit", "-q", "-m", "init")
+        git_run(custom, "add", "sk8r.toml", "docs/RULES.md")
+        git_run(custom, "commit", "-q", "-m", "init")
         self.assertTrue(record_rule_state(custom, _MANAGED))
         (custom / "sk8r.toml").unlink()
         self.assertEqual(check_rule_changes(custom, _MANAGED), ("sk8r.toml",))

@@ -23,10 +23,6 @@ from sk8r.core.undo import UndoStore
 from tests.support import copy_repo, git_run
 
 
-def _git(root: Path, *args: str) -> None:
-    git_run(root, *args)
-
-
 def _init_repo(root: Path) -> None:
     copy_repo(root, commit=False, configure_user=True)
 
@@ -65,8 +61,8 @@ class DoctorTests(unittest.TestCase):
             engine.apply_setup(engine.plan_setup(mode="project", project_name="demo", guard_choice="strict"), confirmed=True)
             tracked = root / "readme.txt"
             tracked.write_text("hello\n", encoding="utf-8")
-            _git(root, "add", "readme.txt")
-            _git(root, "commit", "-m", "initial")
+            git_run(root, "add", "readme.txt")
+            git_run(root, "commit", "-m", "initial")
             st = tracked.stat()
             os.utime(tracked, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
             (root / "TODO.md").write_text(
@@ -158,8 +154,8 @@ class DoctorTests(unittest.TestCase):
                 target = root / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text('[project]\nname = "demo"\n' if name == "sk8r.toml" else "safe\n", encoding="utf-8")
-            _git(root, "add", *safe_files)
-            _git(root, "commit", "-m", "shared sanitized configs")
+            git_run(root, "add", *safe_files)
+            git_run(root, "commit", "-m", "shared sanitized configs")
 
             clean_report = Doctor(root, state_dir=state).run(quick=False)
             self.assertEqual([f for f in clean_report.findings if f.code.startswith("private.")], [])
@@ -168,12 +164,12 @@ class DoctorTests(unittest.TestCase):
             (root / "default.key").write_text("PRIVATE\n", encoding="utf-8")
             (root / "sub" / ".sk8r-state").mkdir(parents=True, exist_ok=True)
             (root / "sub" / ".sk8r-state" / "a.jsonl").write_text("{}\n", encoding="utf-8")
-            _git(root, "add", "secrets.json", "default.key", "sub/.sk8r-state/a.jsonl")
-            _git(root, "commit", "-m", "accidental tracked secrets")
+            git_run(root, "add", "secrets.json", "default.key", "sub/.sk8r-state/a.jsonl")
+            git_run(root, "commit", "-m", "accidental tracked secrets")
 
             (root / ".env").write_text("API_KEY=secret\n", encoding="utf-8")
             (root / "settings.local.json").write_text('{"private":true}\n', encoding="utf-8")
-            _git(root, "add", ".env", "settings.local.json")
+            git_run(root, "add", ".env", "settings.local.json")
 
             full_report = Doctor(root, state_dir=state).run(quick=False)
             self.assertEqual({f.path for f in full_report.broken if f.code == "private.staged"}, {".env", "settings.local.json"})
@@ -182,8 +178,8 @@ class DoctorTests(unittest.TestCase):
                 {".env", "settings.local.json", "secrets.json", "default.key", "sub/.sk8r-state/a.jsonl"},
             )
 
-            _git(root, "commit", "-m", "commit env")
-            _git(root, "rm", "--cached", "--", ".env")
+            git_run(root, "commit", "-m", "commit env")
+            git_run(root, "rm", "--cached", "--", ".env")
             after_rm = Doctor(root, state_dir=state).run(quick=True)
             self.assertNotIn(".env", {f.path for f in after_rm.broken if f.code == "private.staged"})
 
