@@ -81,7 +81,12 @@ class GuardCommandsCollectTests(unittest.TestCase):
             ("bash", "for i in 1 2; do cd x; done; rm -rf ../../.git", self.repo),
             ("bash", "case x in x) cd ..;; esac; rm -rf proj", self.repo),
             ("bash", "trap 'cd ..' EXIT; rm -rf proj", self.repo),
+            ("bash", 'cd "$UNKNOWN_DIR"; rm -rf build', self.repo),
+            ("bash", 'cd build "$UNKNOWN"; rm -rf build', self.repo),
             ("powershell", "function f { Set-Location .. }; f; f; Remove-Item proj", self.repo / "src" / "sub"),
+            ("powershell", "Set-Location $unknown; Remove-Item build", self.repo),
+            ("powershell", "Set-Location -Path:../..; Remove-Item sk8r.toml", self.repo / "src" / "sub"),
+            ("powershell", "Set-Location -LiteralPath:../..; Remove-Item sk8r.toml", self.repo / "src" / "sub"),
         ]
         for shell, cmd, cwd in stop_cases:
             with self.subTest(shell=shell, cmd=cmd):

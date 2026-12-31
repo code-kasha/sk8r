@@ -89,6 +89,10 @@ class CoreGitTests(unittest.TestCase):
             CoreGit.discover(bare)
 
         git = CoreGit.discover(self.repo)
+        (self.repo / "blank_msg.txt").write_text("hi\n", encoding="utf-8")
+        with mock.patch.object(git, "run") as run_spy, self.assertRaisesRegex(GitError, "commit message can't be empty"):
+            git.commit("   ", paths=["blank_msg.txt"])
+        run_spy.assert_not_called()
         for args in (
             ("push", "origin", "main"),
             ("pull", "origin", "main"),

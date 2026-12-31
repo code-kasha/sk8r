@@ -92,6 +92,12 @@ class PrivateFilesTests(unittest.TestCase):
         SafeFileWriter(root).write_text("plan.txt", "in git folder")
         self.assertFalse((root / ".git" / "sk8r" / ".gitignore").exists())
 
+        parent_state = self.base / ".sk8r-state"
+        nested_project = parent_state / "child"
+        nested_project.mkdir(parents=True)
+        SafeFileWriter(nested_project, state_dir=parent_state).write_text("plan.txt", "nested")
+        self.assertFalse((parent_state / ".gitignore").exists())
+
     def test_handoffs_stay_out_of_git_until_shared_and_user_files_are_untouched(self) -> None:
         root = _repo(self.base / "proj")
         config = '[project]\nhandoffs = "docs/notes"\n'

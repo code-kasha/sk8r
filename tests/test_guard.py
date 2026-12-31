@@ -150,6 +150,15 @@ class GuardTests(unittest.TestCase):
                 self.assertEqual(res.code, "protected_path")
                 self.assertIn("claude-opus-5-5", res.next_step)
 
+            for other_case in ("SK8R.TOML", "agents.md"):
+                with self.subTest(system="windows" if os.name == "nt" else "posix", path=other_case):
+                    res = check_guard(root, model="gemini-4-neon", target_path=other_case)
+                    if os.name == "nt":
+                        self.assertFalse(res.allowed)
+                        self.assertEqual(res.code, "protected_path")
+                    else:
+                        self.assertTrue(res.allowed)
+
             for forbidden in (".env", "certs/dev.pem", "key.pem", "../escape.py"):
                 res = check_guard(root, model="gemini-4-neon", target_path=forbidden)
                 self.assertFalse(res.allowed, f"Expected {forbidden} to be blocked")

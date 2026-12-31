@@ -7,6 +7,7 @@ Docs: src/sk8r/docs/code/guard.md
 
 from __future__ import annotations
 
+import json
 import tempfile
 import threading
 import unittest
@@ -71,6 +72,14 @@ class GuardWatchTests(unittest.TestCase):
         state_file = resolve_state_dir(self.repo) / WATCH_STATE_FILE
         state_file.write_text("{broken json", encoding="utf-8")
         self.assertEqual(check_rule_changes(self.repo, _MANAGED), ("sk8r.toml",))
+
+        state_file.write_text(json.dumps({"files": ["not-a-table"]}), encoding="utf-8")
+        self.assertEqual(check_rule_changes(self.repo, _MANAGED), ("sk8r.toml",))
+
+        blocked_root = self.base / "blocked-state"
+        blocked_root.mkdir()
+        resolve_state_dir(blocked_root).write_text("not-a-dir", encoding="utf-8")
+        self.assertFalse(record_rule_state(blocked_root, _MANAGED))
 
     def test_concurrent_checks_do_not_fail(self) -> None:
         record_rule_state(self.repo, _MANAGED)

@@ -129,6 +129,18 @@ class UndoHistoryTests(unittest.TestCase):
                 self.undo.history_file.write_text(line + "\n" + good, encoding="utf-8")
                 self.assertEqual(self.undo.plan_undo().actionable_count, 0)
 
+    def test_damaged_backup_blocks_undo_of_deleted_file(self) -> None:
+        (self.root / "gone.txt").write_text("original\n", encoding="utf-8")
+        receipt = self.writer.remove_file("gone.txt")
+        assert receipt.backup_path is not None
+        receipt.backup_path.write_text("corrupted\n", encoding="utf-8")
+        plan = self.undo.plan_undo()
+        self.assertEqual(plan.actionable_count, 0)
+        self.assertFalse(plan.items[0].will_undo)
+        self.assertIn("backup", (plan.items[0].reason or "").lower())
+        self.assertEqual(self._undone(), 0)
+        self.assertFalse((self.root / "gone.txt").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

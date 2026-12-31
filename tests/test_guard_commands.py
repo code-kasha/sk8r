@@ -79,6 +79,7 @@ class GuardCommandsTests(unittest.TestCase):
             ("rm -rf build", "allow"),
             ("rm -rf node_modules dist", "allow"),
             ("mv a.txt docs/", "allow"),
+            ("mv a.txt renamed.txt", "allow"),
             ("mv x .", "allow"),
             ("rm *.log", "allow"),
             ("cd build && rm -rf *", "allow"),

@@ -239,6 +239,9 @@ class ContextEngineTests(unittest.TestCase):
         for bad_timeout in (float("nan"), float("inf"), 0.0, -1.0):
             with self.assertRaises(ValueError):
                 validate_context_options(ContextOptions(git_timeout_seconds=bad_timeout))
+        for bad_chars in (0, 31, 501, True):
+            with self.assertRaises(ValueError):
+                validate_context_options(ContextOptions(max_line_chars=bad_chars))
 
         local_root, local_state = self.base / "lib-local", self.base / "lib-local-state"
         local_root.mkdir()
