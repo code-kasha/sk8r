@@ -9,13 +9,13 @@ from __future__ import annotations
 
 import subprocess
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from sk8r.guard.commands import check_command
 from sk8r.trucks.shared.protected_files import GUARD_FILES, is_guard_path
+from tests.support import assert_cpu_budget
 
 _POLICY = """schema_version = 1
 
@@ -285,10 +285,8 @@ class GuardGitCommandsTests(unittest.TestCase):
 
     def test_long_git_patterns_are_answered_quickly(self) -> None:
         for pattern in ("*" * 200 + "x", "*?" * 200 + "x", "*s" * 200 + "x"):
-            with self.subTest(pattern=pattern[:4]):
-                started = time.perf_counter()
+            with self.subTest(pattern=pattern[:4]), assert_cpu_budget(self):
                 self._check(f"git rm '{pattern}'")
-                self.assertLess(time.perf_counter() - started, 15.0)
 
 
 if __name__ == "__main__":

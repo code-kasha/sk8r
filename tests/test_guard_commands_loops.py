@@ -8,11 +8,11 @@ Docs: src/sk8r/docs/code/guard.md
 from __future__ import annotations
 
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
 from sk8r.guard.commands import check_command
+from tests.support import assert_cpu_budget
 
 _STOP = {
     "bash": (
@@ -258,9 +258,8 @@ class GuardCommandsLoopTests(unittest.TestCase):
     def test_many_loops_stay_fast(self) -> None:
         for command in ("if a; then " * 300 + "for d in build; do " * 300 + "echo", "for d in build; do echo; done; " * 400,
             "for a in " + "'x y' " * 60 + "; do bash -c \"$a $a $a\" \"$a\" \"$a\"; done"):
-            started = time.perf_counter()
-            check_command(command + '\nrm -rf "$d"/*', shell="bash", cwd=self.root, project_root=self.root)
-            self.assertLess(time.perf_counter() - started, 15.0)
+            with assert_cpu_budget(self):
+                check_command(command + '\nrm -rf "$d"/*', shell="bash", cwd=self.root, project_root=self.root)
 
 
 if __name__ == "__main__":

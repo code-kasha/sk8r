@@ -8,7 +8,6 @@ Docs: src/sk8r/docs/code/guard.md
 from __future__ import annotations
 
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -22,6 +21,7 @@ from sk8r.guard.commands import (
     targets,
     tokens,
 )
+from tests.support import assert_cpu_budget
 
 _MANAGED = (".claude/settings.json", ".claude/settings.local.json", ".claude/skills/sk8r/SKILL.md")
 _POLICY = """schema_version = 1
@@ -143,12 +143,10 @@ class GuardCommandsLimitsTests(unittest.TestCase):
             ("max_nested_depth", 'eval "eval \\"eval \\\\\\"eval \\\\\\\\\\\\\\"eval rm\\\\\\\\\\\\\\"\\\\\\"\\""'),
         ]
         for label, cmd in limit_cases:
-            with self.subTest(limit=label):
-                start = time.perf_counter()
+            with self.subTest(limit=label), assert_cpu_budget(self):
                 allowed, code, _ = self._check(cmd, shell="bash")
                 self.assertFalse(allowed, f"Limit {label} allowed command")
                 self.assertEqual(code, "unclear_command_target")
-                self.assertLess(time.perf_counter() - start, 15.0)
 
         scan_dir = self.repo / "build" / "tree"
         for i in range(25):
@@ -163,11 +161,9 @@ class GuardCommandsLimitsTests(unittest.TestCase):
         for i in range(1_200):
             (many / f"item_{i:04}.txt").write_text("", encoding="utf-8")
 
-        start = time.perf_counter()
-        allowed, code, _ = self._check("rm -rf build/many/*", shell="bash")
-        elapsed = time.perf_counter() - start
+        with assert_cpu_budget(self):
+            allowed, code, _ = self._check("rm -rf build/many/*", shell="bash")
         self.assertTrue(allowed, code)
-        self.assertLess(elapsed, 15.0)
 
         with mock.patch.object(targets, "MAX_WILDCARD_ENTRIES", 500):
             allowed_over, code_over, _ = self._check("rm -rf build/many/*", shell="bash")

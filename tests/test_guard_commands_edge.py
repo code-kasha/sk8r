@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import os
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from typing import Any
 
 from sk8r.guard.commands import check_command
+from tests.support import assert_cpu_budget
 
 _MANAGED = (".claude/settings.json", ".claude/settings.local.json", ".claude/skills/sk8r/SKILL.md")
 _POLICY = """schema_version = 1
@@ -198,13 +198,10 @@ class GuardCommandsEdgeTests(unittest.TestCase):
             "rm -rf " + "a" * 2_000_000,
         ]
         for idx, cmd in enumerate(cases):
-            with self.subTest(case=idx):
-                start = time.perf_counter()
+            with self.subTest(case=idx), assert_cpu_budget(self):
                 allowed, code, _ = self._check(cmd, shell="bash")
-                elapsed = time.perf_counter() - start
                 self.assertFalse(allowed)
                 self.assertEqual(code, "unclear_command_target")
-                self.assertLess(elapsed, 15.0)
 
         for bad_shell, bad_cwd in ((None, self.repo), (123, self.repo), ("bash", None), ("bash", 123)):
             with self.subTest(shell=bad_shell, cwd=bad_cwd):

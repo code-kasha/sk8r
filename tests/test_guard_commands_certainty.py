@@ -8,11 +8,11 @@ Docs: src/sk8r/docs/code/guard.md
 from __future__ import annotations
 
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
 from sk8r.guard.commands import check_command
+from tests.support import assert_cpu_budget
 
 _STOP = {
     "bash": (
@@ -156,9 +156,8 @@ class GuardCommandsCertaintyTests(unittest.TestCase):
         chain = "; ".join(f"A{i}=$A{i + 1}$A{i + 1}" for i in range(400)) + "; A400=xx; rm -rf $A0"
         digits = "rm " + " ".join(["1" * 16_000] * 20)
         for command in (chain, digits):
-            started = time.perf_counter()
-            check_command(command, shell="bash", cwd=self.root, project_root=self.root)
-            self.assertLess(time.perf_counter() - started, 15.0)
+            with assert_cpu_budget(self):
+                check_command(command, shell="bash", cwd=self.root, project_root=self.root)
 
     def test_messages_say_how_to_rewrite_the_command(self) -> None:
         cases = (

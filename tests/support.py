@@ -11,10 +11,16 @@ import atexit
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Mapping
+import time
+import unittest
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 
 from sk8r.core.git.runner import sanitized_git_env
+from sk8r.trucks.codex.config import HOOK_TIMEOUT_SECONDS
+
+GUARD_CPU_LIMIT_SECONDS = HOOK_TIMEOUT_SECONDS / 5
 
 _DEFAULT_IDENTITY = (
     ("user.name", "Test User"),
@@ -102,3 +108,19 @@ def copy_repo(
         template = tpl
     shutil.copytree(template, dest, dirs_exist_ok=True)
     return dest
+
+
+@contextmanager
+def assert_cpu_budget(
+    case: unittest.TestCase,
+    *,
+    limit: float = GUARD_CPU_LIMIT_SECONDS,
+) -> Iterator[None]:
+    started = time.process_time()
+    yield
+    elapsed = time.process_time() - started
+    case.assertLess(
+        elapsed,
+        limit,
+        f"Took {elapsed:.2f}s CPU time (limit {limit:.1f}s, derived from HOOK_TIMEOUT_SECONDS={HOOK_TIMEOUT_SECONDS}s)",
+    )

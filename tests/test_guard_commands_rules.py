@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import itertools
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from sk8r.guard.commands import check_command
+from tests.support import assert_cpu_budget
 
 _MANAGED = (".claude/settings.json", ".claude/settings.local.json", ".claude/skills/sk8r/SKILL.md")
 _POLICY = """schema_version = 1
@@ -208,12 +208,10 @@ class GuardCommandsRulesTests(unittest.TestCase):
             self.assertFalse(allowed_mv)
             self.assertEqual(code_mv, "unclear_command_target")
 
-        start = time.perf_counter()
-        allowed_b, code_b, _ = self._check("rm " + "{a,b}" * 22, shell="bash")
-        elapsed = time.perf_counter() - start
+        with assert_cpu_budget(self):
+            allowed_b, code_b, _ = self._check("rm " + "{a,b}" * 22, shell="bash")
         self.assertFalse(allowed_b)
         self.assertEqual(code_b, "unclear_command_target")
-        self.assertLess(elapsed, 15.0)
 
         many_ok = "rm -f " + " ".join(f"build/f{i}" for i in range(300))
         allowed_300, _, _ = self._check(many_ok, shell="bash")
@@ -271,15 +269,14 @@ class GuardCommandsRulesTests(unittest.TestCase):
             "mv --backup {target} old",
             "bash -lc 'rm -rf {target}'",
         ]
-        start = time.perf_counter()
         count = 0
-        for folder, (assign, target), delete in itertools.product(folder_steps, value_steps, delete_forms):
-            cmd = f"{folder}{assign}{delete.format(target=target)}"
-            count += 1
-            allowed, _, _ = self._check(cmd, shell="bash")
-            self.assertFalse(allowed, f"Let through: {cmd!r}")
+        with assert_cpu_budget(self):
+            for folder, (assign, target), delete in itertools.product(folder_steps, value_steps, delete_forms):
+                cmd = f"{folder}{assign}{delete.format(target=target)}"
+                count += 1
+                allowed, _, _ = self._check(cmd, shell="bash")
+                self.assertFalse(allowed, f"Let through: {cmd!r}")
         self.assertGreater(count, 300)
-        self.assertLess(time.perf_counter() - start, 20.0)
 
 
 if __name__ == "__main__":
