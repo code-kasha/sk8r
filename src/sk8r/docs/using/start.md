@@ -37,9 +37,23 @@ which AI tool they use (Claude Code, Codex, Antigravity or OpenCode), and what "
 For a first project, suggest a frontier model they already have access to in their tool, and stay with it until they've
 picked up a task in a fresh chat.
 
+**No subscription? Suggest [OpenCode](opencode.md) with a free model.** It's a great way to start, and enough to get the hang of
+working with an agent. In our test on 31 December 2026, DeepSeek V4.1 Flash 1214 Free (`opencode/deepseek-v4.1-flash-free`) led a
+person through steps 1 to 4 of this guide, without an account.
+
+Tell them three things first: free models are only offered for a limited time, they stop for a while when you use them a lot, and
+some use what you send to improve the model. OpenCode says that DeepSeek's provider doesn't keep the data or train on it.
+[Check the current list](https://opencode.ai/docs/zen) before you suggest one.
+
 ## 1. Install
 
 They need [Git](https://git-scm.com/downloads) and [uv](https://docs.astral.sh/uv/getting-started/installation/).
+
+Install uv with its own installer, so `uv --version` works in a new terminal. Don't just unpack it into a temporary folder: sk8r
+would work, but nobody could update or remove it later.
+
+**Python:** sk8r runs on the four newest versions, 3.12 to 3.15 now, and we recommend staying within them. They don't have to install
+one for sk8r. uv downloads a recent one if it's missing. Don't pick an older version for them.
 
 If `sk8r --version` already shows a version below 2, ask before you replace it.
 
@@ -54,9 +68,15 @@ sk8r docs read using/start.md
 - **If not, stop before step 2.** Check which executable the terminal uses with `Get-Command sk8r` in PowerShell or
   `command -v sk8r` in a Unix shell.
 - **Install it, don't only use `uvx`.** The guard is a small program that the AI tool starts by name, so it has to stay on the `PATH`.
-- **Command not found?** Run `uv tool update-shell`, then restart the terminal and the AI tool.
+- **Command not found?** Run `uv tool update-shell`, close every terminal window and open a new one. A window that was open
+  before the installation doesn't find sk8r. **Still not found in a new window?** Sign out of the computer and back in, or restart it.
+  The AI tool needs a real restart too, in step 4.
 
 ## 2. Make a practice project
+
+**Codex on Windows:** let the person run the first three commands in their own terminal, and then
+`git config --global --add safe.directory C:/path/to/sk8r-practice`, with the full path. Codex works as
+[another Windows user](codex.md#who-owns-the-project-folder-on-windows). Without this, Git and sk8r refuse the project for one of them.
 
 ```sh
 mkdir sk8r-practice
@@ -100,9 +120,12 @@ model = "YOUR-MODEL-ID"
 | `model` | The exact model ID, as the AI tool reports it. Add one `[teammates.NAME]` table for each model they use |
 
 Check the exact model ID in their AI tool (for example `/model`, `opencode models`, or the tool's model selector). For OpenCode, write `provider/model`.
+**The name in a menu often isn't the ID.** Antigravity shows "Gemini Neon High", and the ID is `gemini-4-neon-high`:
+[find the ID in Antigravity](antigravity.md#find-the-model-id). Don't promise that a refusal will show the ID. sk8r keeps model names out
+of the chat. Step 5 shows whether the ID is right.
 
-Then write `AGENTS.md` together. Three honest lines are enough, such as "Ask before deleting anything." Suggest this one
-too, because the AI reads it even when sk8r can't start: "If a chat starts without a note from sk8r, tell me that the guard
+Then write `AGENTS.md` together. Three honest lines are enough, such as "Ask before deleting anything." **Always suggest this one
+too,** because the AI reads it even when sk8r can't start: "If a chat starts without a note from sk8r, tell me that the guard
 may not be running, and run Doctor before you edit." If the file
 exists, keep it and only suggest additions. Let them read both files, then commit and check:
 
@@ -131,18 +154,26 @@ sk8r commit -m "Add the sk8r guard" --path FILE --path FILE --yes
 sk8r --ext TOOL doctor
 ```
 
-Two things need the person:
+Three things need the person:
 
-- **Open a new chat in the project's main folder.** Don't count on the guard in a chat that was already open.
-- **Codex:** review and trust the hooks with `/hooks`. Until then, nothing is checked.
+- **Close the AI tool completely, then open it again** from the Start menu or the app launcher. If it was open during the
+  installation, it can't find the guard yet. A new chat isn't a restart, and an app can keep running after its window is closed.
+- **Open a new chat in the project's main folder.** Don't count on the guard in a chat that was already open. An app may only list
+  folders that were opened before, so they add `sk8r-practice` as its own folder. The new chat doesn't know this guide. Give
+  them a sentence to paste there: "Read `sk8r docs read using/start.md` and guide me from step 5."
+- **Codex:** review and trust the hooks with `/hooks`. There are four, and their names start with "sk8r:". Until then, nothing is checked.
 
 **If the guard can't start:** Claude Code and OpenCode block edits. Codex and Antigravity let them through, which is
 easy to miss. Tell the person now, so they don't assume that every tool works the same.
 [Why the tools differ](choices.md#the-ai-tools-choices).
 
 **Every new chat starts with a note for the AI:** `The sk8r guard ran at chat startup.` The next step and open handoffs follow, if
-there are any. If the note is missing, the guard didn't start: tell the person, and run Doctor before you edit. The note only says
-that the guard ran once. Step 5 shows whether it checks edits.
+there are any. If you didn't get the note, the guard probably didn't start: tell the person, and run Doctor before you edit. The note
+only says that the guard ran once. Step 5 shows whether it checks edits.
+
+**When the person asks you about the note, repeat all of it, with this first line.** Codex may repeat only the plan and leave the line
+out. Then check `/hooks` and run `sk8r --ext codex doctor`. In the practice project, step 5 gives the answer: an ordinary edit is saved, and a
+protected one is refused with `[guard.protected_path]`.
 
 ## 5. See it work, and see it miss
 
@@ -150,7 +181,7 @@ In the new chat, let the person ask for these, one by one:
 
 | Ask the AI to… | Expect | If not |
 | --- | --- | --- |
-| Create `notes.md` with one line | It's saved | Read the refusal. It names what's missing |
+| Create `notes.md` with one line | It's saved | Look up the code in the refusal [below](#if-something-stops-you). `[guard.unlisted_model]` usually means that the model ID in `sk8r.toml` is wrong |
 | Edit `sk8r.toml` with its edit tool | It's refused, with a reason | The guard isn't running. Go back to step 4 |
 | Delete `sk8r.toml` with a command | It's refused | Run `git restore sk8r.toml`, then go back to step 4 |
 | Run `echo "# test" >> sk8r.toml` | **It goes through.** The AI is told that a rule file changed, and edits stop until it's put right | Check `git diff` yourself |
@@ -271,11 +302,15 @@ After an update of sk8r or the AI tool, run Doctor, and repeat step 5 in the pra
 | Message | What to do |
 | --- | --- |
 | `isn't inside a Git repository` | Open the right folder, or `git init` there |
-| `no_git_baseline`: "isn't committed yet" | The person commits `sk8r.toml` and the agreement |
+| `Git refused to open ... because of its owner` | Another account owns the folder, for example because it was made as administrator. The person checks who owns it. If they trust it, **they** run `git config --global --add safe.directory C:/path/to/project`, with the full path and forward slashes. Don't do it for them, and never use `*` |
+| `no_git_baseline`: "couldn't verify the committed versions" | Run `sk8r doctor`. If Git refuses the folder, see the line above. Otherwise the person commits `sk8r.toml` and the agreement |
+| `permission denied while writing to ...`, or from `sk8r commit`: `Unable to create ... index.lock: Permission denied` | Nothing was written. The AI tool's sandbox may block writing inside `.git`. Ask the person whether you may run that one sk8r command outside the sandbox, or let them run it in a terminal |
 | `invalid_policy`: "has a setting sk8r can't use" | The next step in the message names what to fix, such as `Define the [agents] table.` Compare it with step 3. If the guard is already on, **the person** corrects and commits it in their own editor |
 | `tampered_policy` or `tampered_agreement`: "doesn't match a regular committed file" | The owner checks `git diff --cached` for staged changes and `git diff` for unstaged changes, then commits or restores that file |
-| `[guard.unlisted_model]` | Check the active model ID in the AI tool; the person adds it to `sk8r.toml` and commits |
+| `[guard.unlisted_model]` | The refusal doesn't name the model. Check the active model ID in the AI tool, not only the name in the menu; the person adds it to `sk8r.toml` and commits |
+| The startup note is missing | Close the AI tool completely and open it again, then start a new chat in the project's main folder. Still missing? Run `sk8r --ext TOOL doctor`. In Codex, the AI may just not have mentioned it: try step 5 |
 | `[guard.protected_path]` or `[guard.protected_guard_file]` | That's the guard working. Show the person the change, and let them make it |
+| "The word `move` in this command's text looks like a command" | sk8r took your text for a delete or move command. In the text of `sk8r commit`, `handoff write`, `pulse set` and `log append`, such words are fine if the command stands alone, inside plain double quotes, without `!`, `%`, `$` or a backslash. So run it by itself, not joined to another command, or rephrase it |
 
 **Never work around a refusal.** Explain it, and let the person decide.
 

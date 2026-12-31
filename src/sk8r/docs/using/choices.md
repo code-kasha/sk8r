@@ -46,7 +46,8 @@ A refusal looks like this: `sk8r: [guard.never_create] Write blocked for report.
 sk8r can't change these. A guard that can't start can't refuse anything, so then the tool decides what happens. **If an edit
 or command went through without a check, tell the person,** what it was, and that they should look at it.
 
-**How to notice:** every new chat starts with `The sk8r guard ran at chat startup.` If that note is missing, the hook didn't run.
+**How to notice:** every new chat starts with `The sk8r guard ran at chat startup.` If the AI didn't get that note, the hook didn't run. Codex may leave the
+line out when you ask, so there, [try an edit](start.md#5-see-it-work-and-see-it-miss) instead.
 
 | | Claude Code | Codex | Antigravity | OpenCode |
 | --- | --- | --- | --- | --- |

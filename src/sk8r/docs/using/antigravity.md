@@ -21,8 +21,9 @@ Review the full plan, including any changes to existing plugin files. The extens
 project files. Plugin installation requires project mode. Local setup skips the plugin files.
 Run setup again after updating sk8r to refresh an older plugin install.
 If strict validation reports a missing version, preview the update and check
-any local edits to `plugin.json` before applying it. After setup, run
-`agy plugin validate .agents/plugins/sk8r --strict` from the project root.
+any local edits to `plugin.json` before applying it. If you have Antigravity's `agy` command, you can also run
+`agy plugin validate .agents/plugins/sk8r --strict` from the project root after setup. The desktop app doesn't include
+`agy`. Without it, skip this check: Doctor and the startup note are enough.
 Copy the `plan_digest` from the preview and use it in place of `PLAN_DIGEST`.
 
 ```sh
@@ -44,6 +45,34 @@ run its hook in the client’s environment before relying on it.
 **sk8r can only say no when Antigravity can hear it.** If the hook can't start, takes too long, or crashes, Antigravity lets file edits and delete or move commands through without a check.
 Run Doctor after every change to your setup.
 
+## Restart the app
+
+An app that was open while you installed sk8r can't find `sk8r-antigravity-hook`, and then **edits go through without a check**.
+A new chat doesn't change that. The app can also keep running after you close its window.
+
+1. Save your work, then close Antigravity completely. In PowerShell: `Get-Process *antigravity* | Stop-Process -Force`.
+2. Open it again from the Start menu.
+3. Open the project's main folder. The app may only list folders you've opened before, so add the new one yourself.
+4. Start a new conversation and ask: "What did sk8r tell you when this chat started?" The answer has to name
+   `The sk8r guard ran at chat startup.`
+
+## Find the model ID
+
+`sk8r.toml` needs the model ID, but the app only shows a name. **The level is part of the ID,** so switching from High to
+Medium is another model for the guard. Add one `[teammates.NAME]` table for each level you use.
+
+| Name in the menu | Model ID |
+| --- | --- |
+| Gemini Neon High | `gemini-4-neon-high` |
+| Gemini Carbon High | `gemini-4-carbon-high` |
+| Gemini Hydrogen High | `gemini-4-hydrogen-high` |
+| Gemini Helium High | `gemini-helium-high`, without the 4 |
+| Claude Opus 5.5 High | `claude-opus-5-5-high` |
+
+For another level, change the last word. The IDs come from `agy models` (version 1.6.7, 31 December 2026). In the app, we've only
+tried the first one. If you have `agy`, run `agy models` for the current list. To check an ID, ask for one ordinary edit in a
+chat that got the startup note: if it's saved, the ID is right.
+
 ## What to expect in a session
 
 For covered file-edit tools, the hook denies writes when it cannot determine a single safe target or the client
@@ -63,6 +92,7 @@ Use the [handoff guide](handoff.md) to read the next steps and references for a 
 Only what is special to this tool. The rest is the same in every tool: [what the guard stops, and whose choice the rest is](choices.md).
 
 - **Files outside sk8r projects (sk8r's choice + Antigravity's permissions):** A file in another sk8r project follows that project's agreement. Files outside every sk8r project are left to Antigravity's own permissions. By default it asks you first, but the Auto and Turbo presets ask less.
+- **Commands in Antigravity's sandbox (Antigravity's behavior):** Antigravity can run commands in its own sandbox. sk8r keeps its records and locks inside `.git`, and in our test on Windows `sk8r handoff close` only worked outside the sandbox. If a sk8r command says `permission denied while writing to ...`, nothing was written. Tell the AI: "You may run this one sk8r command outside your sandbox." Or run it yourself in a terminal. If sk8r says that Git refused the project `because of its owner`, for example because the folder was made as administrator, check the owner, and [add the exception yourself](start.md#if-something-stops-you).
 - **Hook launch failures, trust, and per-command cost (Antigravity's behavior):** **If the hook can't start, takes too long, or crashes, Antigravity lets file edits and delete or move commands through.** sk8r cannot make Antigravity fail closed when the hook binary is missing. Antigravity runs `PreToolUse` on every `run_command` and `PostInvocation` once per turn (it has no command-argument filter), adding roughly a third of a second per hook call on Windows. Antigravity's own settings can switch the plugin off, and Antigravity can hold back project hooks until you trust the folder; Doctor can't see either.
 
 ## Remove it

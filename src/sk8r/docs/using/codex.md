@@ -39,6 +39,8 @@ sk8r-codex-hook --check
 Install sk8r outside the project, and launch Codex with its scripts on the PATH. Trust the project
 configuration, then review and trust the hook definitions in Codex. Use `/hooks` in
 the CLI or **Settings > Hooks** in the desktop app.
+The list shows four entries: **sk8r: checking file edits**, **sk8r: checking shell commands**, **sk8r: watching rule files** and
+**sk8r: loading project notes**. Each one starts the same small program, `sk8r-codex-hook`. Look at them before you trust them.
 Doctor can't see whether you trusted them, so it reminds you each time.
 **Trust them again whenever setup changes them.** Codex skips a new or changed hook until you do, and patches or commands go unchecked meanwhile.
 [Codex hook trust](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks)
@@ -46,6 +48,23 @@ Doctor can't see whether you trusted them, so it reminds you each time.
 Before a patch, the hook also refuses changes to the guard files of Codex, Claude Code, Antigravity
 and OpenCode. Make those changes yourself. A file inside a nested sk8r project follows that project's
 agreement, and files with hard links can't be edited.
+
+## Who owns the project folder on Windows
+
+Codex can run commands as its own Windows user, inside its sandbox. Git and sk8r refuse a project that belongs to somebody else
+("because of its owner"), so one of you is always locked out: you, if Codex created the project, or sk8r inside Codex, if you did.
+If you're the one, the guard blocks every edit with `[guard.no_git_baseline]`.
+
+**Tell Git once that both of you may work there.** Do it yourself, in your own terminal, for each project you trust:
+
+```sh
+git config --global --add safe.directory C:/path/to/project
+```
+
+Use the full path with forward slashes, and never `*`. For a new project, also create the folder and run `git init` yourself.
+
+Codex's sandbox also protects `.git`, where sk8r keeps its records. `permission denied while writing to ...` means that nothing was
+written. Let Codex run that one sk8r command outside the sandbox.
 
 ## Work across sessions
 

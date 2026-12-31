@@ -6,7 +6,7 @@ For the AI agent. Find the person's question, read only the linked part, and ans
 | They ask something like | Read |
 | --- | --- |
 | "Help me set this up" | [The start guide](start.md), one step at a time |
-| "Is it working?" | Look for `The sk8r guard ran at chat startup.` at the start of this chat, run `sk8r --ext TOOL doctor`, then [try it](start.md#5-see-it-work-and-see-it-miss) |
+| "Is it working?" | Look for `The sk8r guard ran at chat startup.` at the start of this chat, and tell the person if it's there. Run `sk8r --ext TOOL doctor`, then [try it](start.md#5-see-it-work-and-see-it-miss) |
 | "Why did it block that?" | [When the guard refuses](choices.md#when-the-guard-refuses) |
 | "What does this message mean?" | [If something stops you](start.md#if-something-stops-you) |
 | "What does it stop, and what not?" | [What it checks](choices.md#what-it-checks), [sk8r's choices](choices.md#sk8rs-choices) |

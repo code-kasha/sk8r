@@ -54,6 +54,10 @@ guides you step by step, and asks before it installs or changes anything.
 You need [Git](https://git-scm.com/downloads) and [uv](https://docs.astral.sh/uv/getting-started/installation/).
 Another AI tool? [See what works with it](https://github.com/code-kasha/sk8r/blob/main/src/sk8r/docs/using/contribute.md#ai-tools).
 
+**No subscription?** [OpenCode](https://opencode.ai) has free models, and one of them took me through the setup without an
+account. They take a break when you use them a lot, and some learn from what you send. When you're starting out, a frontier
+model is still the easier way, if you have one.
+
 ## Your workspace. Your crew. Your responsibility.
 
 Vibe coding is just like drinking: insanely fun, but it'll ruin you if you're not responsible. That's simply the price for
