@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, GPT-6.3 Astra
 Reviewed by: Gemini Carbon (High)
-Date: 2026-12-30
+Date: 2026-12-31
 Docs: src/sk8r/docs/code/cli.md
 """
 
@@ -25,7 +25,7 @@ _RECOVERY = {
     "unsafe_target": "Use a relative path inside the project.",
     "missing_policy": "The owner restores and commits sk8r.toml.",
     "missing_agreement": "The owner restores and commits the agreement.",
-    "no_git_baseline": "The owner commits both files.",
+    "no_git_baseline": "The owner runs `sk8r doctor` and checks that both files are committed.",
     "tampered_policy": _DRIFT,
     "tampered_agreement": _DRIFT,
     "invalid_policy": "The owner checks the syntax, agent settings and teammate entries in sk8r.toml.",

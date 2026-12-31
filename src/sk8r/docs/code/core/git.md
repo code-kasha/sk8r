@@ -177,6 +177,10 @@ External callers import the public API (`CoreGit`, `RepoInfo`, `StatusEntry`, `R
 
 ### GIT-D7: Rejecting bare repositories and separating `git_dir` from `common_dir` via `rev-parse`
 
+Discovery and Guard request Git diagnostics in the C locale to recognize dubious ownership consistently.
+Discovery raises `GitError` so Doctor reports a broken Git check without suggesting `git init`.
+Only the person decides whether to trust the repository. sk8r never adds an exception.
+
 - **Where:** `models.py` (`RepoInfo`), `repo.py` (`CoreGit.discover`).
 - **Problem:** Bare repositories have no working tree for local edits or commits, while linked Git worktrees have a `.git` *file* (not a directory) and separate per-worktree state (`index`, `config.worktree`, `HEAD`) in `git_dir` from shared repository state (`config`, objects, refs) in `common_dir`.
 - **Chosen design:** `CoreGit.discover()` checks that `start_path` exists and is a directory, then runs `git rev-parse --is-bare-repository --show-toplevel --git-dir --git-common-dir` (with `sanitized_git_env()`, `core.hooksPath`, and `BASE_GIT_OVERRIDES`). On a nonzero exit it runs a follow-up `rev-parse --is-bare-repository` to distinguish bare repos (`core.10e`) from non-repos (`core.07`). Relative paths are resolved against `folder`, and `RepoInfo` records `root`, `git_dir`, `common_dir`, and `is_worktree=(git_dir != common_dir)`. `[Intent]` `[Git behavior: git-rev-parse(1), git-worktree(1)]` `[Tested: test_forbidden_operations_and_non_repos_are_rejected]` `[Tested: test_worktree_and_blob_guards]`

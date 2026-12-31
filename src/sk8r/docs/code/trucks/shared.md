@@ -237,7 +237,7 @@ imports still work (internal `format_leads` lives in `sk8r.guard.baseline`).
 | Category | Stable identifiers after `guard.` | Recovery |
 | --- | --- | --- |
 | Policy denial | `never_create`, `protected_path`, `protected_guard_file`, `unlisted_model`, `missing_model`, `unsafe_target` | Leave the file alone. Check the identity or path, or offer the owner a proposal. |
-| Policy denial | `missing_policy`, `missing_agreement`, `tampered_policy`, `tampered_agreement`, `invalid_policy`, `no_git_baseline` | Ask the owner to check the policy and its commit. |
+| Policy denial | `missing_policy`, `missing_agreement`, `tampered_policy`, `tampered_agreement`, `invalid_policy`, `no_git_baseline` | Ask the owner to check the policy and its commit. For an unverifiable baseline, also check Git access with Doctor. |
 | Policy denial | `protected_command_target`, `unclear_command_target`, `denied` | Stop and review the proposed action with the owner. |
 | Guard unavailable | `unavailable` | Check installation and run the truck's Doctor. |
 | Invalid reply | `invalid_reply` | Check the OpenCode plugin and hook versions. |

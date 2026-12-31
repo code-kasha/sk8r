@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon, Claude Opus 5.6
+Written by: Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Claude Opus 5.6, Gemini Helium (High)
-Date: 2026-12-23
+Date: 2026-12-31
 Docs: src/sk8r/docs/code/core/safewrite.md
 """
 
@@ -50,6 +50,27 @@ _UNLINK_TRIES = 50
 _UNLINK_WAIT_SECONDS = 0.005
 
 
+def _sharing_conflict(path: Path, exc: PermissionError) -> bool:
+    code = getattr(exc, "winerror", None)
+    if code is not None:
+        return code in (32, 33)
+    if sys.platform != "win32":
+        return False
+    import _winapi as win
+
+    share_read_write = 3
+    open_reparse_point = 0x00200000
+    try:
+        handle = win.CreateFile(
+            str(path), win.GENERIC_READ | win.GENERIC_WRITE, share_read_write,
+            0, win.OPEN_EXISTING, open_reparse_point, 0,
+        )
+    except OSError as error:
+        return error.winerror in (32, 33)
+    win.CloseHandle(handle)
+    return False
+
+
 def _padded(stamp: bytes) -> bytes:
     return stamp.ljust(_STAMP_BYTES - 1) + b"\n"
 
@@ -79,6 +100,12 @@ class WorkspaceLock:
         )
 
     def _cannot_lock(self, exc: Exception) -> Sk8rError:
+        if isinstance(exc, PermissionError):
+            return Sk8rError(
+                f"sk8r: permission denied while writing to `{self.lock_file.parent}`. "
+                "Nothing was written. The AI tool's sandbox may be blocking access.",
+                message_id="core.09h",
+            )
         return Sk8rError(f"sk8r: can't lock `{self.lock_file.parent}`: {exc}; nothing was written.", message_id="core.09g")
 
     def _wait(self, deadline: float) -> None:
@@ -158,10 +185,13 @@ class WorkspaceLock:
                     self._wait(deadline)
                 continue
             except PermissionError as exc:
-                if os.name != "nt":
-                    raise self._cannot_lock(exc) from exc
-                self._wait(deadline)
-                continue
+                if os.name == "nt":
+                    if time.monotonic() < deadline:
+                        time.sleep(self.poll_interval)
+                        continue
+                    if _sharing_conflict(self.lock_file, exc):
+                        raise self._busy_error() from None
+                raise self._cannot_lock(exc) from exc
             except OSError as exc:
                 if exc.errno == errno.ELOOP:
                     raise SymlinkRefusedError(

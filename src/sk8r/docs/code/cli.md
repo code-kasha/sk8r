@@ -187,6 +187,7 @@ Global flags (`--project`, `--state-dir`, `--local`, `--json`, repeatable `--ext
 
 ### CLI-D2: Position-independent global flags and sanitized, encoding-safe text/JSON output
 
+`no_git_baseline` can mean Git refused access or a commit is missing. The owner checks Doctor and both files.
 `guard check` builds both output formats from one redacted result. Denials use
 catalogue summaries and fixed recovery steps. For `invalid_policy`, the step names
 the setting to fix without its value. Raw decision prose can contain

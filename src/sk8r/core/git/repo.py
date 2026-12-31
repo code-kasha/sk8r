@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon, Claude Opus 5.6
+Written by: Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (Medium)
-Date: 2026-12-24
+Date: 2026-12-31
 Docs: src/sk8r/docs/code/core/git.md
 """
 
@@ -65,6 +65,7 @@ class CoreGit:
             raise NotAGitRepositoryError(f"sk8r: `{folder}` isn't a folder.", message_id="core.10d")
 
         env = sanitized_git_env()
+        env["LC_ALL"] = "C"
         safe_host = host_config_args(probe_safe_host_config(project=folder, timeout=min(timeout_seconds, 5.0)))
         base = ["--literal-pathspecs", "-c", f"core.hooksPath={empty_hooks_dir()}", *BASE_GIT_OVERRIDES, *safe_host]
         probe_cmd = [*base, "rev-parse", "--is-bare-repository", "--show-toplevel", "--git-dir", "--git-common-dir"]
@@ -72,6 +73,12 @@ class CoreGit:
             probe_cmd, project=folder, cwd=folder, env=env, timeout=timeout_seconds, allow_nonzero=True
         )
         if probe.returncode != 0:
+            if b"detected dubious ownership" in probe.stderr:
+                raise GitError(
+                    f"sk8r: Git refused to open `{folder}` because of its owner. "
+                    "Check who owns the repository. Only you can decide whether to trust it with `safe.directory`.",
+                    message_id="core.10g",
+                )
             bare = exec_git_raw(
                 [*base, "rev-parse", "--is-bare-repository"],
                 project=folder,

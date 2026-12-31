@@ -1,12 +1,13 @@
 """
-Written by: Claude Opus 5.6
+Written by: Claude Opus 5.6, GPT-6.3 Astra
 Reviewed by: GPT-6.3 Astra, Gemini Helium (Medium)
-Date: 2026-12-24
+Date: 2026-12-31
 Docs: src/sk8r/docs/code/guard.md
 """
 
 from __future__ import annotations
 
+import os
 import subprocess
 import tempfile
 import unittest
@@ -14,6 +15,8 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
+from sk8r.core.doctor.checks import check_git_repo
+from sk8r.core.git import runner
 from sk8r.guard import GuardDecision, check_guard
 from sk8r.guard.baseline import read_committed_files
 
@@ -74,6 +77,28 @@ class GuardBaselineTests(unittest.TestCase):
             with mock.patch("sk8r.core.git.runner.subprocess.run", side_effect=subprocess.run) as run:
                 self.assertTrue(self._check(folder).allowed)
             self.assertEqual(run.call_count, 1)
+
+    def test_only_host_can_trust_a_different_owner(self) -> None:
+        root = self._repo("different owner")
+        _git(root, "config", "safe.directory", root.as_posix())
+        config = self.base / "global"
+        flag = "GIT_TEST_ASSUME_DIFFERENT_OWNER"
+        env = {flag: "1", "GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1"}
+        with (
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(runner, "_ENV_ALLOWLIST", runner._ENV_ALLOWLIST | {flag}),
+        ):
+            self.assertEqual(self._check(root).code, "no_git_baseline")
+            repo, findings = check_git_repo(root)
+            self.assertIsNone(repo)
+            self.assertIn("safe.directory", str(findings))
+            self.assertNotIn("git init", str(findings))
+            self.assertFalse(config.exists())
+            config.write_text(f'[safe]\n directory = "{root.as_posix()}"\n', encoding="utf-8")
+            self.assertTrue(self._check(root).allowed)
+            self.assertIsNotNone(check_git_repo(root)[0])
+            config.unlink()
+            self.assertEqual(self._check(root).code, "no_git_baseline")
 
     def test_line_endings_do_not_count_as_changes(self) -> None:
         for name, data in _FILES.items():

@@ -1,7 +1,7 @@
 """
 Written by: GPT-6.3 Astra, Gemini 4 Neon
 Reviewed by: Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
-Date: 2026-12-30
+Date: 2026-12-31
 Docs: src/sk8r/docs/code/trucks/shared.md
 """
 
@@ -41,7 +41,7 @@ _NEXT_STEPS = {
     "guard.tampered_policy": "The owner checks staged changes with `git diff --cached` and unstaged changes with `git diff`, then commits or restores the file.",
     "guard.tampered_agreement": "The owner checks staged changes with `git diff --cached` and unstaged changes with `git diff`, then commits or restores the file.",
     "guard.invalid_policy": "Ask the owner to repair and commit sk8r.toml.",
-    "guard.no_git_baseline": "The owner commits both.",
+    "guard.no_git_baseline": "The owner runs `sk8r doctor` and checks that both files are committed.",
 }
 _COMMAND_RULES = {
     "other_project": "another sk8r project",

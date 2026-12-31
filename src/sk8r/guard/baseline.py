@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon, Claude Opus 5.6
+Written by: Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
 Reviewed by: Gemini Carbon (High), GPT-6.3 Astra, Gemini Helium (Medium), Gemini Helium (High), Claude Sonnet 5.6
-Date: 2026-12-24
+Date: 2026-12-31
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -43,16 +43,27 @@ def _read_objects(folder: Path, names: list[str]) -> list[tuple[bytes, bytes] | 
         "cat-file",
         "--batch",
     ]
-    try:
-        proc = mod.exec_git_raw(
-            args,
+
+    def batch(options: tuple[str, ...]):
+        return mod.exec_git_raw(
+            [*options, *args],
             project=folder,
             cwd=folder,
-            env=mod.sanitized_git_env(),
+            env={**mod.sanitized_git_env(), "LC_ALL": "C"},
             timeout=10.0,
             allow_nonzero=True,
             stdin="".join(f"{name}\n" for name in names).encode("utf-8", errors="surrogateescape"),
         )
+
+    try:
+        proc = batch(())
+        if proc.returncode and b"detected dubious ownership" in proc.stderr:
+            from sk8r.core.git.runner import host_config_args, probe_safe_host_config
+
+            host = probe_safe_host_config(project=folder)
+            directories = tuple(pair for pair in host if pair[0] == "safe.directory")
+            if directories:
+                proc = batch(host_config_args(directories))
     except GitError:
         return None
     if proc.returncode != 0:
@@ -177,9 +188,9 @@ def compare_with_commit(
         return GuardDecision(
             allowed=False,
             code="no_git_baseline",
-            reason=f"{relative} has no project Git baseline.",
+            reason=f"sk8r couldn't verify the Git baseline for {relative}.",
             leads=leads,
-            next_step=f"Ask {lead_label} to initialize Git and commit {relative}.",
+            next_step=f"Ask {lead_label} to run `sk8r doctor` and check the repository and its commits.",
         )
     version = committed.get(relative)
     if version is None or version.head is None:

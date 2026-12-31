@@ -1,7 +1,7 @@
 """
-Written by: Claude Opus 5.6
+Written by: Claude Opus 5.6, GPT-6.3 Astra
 Reviewed by: GPT-6.3 Astra
-Date: 2026-12-23
+Date: 2026-12-31
 Docs: src/sk8r/docs/code/core/safewrite.md
 """
 
@@ -33,6 +33,25 @@ def _older_version_payload() -> bytes:
 
 
 class LockVersionTests(unittest.TestCase):
+    def test_denied_lock_write_is_distinct_from_contention(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "locks" / "write.lock"
+            lock = WorkspaceLock(path)
+            with mock.patch.object(lock, "_open", side_effect=PermissionError()):
+                with self.assertRaisesRegex(Sk8rError, "sandbox") as denied:
+                    lock.acquire()
+                self.assertNotIsInstance(denied.exception, LockBusyError)
+            self.assertEqual(list(path.parent.iterdir()), [])
+            if os.name == "nt":
+                with tempfile.NamedTemporaryFile(dir=path.parent) as held:
+                    with self.assertRaises(LockBusyError):
+                        WorkspaceLock(Path(held.name)).acquire()
+                    self.assertEqual(held.read(), b"")
+                lock.timeout_seconds = 1
+                attempts = [PermissionError(), mock.DEFAULT]
+                with mock.patch.object(lock, "_open", side_effect=attempts, wraps=lock._open), lock:
+                    self.assertTrue(path.exists())
+
     def test_lock_waits_for_older_version_and_leaves_no_lockfile_behind(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "state" / "locks" / "write.lock"

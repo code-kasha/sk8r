@@ -196,6 +196,11 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
 
 ### SW-D5: OS-managed crash-releasing lockfile (`flock` / `msvcrt.locking`) with caller timeout and `lock_held` opt-in
 
+On Windows, opening a lock can briefly fail while another process releases it. Retry until the caller's deadline.
+Python's `os.open` can lose the Windows error number. In that case a diagnostic `CreateFile` opens only an existing
+file without following the final reparse point. Sharing and lock violations mean busy. Other permission failures
+report denied access and mention sandbox restrictions. The diagnostic handle never grants a lock or writes data.
+
 - **Where:** `os_lock.py` (`WIN_LOCK_OFFSET`, `try_lock_fd`, `unlock_fd`, `read_lock_bytes`), `lock_info.py` (`inspect_lock_file`, `describe_lock_bytes`, `held_by_older_version`), `lock.py` (`WorkspaceLock`), `writer.py` (`SafeFileWriter.lock`, `SafeFileWriter.write_bytes`, `SafeFileWriter.write_text`, `SafeFileWriter.append_bytes`, `SafeFileWriter.ensure_dir`, `SafeFileWriter.remove_file`).
 - **Problem:** Concurrent `sk8r` commands or threads writing to the same workspace can interleave snapshots, backups, and replacements; exclusive-create lockfiles (`O_CREAT | O_EXCL`) survive hard process termination (`SIGKILL` / `TerminateProcess`) and permanently block later runs. Meanwhile, multi-step core operations (such as undo or setup) need to hold the workspace `"write"` lock across several `SafeFileWriter` calls without deadlocking on themselves.
 - **Chosen design:**
