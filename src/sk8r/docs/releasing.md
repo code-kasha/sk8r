@@ -88,6 +88,11 @@ These versions were never on PyPI. Only 2.0.0 gets fixes.
 
 ## How a release is made
 
+Keep the release summary in `CHANGELOG.md` and the version, date and package
+link in `CITATION.cff` in sync with the release. Check `CONTRIBUTORS.md`
+against the credits in commits and files. The public export requires all
+three files, `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md` at the repository root.
+
 1. Decide what's in it. The code, its tests and its docs belong together.
 2. Run all tests, the docs check, `ruff`, `pyright` and the wheel build.
 3. Build one wheel, and test exactly that one live in all four AI tools, with the same steps for each.

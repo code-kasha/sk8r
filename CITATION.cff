@@ -1,0 +1,13 @@
+cff-version: "1.2.0"
+message: "If you use sk8r, please cite it using the metadata in this file."
+title: sk8r
+type: software
+authors:
+  - given-names: Akash
+    family-names: Damle
+repository-code: "https://github.com/code-kasha/sk8r"
+repository-artifact: "https://pypi.org/project/sk8r/2.0.0/"
+license: Apache-2.0
+version: "2.0.0"
+date-released: "2026-12-31"
+abstract: "sk8r keeps project plans, decisions and handoffs in the project so you can resume work across AI chats and tools."
