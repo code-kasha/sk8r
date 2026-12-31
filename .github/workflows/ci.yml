@@ -44,6 +44,40 @@ jobs:
           PYTHONPATH: src
         run: python -B -m unittest discover -s tests
 
+  test-macos:
+    name: Test and personal-use trial (macOS, Python 3.12)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run unit, doc-sync, and repo-rule tests on macOS
+        env:
+          PYTHONPATH: src
+        run: python -B -m unittest discover -s tests
+      - name: Install sk8r and resume from local notes with a clean working tree
+        run: |
+          set -euo pipefail
+          sw_vers
+          git --version
+          python -m pip install .
+          sk8r --version
+          trial="$(mktemp -d)/trial"
+          git init -b main "$trial"
+          cd "$trial"
+          git -c user.name=Trial -c user.email=trial@example.com commit --allow-empty -m init
+          sk8r setup apply --mode local --yes
+          sk8r pulse set --next "Pick up the trial"
+          sk8r log append --actor trial "Chose the local setup"
+          sk8r handoff write --from trial --summary "Trial handoff"
+          sk8r context | tee "$RUNNER_TEMP/context.txt"
+          grep -F "Pick up the trial" "$RUNNER_TEMP/context.txt"
+          grep -F "Chose the local setup" "$RUNNER_TEMP/context.txt"
+          grep -F "Trial handoff" "$RUNNER_TEMP/context.txt"
+          test -z "$(git status --porcelain --ignored)"
+          test "$(git rev-list --count HEAD)" = 1
+
   checks:
     name: Lint, typecheck, and wheel
     runs-on: ubuntu-latest
@@ -82,6 +116,7 @@ jobs:
               "sk8r/docs/code/trucks/opencode.md",
               "sk8r/docs/using/opencode.md",
               "sk8r/core/messages.toml",
+              "sk8r/trucks/shared/workflow.toml",
           }
           missing = sorted(required - names)
           assert not missing, f"Missing required package data in wheel: {missing}"
