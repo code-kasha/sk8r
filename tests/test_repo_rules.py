@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon, GPT-6.3 Astra
+Written by: Gemini 4 Neon, GPT-6.3 Astra, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.2 Sol, DeepSeek V4.1 Flash (via OpenCode), Gemini Helium (High), Claude Opus 5.6, GPT-6.3 Astra, Hy4 flash Free (via OpenCode)
 Date: 2026-12-26
 Docs: src/sk8r/docs/INDEX.md
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -199,6 +200,34 @@ class RepoRulesTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(from_other_cwd.returncode, 0, from_other_cwd.stdout + from_other_cwd.stderr)
+
+    def test_parallel_runner_always_tests_this_checkout(self) -> None:
+        runner = REPO_ROOT / ".github" / "scripts" / "run-tests.py"
+        probe = (
+            "import subprocess, sys, unittest\n"
+            "import sk8r\n"
+            "import tests.support\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_origin(self):\n"
+            "        child = subprocess.run([sys.executable, '-c', 'import sk8r; print(sk8r.__file__)'],\n"
+            "                               capture_output=True, text=True, check=True).stdout.strip()\n"
+            f"        self.assertEqual([sk8r.__file__, child], [{str(REPO_ROOT / 'src' / 'sk8r' / '__init__.py')!r}] * 2)\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            foreign, cases = Path(tmp) / "foreign", Path(tmp) / "cases"
+            for package in ("sk8r", "tests"):
+                (foreign / package).mkdir(parents=True)
+                (foreign / package / "__init__.py").write_text("raise RuntimeError('foreign')\n", encoding="utf-8")
+            cases.mkdir()
+            (cases / "test_origin.py").write_text(probe, encoding="utf-8")
+            env = {**os.environ, "PYTHONPATH": os.pathsep.join(map(str, (foreign, REPO_ROOT / "src", REPO_ROOT)))}
+            for arguments, expected in (((), 0), ((str(cases / "test_programs.py"),), 2)):
+                with self.subTest(arguments=arguments):
+                    proc = subprocess.run(
+                        [sys.executable, "-B", str(runner), "--tests-dir", str(cases), *arguments],
+                        cwd=REPO_ROOT, env=env, capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(proc.returncode, expected, proc.stdout + proc.stderr)
 
 
 if __name__ == "__main__":

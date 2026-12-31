@@ -1,5 +1,5 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Claude Opus 5.6, GPT-6.3 Astra
 Date: 2026-12-31
 Docs: src/sk8r/docs/agents.md
@@ -26,17 +26,20 @@ TESTS_DIR = REPO_ROOT / "tests"
 def _init_worker(repo_root: str, src_dir: str, tests_dir: str) -> None:
     sys.dont_write_bytecode = True
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
-    existing = os.environ.get("PYTHONPATH", "")
-    parts = [p for p in existing.split(os.pathsep) if p] if existing else []
-    if src_dir not in parts:
-        os.environ["PYTHONPATH"] = os.pathsep.join([src_dir, *parts])
-    for entry in (repo_root, src_dir, tests_dir):
-        if entry not in sys.path:
-            sys.path.insert(0, entry)
+    inherited = [p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p and p != src_dir]
+    os.environ["PYTHONPATH"] = os.pathsep.join([src_dir, *inherited])
+    local = [tests_dir, src_dir, repo_root]
+    sys.path[:] = [*local, *(p for p in sys.path if p not in local)]
     os.chdir(repo_root)
 
 
-def _run_module(module_name: str) -> tuple[str, bool, int, int, int, int, float, str]:
+def _comes_from(tests_dir: str, module_name: str) -> bool:
+    module = sys.modules.get(module_name.split(".")[0])
+    origin = getattr(module, "__file__", None)
+    return origin is not None and Path(origin).resolve().is_relative_to(tests_dir)
+
+
+def _run_module(module_name: str, tests_dir: str) -> tuple[str, bool, int, int, int, int, float, str]:
     started = time.perf_counter()
     stream = io.StringIO()
     loader = unittest.TestLoader()
@@ -49,6 +52,8 @@ def _run_module(module_name: str) -> tuple[str, bool, int, int, int, int, float,
         return (module_name, False, 0, 0, 1, 0, elapsed, f"SystemExit({exc.code!r}) while running {module_name}\n")
     elapsed = time.perf_counter() - started
     ok = result.wasSuccessful() and result.testsRun > 0
+    if ok and not _comes_from(tests_dir, module_name):
+        return (module_name, False, 0, 0, 1, 0, elapsed, f"{module_name} was not loaded from {tests_dir}\n")
     return (
         module_name,
         ok,
@@ -69,11 +74,11 @@ def _resolve_filter(item: str, tests_root: Path) -> str:
         if not raw.is_absolute():
             candidates.append((REPO_ROOT / raw).resolve())
         for candidate in candidates:
-            if candidate.suffix == ".py" and candidate.is_relative_to(tests_root):
+            if candidate.suffix == ".py" and candidate.is_file() and candidate.is_relative_to(tests_root):
                 rel = candidate.relative_to(tests_root)
                 return ".".join(rel.with_suffix("").parts)
         raise ValueError(
-            f"Test path must be a .py file inside {tests_root}: {item} "
+            f"Test path must be an existing .py file inside {tests_root}: {item} "
             f"(run from {REPO_ROOT} or pass a path under tests/)"
         )
     return item
@@ -127,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
         initializer=_init_worker,
         initargs=(str(REPO_ROOT), str(SRC_DIR), str(tests_dir)),
     ) as pool:
-        future_map = {pool.submit(_run_module, name): name for name in modules}
+        future_map = {pool.submit(_run_module, name, str(tests_dir)): name for name in modules}
         for future in as_completed(future_map):
             name = future_map[future]
             try:
