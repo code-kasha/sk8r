@@ -1,0 +1,122 @@
+name: Release
+
+on:
+  push:
+    tags: ["v[2-9].*.*", "v[1-9][0-9]+.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.15"
+      - name: Require a stable version from 2.0.0 and an exact match on tags
+        id: version
+        shell: python
+        run: |
+          import os, re, tomllib
+          from pathlib import Path
+
+          version = tomllib.loads(Path("pyproject.toml").read_text("utf-8"))["project"]["version"]
+          if not re.fullmatch(r"[1-9][0-9]*(?:\.(?:0|[1-9][0-9]*)){2}", version) or int(version.split(".")[0]) < 2:
+              raise SystemExit(f"Expected a stable version >= 2.0.0, got {version}")
+          if os.environ["GITHUB_REF_TYPE"] == "tag" and os.environ["GITHUB_REF_NAME"] != f"v{version}":
+              raise SystemExit(f"Expected tag v{version}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"version={version}", file=output)
+      - name: Build and check both distributions
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          uv build
+          test -f "dist/sk8r-$VERSION-py3-none-any.whl"
+          test -f "dist/sk8r-$VERSION.tar.gz"
+          uvx twine check --strict dist/*
+      - uses: actions/upload-artifact@v7
+        id: upload
+        with:
+          name: dist
+          path: |
+            dist/sk8r-${{ steps.version.outputs.version }}-py3-none-any.whl
+            dist/sk8r-${{ steps.version.outputs.version }}.tar.gz
+          if-no-files-found: error
+
+  install:
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.12", "3.15"]
+    steps: &install
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - &download
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: dist
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install the wheel as a tool
+        shell: bash
+        run: |
+          uv tool install --python "${{ matrix.python }}" dist/*.whl
+          uv tool dir --bin >> "$GITHUB_PATH"
+      - name: Exercise the installed commands
+        shell: bash
+        run: bash .github/scripts/release-smoke.sh "${{ needs.build.outputs.version }}"
+
+  macos:
+    name: macOS Python ${{ matrix.python }} (reports only)
+    needs: build
+    runs-on: macos-latest
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.15"]
+    steps: *install
+
+  testpypi:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [build, install]
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/sk8r
+    permissions:
+      id-token: write
+    steps:
+      - *download
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  pypi:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && github.event.repository.private == false
+    needs: [build, install]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/sk8r
+    permissions:
+      id-token: write
+    steps:
+      - *download
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
