@@ -20,22 +20,15 @@ from sk8r.core.doctor.hooks import classify_hook
 from sk8r.core.safewrite import SafeFileWriter
 from sk8r.core.setup import SetupEngine
 from sk8r.core.undo import UndoStore
+from tests.support import copy_repo, git_run
 
 
 def _git(root: Path, *args: str) -> None:
-    env = os.environ.copy()
-    env["GIT_CONFIG_NOSYSTEM"] = "1"
-    env["GIT_CONFIG_GLOBAL"] = os.devnull
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR"):
-        env.pop(key, None)
-    subprocess.run(["git", *args], cwd=root, env=env, check=True, capture_output=True)
+    git_run(root, *args)
 
 
 def _init_repo(root: Path) -> None:
-    _git(root, "init", "--quiet")
-    _git(root, "config", "user.name", "Test User")
-    _git(root, "config", "user.email", "test@example.com")
+    copy_repo(root, commit=False, configure_user=True)
 
 
 def _tree_snapshot(folder: Path) -> dict[str, tuple[int, int]]:

@@ -24,16 +24,11 @@ from sk8r.core.project import Project
 from sk8r.handoff import HandoffService, MarkdownHandoffStorage, open_handoff_service
 from sk8r.trucks.shared.session_summary import session_summary
 from sk8r.workspace import inspect_workspace_status, load_workspace_manifest
+from tests.support import copy_repo
 
 
 def _init_git_repo(path: Path) -> None:
-    path.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["git", "init", "-b", "main"], cwd=path, check=True, capture_output=True)
-    subprocess.run(["git", "config", "user.name", "Test User"], cwd=path, check=True, capture_output=True)
-    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=path, check=True, capture_output=True)
-    (path / "README.md").write_text("# Demo\n", encoding="utf-8")
-    subprocess.run(["git", "add", "README.md"], cwd=path, check=True, capture_output=True)
-    subprocess.run(["git", "commit", "-m", "init"], cwd=path, check=True, capture_output=True)
+    copy_repo(path, files={"README.md": "# Demo\n"}, branch="main", commit_message="init", configure_user=True)
 
 
 def _run_cli(argv: list[str]) -> tuple[int, str, str]:
@@ -265,13 +260,7 @@ class WorkspaceStatusTests(unittest.TestCase):
             ws = Path(tmp) / "ws"
             (ws / ".workspace").mkdir(parents=True)
             (ws / ".workspace" / "workspace.toml").write_text(
-                "schema_version = 1\n"
-                "[workspace]\n"
-                'id = "demo"\n'
-                'name = "Demo"\n'
-                "[projects.escape]\n"
-                'name = "escape"\n'
-                'path = "../outside"\n',
+                'schema_version = 1\n[workspace]\nid = "demo"\nname = "Demo"\n[projects.escape]\nname = "escape"\npath = "../outside"\n',
                 encoding="utf-8",
             )
             with self.assertRaises(WorkspaceError):

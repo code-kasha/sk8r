@@ -10,7 +10,6 @@ from __future__ import annotations
 import io
 import json
 import shutil
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,6 +21,7 @@ from sk8r.core.project import Project
 from sk8r.trucks import Blocked, EditGuard, Event, HookFile, Moment, ProjectFiles, Reply
 from sk8r.trucks.antigravity import AntigravityTruck
 from sk8r.trucks.claude import ClaudeTruck
+from tests.support import copy_repo, git_run
 
 _POLICY = """schema_version = 1
 
@@ -85,19 +85,18 @@ def _run(truck: EditGuard, payload: dict[str, Any], errors: io.TextIOBase | None
 
 
 def _commit(root: Path) -> None:
-    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
     for args in (("init",), ("add", "."), ("commit", "-m", "policy")):
-        subprocess.run(["git", *identity, *args], cwd=root, check=True, capture_output=True)
+        git_run(root, *args)
 
 
 class TruckMistakeTests(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name).resolve()
-        (self.root / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
-        (self.root / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
-        _commit(self.root)
+        self.root = copy_repo(
+            Path(tmp.name).resolve(),
+            files={"sk8r.toml": _POLICY, "AGENTS.md": "# Agreement\n"},
+        )
         self.payload = {"cwd": str(self.root)}
 
     def test_a_forgotten_comma_in_an_answer_blocks_the_edit(self) -> None:

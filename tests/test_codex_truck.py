@@ -21,6 +21,7 @@ from sk8r.core.project import Project
 from sk8r.handoff import open_handoff_service
 from sk8r.trucks.codex.config import HOOKS_PATH, expected_groups
 from sk8r.trucks.codex.hook import main
+from tests.support import copy_repo, git_run
 
 _POLICY = """schema_version = 1
 
@@ -42,20 +43,11 @@ model = "gpt-codex-test"
 
 
 def _git(root: Path, *args: str) -> None:
-    subprocess.run(
-        ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", *args],
-        cwd=root,
-        capture_output=True,
-        check=True,
-    )
+    git_run(root, *args)
 
 
 def _init_policy(root: Path) -> None:
-    _git(root, "init")
-    (root / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
-    (root / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
-    _git(root, "add", "sk8r.toml", "AGENTS.md")
-    _git(root, "commit", "--no-gpg-sign", "-m", "Commit policy")
+    copy_repo(root, files={"sk8r.toml": _POLICY, "AGENTS.md": "# Agreement\n"}, commit_message="Commit policy")
 
 
 def _patch(cwd: Path, *hunks: str, model: str | None = "gpt-codex-test") -> dict[str, object]:

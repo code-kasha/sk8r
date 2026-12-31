@@ -235,7 +235,7 @@ extra = ["Check {context} after switching branches."]
                 config.write_text(invalid, encoding="utf-8")
             with self.subTest(invalid=invalid):
                 result = subprocess.run(
-                    [sys.executable, "-I", "-B", "-c", script, self.base, REPO_ROOT / "tests"],
+                    [sys.executable, "-I", "-B", "-c", script, self.base, REPO_ROOT / "tests", REPO_ROOT],
                     capture_output=True, text=True, cwd=self.base, check=False,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)

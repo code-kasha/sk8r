@@ -28,6 +28,7 @@ from sk8r.trucks.codex import build_codex_extension
 from sk8r.trucks.opencode import build_opencode_extension
 from sk8r.trucks.opencode.config import HOOK_COMMAND as OPENCODE_HOOK
 from sk8r.trucks.opencode.config import PLUGIN_CONTENT
+from tests.support import copy_repo, git_run
 
 _POLICY = 'schema_version = 1\n[project]\nname = "demo"\nkind = "code"\n[agents]\nlead = "lead-model"\n[teammates.lead-model]\nmodel = "lead-model"\n'
 _TRUCKS: tuple[tuple[str, Callable[[], Extension]], ...] = (
@@ -62,8 +63,7 @@ process.stdout.write(JSON.stringify(results))
 
 
 def _git(cwd: Path, *args: str) -> None:
-    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
-    subprocess.run([_GIT, *identity, *args], cwd=cwd, check=True, capture_output=True)
+    git_run(cwd, *args)
 
 
 def _stand_in(folder: Path, name: str) -> None:
@@ -84,30 +84,14 @@ def _link_folder(link: Path, target: Path) -> None:
 
 
 class ProgramLookupTests(unittest.TestCase):
-    _tpl_dir: tempfile.TemporaryDirectory[str]
-    _repo_tpl: Path
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls._tpl_dir = tempfile.TemporaryDirectory()
-        cls._repo_tpl = Path(cls._tpl_dir.name).resolve() / "repo"
-        cls._repo_tpl.mkdir()
-        _git(cls._repo_tpl, "init", "-q")
-        (cls._repo_tpl / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
-        (cls._repo_tpl / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
-        _git(cls._repo_tpl, "add", "-A")
-        _git(cls._repo_tpl, "commit", "-q", "--allow-empty", "-m", "policy")
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls._tpl_dir.cleanup()
-
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name).resolve()
-        self.root = self.base / "repo"
-        shutil.copytree(self._repo_tpl, self.root)
+        self.root = copy_repo(
+            self.base / "repo",
+            files={"sk8r.toml": _POLICY, "AGENTS.md": "# Agreement\n"},
+        )
         self.elsewhere = self.base / "elsewhere"
         self.elsewhere.mkdir()
         self.addCleanup(os.chdir, Path.cwd())

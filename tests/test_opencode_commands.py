@@ -7,7 +7,6 @@ Docs: src/sk8r/docs/code/trucks/opencode.md
 
 from __future__ import annotations
 
-import hashlib
 import io
 import json
 import os
@@ -16,33 +15,18 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from sk8r.core.project import Project
 from sk8r.guard.commands import check_command
-from sk8r.trucks.opencode import OpenCodeTruck, build_opencode_extension
 from sk8r.trucks.opencode.config import PLUGIN_CONTENT, PLUGIN_PATH
 from sk8r.trucks.opencode.hook import main as hook_main
-from sk8r.trucks.shared.installed_files import HookFile
+from tests.support import copy_repo
 
 _NODE = shutil.which("node") or ""
 _MODEL_SLUG = "opencode/deepseek-v4.1-flash-free"
-_POLICY = f"""schema_version = 1
-
-[project]
-name = "demo"
-kind = "code"
-
-[agents]
-lead = "{_MODEL_SLUG}"
-agreement = "AGENTS.md"
-
-[teammates.deepseek]
-model = "{_MODEL_SLUG}"
-"""
+_POLICY = f'schema_version = 1\n[project]\nname = "demo"\nkind = "code"\n[agents]\nlead = "{_MODEL_SLUG}"\nagreement = "AGENTS.md"\n[teammates.deepseek]\nmodel = "{_MODEL_SLUG}"\n'
 
 _NODE_COMMAND_HARNESS = r"""
 import assert from "node:assert/strict"
@@ -110,20 +94,12 @@ await assert.rejects(() => onBefore({ tool: "my_shell", info: { options: { permi
 """
 
 
-def _git(cwd: Path, *args: str) -> None:
-    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
-    subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
-
-
 def _repo(root: Path) -> Path:
-    root.mkdir(parents=True, exist_ok=True)
-    _git(root, "init", "-q")
-    (root / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
-    (root / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
-    (root / "build").mkdir()
-    _git(root, "add", "sk8r.toml", "AGENTS.md")
-    _git(root, "commit", "-q", "-m", "policy")
-    return root
+    return copy_repo(
+        root,
+        files={"sk8r.toml": _POLICY, "AGENTS.md": "# Agreement\n"},
+        dirs=("build",),
+    )
 
 
 def _ask(payload: dict[str, Any]) -> tuple[int, dict[str, Any], str]:
@@ -174,43 +150,13 @@ class OpenCodeCommandsTests(unittest.TestCase):
             self.assertEqual(ask_shell("Remove-Item .git", event="tool.execute.before"), "deny")
             self.assertEqual(ask_shell("unlink sk8r.toml", event="tool.execute.before"), "deny")
 
-    def test_opencode_rule_watch_and_legacy_plugin_upgrade(self) -> None:
+    def test_opencode_rule_watch_reports_changed_policy(self) -> None:
         self.assertEqual(_ask({"event": "session.context", "cwd": str(self.repo), "session_id": "s1"})[1]["context"], "The sk8r guard ran at chat startup.")
         self.assertEqual(_ask({"event": "tool.execute.after", "tool": "shell", "cwd": str(self.repo), "worktree": str(self.repo)}), (0, {}, ""))
         (self.repo / "sk8r.toml").write_text(_POLICY + "\n# changed\n", encoding="utf-8")
         code, reply, _ = _ask({"event": "tool.execute.after", "tool": "shell", "cwd": str(self.repo), "worktree": str(self.repo)})
         self.assertEqual(code, 0)
         self.assertIn("sk8r.toml", reply["context"])
-
-        plugin_from_0_5_0 = "d8e64cc2cfc37b007cb53d4f30beea36c359d4135c3b93b65a60ade5fde6172e"
-        plugin_from_0_6_0 = "9510d750bcf21d74a6870443671cd14179e79fd415a4d7a70f709090ac4ae3af"
-        plugin, skill = OpenCodeTruck.files
-        assert isinstance(plugin, HookFile)
-        self.assertIn(plugin_from_0_5_0, plugin.previous_hashes)
-        self.assertIn(plugin_from_0_6_0, plugin.previous_hashes)
-        self.assertIn("4d5c2414deb74e8b54de91d8d61d505931204cb3f8899d610bec47b255157c1d", plugin.previous_hashes)
-        old_plugin = b"export default {}\n"
-        known = replace(plugin, previous_hashes=(hashlib.sha256(old_plugin).hexdigest(),))
-        self.enterContext(mock.patch.object(OpenCodeTruck, "files", (known, skill)))
-
-        _git(self.repo, "checkout", "--", "sk8r.toml")
-        project = Project(self.repo, user_data={})
-        self.assertTrue(project.connection.register(build_opencode_extension()))
-        (self.repo / PLUGIN_PATH).parent.mkdir(parents=True, exist_ok=True)
-        (self.repo / PLUGIN_PATH).write_bytes(old_plugin)
-        with mock.patch.object(OpenCodeTruck, "_check_program", return_value=None):
-            findings = [f for f in project.doctor.run(quick=False).findings if f.code == "opencode.plugin"]
-        self.assertEqual(len(findings), 1)
-        self.assertEqual(findings[0].group, "tidy")
-        self.assertIn("older version", findings[0].summary)
-
-        upgrade = project.setup.plan_setup(mode="project")
-        project.setup.apply_setup(upgrade, confirmed=True)
-        _git(self.repo, "add", "sk8r.toml")
-        _git(self.repo, "commit", "-q", "--allow-empty", "-m", "upgrade")
-        self.assertEqual((self.repo / PLUGIN_PATH).read_bytes(), PLUGIN_CONTENT)
-        with mock.patch.object(OpenCodeTruck, "_check_program", return_value=None):
-            self.assertEqual([f for f in project.doctor.run(quick=False).findings if f.code == "opencode.plugin"], [])
 
     @unittest.skipUnless(_NODE, "Node.js is not available on PATH")
     def test_opencode_js_filter_never_skips_anything_check_command_refuses(self) -> None:

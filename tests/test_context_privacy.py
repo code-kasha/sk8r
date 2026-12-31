@@ -151,17 +151,11 @@ class ContextPrivacyTests(unittest.TestCase):
         self.assertFalse((local_state / "pulse_notices.json").exists())
 
     def test_context_blocks_windows_path_aliases_for_private_files(self) -> None:
-        root, state = self.base / "win-alias", self.base / "win-alias-state"
-        root.mkdir()
-        _git(root, "init")
-        _git(root, "remote", "add", "origin", "https://user:SECRET_REMOTE_TOKEN@example.com/r.git")
-        local_proj = Project(root, local_mode=True)
-        local_proj.records().append_log("SECRET_STATE_LOG", actor="tester")
-        open_handoff_service(local_proj).create(from_actor="a", summary="SECRET_LOCAL_HANDOFF")
-
-        env_file = root / ".env"
+        plain, plain_state = self.base / "win-alias-plain", self.base / "win-alias-plain-state"
+        plain.mkdir()
+        env_file = plain / ".env"
         env_file.write_text("## Pulse\n- [x] ALIAS_SECRET_ENV\n", encoding="utf-8")
-        sec_file = root / "secrets.json"
+        sec_file = plain / "secrets.json"
         sec_file.write_text("## Pulse\n- [x] ALIAS_SECRET_JSON\n", encoding="utf-8")
         aliases = [".env ", ".env::$DATA", "secrets.json.", "secrets.json "]
         for short in (_windows_short_name(env_file), _windows_short_name(sec_file)):
@@ -170,17 +164,25 @@ class ContextPrivacyTests(unittest.TestCase):
 
         for alias in aliases:
             with self.subTest(alias=alias):
-                (root / "sk8r.toml").write_text(
+                (plain / "sk8r.toml").write_text(
                     f'schema_version = 1\n[project]\nname = "alias-test"\nplan = "{alias}"\nlog = "{alias}"\n',
                     encoding="utf-8",
                 )
-                brief = build_project_context(Project(root, state_dir=state))
+                brief = build_project_context(Project(plain, state_dir=plain_state))
                 dumped = json.dumps(context_to_dict(brief))
                 self.assertEqual((brief.pulse.available, brief.pulse.plan_exists, brief.pulse.state), (False, None, "redacted"))
                 self.assertEqual((brief.log.available, brief.log.log_exists), (False, None))
                 self.assertEqual((brief.project.plan_path, brief.project.log_path), ("[redacted]", "[redacted]"))
                 self.assertFalse(brief.health.is_healthy)
                 self.assertTrue(all(s not in dumped for s in ("ALIAS_SECRET_ENV", "ALIAS_SECRET_JSON", alias)))
+
+        root, state = self.base / "win-alias", self.base / "win-alias-state"
+        root.mkdir()
+        _git(root, "init")
+        _git(root, "remote", "add", "origin", "https://user:SECRET_REMOTE_TOKEN@example.com/r.git")
+        local_proj = Project(root, local_mode=True)
+        local_proj.records().append_log("SECRET_STATE_LOG", actor="tester")
+        open_handoff_service(local_proj).create(from_actor="a", summary="SECRET_LOCAL_HANDOFF")
 
         git_aliases = [".git.", ".git::$INDEX_ALLOCATION"]
         git_short = _windows_short_name(root / ".git")

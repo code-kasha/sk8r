@@ -10,8 +10,6 @@ from __future__ import annotations
 import io
 import json
 import os
-import shutil
-import subprocess
 import tempfile
 import unittest
 from collections.abc import Callable
@@ -28,6 +26,7 @@ from sk8r.trucks.codex.hook import main as codex_main
 from sk8r.trucks.opencode import config as opencode
 from sk8r.trucks.opencode.hook import main as opencode_main
 from sk8r.trucks.shared.protected_files import GUARD_FILES, is_guard_path
+from tests.support import copy_repo
 
 _MODEL = "test-model"
 _POLICY = f"""schema_version = 1
@@ -47,11 +46,6 @@ role = "Lead"
 """
 
 
-def _git(cwd: Path, *args: str) -> None:
-    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
-    subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
-
-
 def _ask(main: Callable[..., int], payload: dict[str, Any]) -> str:
     out = io.StringIO()
     if main(stdin=io.StringIO(json.dumps(payload)), stdout=out, argv=[]) != 0:
@@ -62,29 +56,14 @@ def _ask(main: Callable[..., int], payload: dict[str, Any]) -> str:
 
 
 class TruckGuardFileTests(unittest.TestCase):
-    _tpl_dir: tempfile.TemporaryDirectory[str]
-    _repo_tpl: Path
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls._tpl_dir = tempfile.TemporaryDirectory()
-        cls._repo_tpl = Path(cls._tpl_dir.name).resolve() / "proj"
-        cls._repo_tpl.mkdir()
-        _git(cls._repo_tpl, "init")
-        (cls._repo_tpl / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
-        (cls._repo_tpl / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
-        _git(cls._repo_tpl, "add", ".")
-        _git(cls._repo_tpl, "commit", "-m", "init")
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls._tpl_dir.cleanup()
-
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name).resolve() / "proj"
-        shutil.copytree(self._repo_tpl, self.root)
+        self.root = copy_repo(
+            Path(tmp.name).resolve() / "proj",
+            files={"sk8r.toml": _POLICY, "AGENTS.md": "# Agreement\n"},
+            commit_message="init",
+        )
         environment = mock.patch.dict(os.environ)
         environment.start()
         self.addCleanup(environment.stop)

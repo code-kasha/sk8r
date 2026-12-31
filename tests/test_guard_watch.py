@@ -7,7 +7,6 @@ Docs: src/sk8r/docs/code/guard.md
 
 from __future__ import annotations
 
-import subprocess
 import tempfile
 import threading
 import unittest
@@ -20,6 +19,7 @@ from sk8r.guard.watch import (
     check_session_rules,
     record_rule_state,
 )
+from tests.support import copy_repo, git_run
 
 _MANAGED = (".claude/settings.json", ".claude/settings.local.json", ".claude/skills/sk8r/SKILL.md")
 _POLICY = """schema_version = 1
@@ -32,8 +32,7 @@ model = "lead-model"
 
 
 def _git(cwd: Path, *args: str) -> None:
-    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
-    subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
+    git_run(cwd, *args)
 
 
 class GuardWatchTests(unittest.TestCase):
@@ -41,15 +40,15 @@ class GuardWatchTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name).resolve()
-        self.repo = self.base / "repo"
-        self.repo.mkdir()
-        _git(self.repo, "init", "-q")
-        (self.repo / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
-        (self.repo / "AGENTS.md").write_text("# Rules\n", encoding="utf-8")
-        (self.repo / ".claude").mkdir()
-        (self.repo / ".claude" / "settings.json").write_text("{}", encoding="utf-8")
-        _git(self.repo, "add", "sk8r.toml", "AGENTS.md", ".claude/settings.json")
-        _git(self.repo, "commit", "-q", "-m", "init")
+        self.repo = copy_repo(
+            self.base / "repo",
+            files={
+                "sk8r.toml": _POLICY,
+                "AGENTS.md": "# Rules\n",
+                ".claude/settings.json": "{}",
+            },
+            commit_message="init",
+        )
 
     def test_detects_changed_appeared_and_disappeared_files(self) -> None:
         self.assertTrue(record_rule_state(self.repo, _MANAGED))

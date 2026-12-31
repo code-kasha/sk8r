@@ -10,7 +10,6 @@ from __future__ import annotations
 import io
 import json
 import os
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -38,6 +37,7 @@ from sk8r.trucks.shared.explanations import (
 from sk8r.trucks.shared.protected_files import GUARD_FILES, is_guard_path
 from sk8r.trucks.shared.targets import WriteTarget
 from sk8r.trucks.shared.writes import ModelClaim, refuse_writes
+from tests.support import copy_repo
 
 _POLICY = """schema_version = 1
 
@@ -60,14 +60,7 @@ active = false
 
 
 def _git_repo(root: Path) -> Path:
-    root.mkdir(parents=True, exist_ok=True)
-    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
-    subprocess.run(["git", *identity, "init", "-q"], cwd=root, check=True, capture_output=True)
-    (root / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
-    (root / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
-    subprocess.run(["git", *identity, "add", "."], cwd=root, check=True, capture_output=True)
-    subprocess.run(["git", *identity, "commit", "-q", "-m", "policy"], cwd=root, check=True, capture_output=True)
-    return root
+    return copy_repo(root, files={"sk8r.toml": _POLICY, "AGENTS.md": "# Agreement\n"})
 
 
 class ExplanationTests(unittest.TestCase):

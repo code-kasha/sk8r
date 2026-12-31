@@ -30,22 +30,10 @@ from sk8r.trucks.codex.hook import main as codex_main
 from sk8r.trucks.opencode import build_opencode_extension
 from sk8r.trucks.opencode.hook import main as opencode_main
 from sk8r.trucks.shared.protected_files import GUARD_FILES
+from tests.support import copy_repo, git_run
 
 _MODEL = "test-model"
-_POLICY = f"""schema_version = 1
-
-[project]
-name = "demo"
-kind = "code"
-
-[agents]
-lead = "lead"
-agreement = "AGENTS.md"
-never_create = [".env", "sécret.txt"]
-
-[teammates.lead]
-model = "{_MODEL}"
-"""
+_POLICY = f'schema_version = 1\n[project]\nname = "demo"\nkind = "code"\n[agents]\nlead = "lead"\nagreement = "AGENTS.md"\nnever_create = [".env", "sécret.txt"]\n[teammates.lead]\nmodel = "{_MODEL}"\n'
 
 
 def _claude(root: Path, path: Path, model: str | None, event: str | None) -> dict[str, Any]:
@@ -108,18 +96,11 @@ _BUILDERS = {
 
 
 def _git(cwd: Path, *args: str) -> None:
-    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
-    subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
+    git_run(cwd, *args)
 
 
 def _project(root: Path, policy: str = _POLICY, agreement: str = "AGENTS.md") -> Path:
-    root.mkdir(parents=True)
-    _git(root, "init")
-    (root / "sk8r.toml").write_text(policy, encoding="utf-8")
-    (root / agreement).write_text("# Agreement\n", encoding="utf-8")
-    _git(root, "add", ".")
-    _git(root, "commit", "-m", "policy")
-    return root
+    return copy_repo(root, files={"sk8r.toml": policy, agreement: "# Agreement\n"})
 
 
 class TruckStandardTests(unittest.TestCase):

@@ -21,40 +21,21 @@ from sk8r.core.project import Project
 from sk8r.handoff import open_handoff_service
 from sk8r.trucks.opencode.config import PLUGIN_PATH, SKILL_PATH
 from sk8r.trucks.opencode.hook import main as hook_main
+from tests.support import copy_repo, git_run
 
 _PROVIDER = "opencode"
 _MODEL_ID = "deepseek-v4.1-flash-free"
 _MODEL_SLUG = f"{_PROVIDER}/{_MODEL_ID}"
 _MODEL_OBJ = {"providerID": _PROVIDER, "id": _MODEL_ID, "variant": "default"}
-_POLICY = f"""schema_version = 1
-
-[project]
-name = "demo"
-kind = "code"
-
-[agents]
-lead = "{_MODEL_SLUG}"
-agreement = "AGENTS.md"
-never_create = [".env", "**/*.pem"]
-
-[teammates.deepseek]
-model = "{_MODEL_SLUG}"
-"""
+_POLICY = f'schema_version = 1\n[project]\nname = "demo"\nkind = "code"\n[agents]\nlead = "{_MODEL_SLUG}"\nagreement = "AGENTS.md"\nnever_create = [".env", "**/*.pem"]\n[teammates.deepseek]\nmodel = "{_MODEL_SLUG}"\n'
 
 
 def _git(cwd: Path, *args: str) -> None:
-    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
-    subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
+    git_run(cwd, *args)
 
 
 def _policy_repo(root: Path, policy: str = _POLICY) -> Path:
-    root.mkdir(parents=True, exist_ok=True)
-    _git(root, "init")
-    (root / "sk8r.toml").write_text(policy, encoding="utf-8")
-    (root / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
-    _git(root, "add", "sk8r.toml", "AGENTS.md")
-    _git(root, "commit", "-m", "policy")
-    return root
+    return copy_repo(root, files={"sk8r.toml": policy, "AGENTS.md": "# Agreement\n"})
 
 
 def _run_hook(payload: Any) -> tuple[int, dict[str, Any], str]:

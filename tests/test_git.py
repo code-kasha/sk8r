@@ -23,6 +23,7 @@ from sk8r.core.errors import (
 )
 from sk8r.core.git import CoreGit
 from sk8r.core.git.guard import check_command_allowed
+from tests.support import copy_repo
 
 
 def _raw_git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -34,10 +35,7 @@ def _raw_git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def _init_repo(path: Path) -> None:
-    path.mkdir()
-    _raw_git(path, "init", "-b", "main")
-    cfg = path / ".git" / "config"
-    cfg.write_text(cfg.read_text(encoding="utf-8") + "\n[user]\n\tname = Test\n\temail = t@e.com\n", encoding="utf-8")
+    copy_repo(path, branch="main", commit=False, configure_user=True)
 
 
 class CoreGitTests(unittest.TestCase):

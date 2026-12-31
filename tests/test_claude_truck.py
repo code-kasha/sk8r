@@ -30,37 +30,18 @@ from sk8r.trucks.claude.config import (
     merge_settings,
 )
 from sk8r.trucks.claude.hook import main as hook_main
+from tests.support import copy_repo, git_run
 
 _MODEL = "claude-opus-5-6"
-_POLICY = f"""schema_version = 1
-
-[project]
-name = "demo"
-kind = "code"
-
-[agents]
-lead = "{_MODEL}"
-agreement = "AGENTS.md"
-never_create = [".env", "**/*.pem"]
-
-[teammates.{_MODEL}]
-model = "{_MODEL}"
-"""
+_POLICY = f'schema_version = 1\n[project]\nname = "demo"\nkind = "code"\n[agents]\nlead = "{_MODEL}"\nagreement = "AGENTS.md"\nnever_create = [".env", "**/*.pem"]\n[teammates.{_MODEL}]\nmodel = "{_MODEL}"\n'
 
 
 def _git(cwd: Path, *args: str) -> None:
-    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
-    subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
+    git_run(cwd, *args)
 
 
 def _policy_repo(root: Path, policy: str = _POLICY) -> Path:
-    root.mkdir(parents=True, exist_ok=True)
-    _git(root, "init")
-    (root / "sk8r.toml").write_text(policy, encoding="utf-8")
-    (root / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
-    _git(root, "add", "sk8r.toml", "AGENTS.md")
-    _git(root, "commit", "-m", "policy")
-    return root
+    return copy_repo(root, files={"sk8r.toml": policy, "AGENTS.md": "# Agreement\n"})
 
 
 def _run_hook(payload: Any, session_dir: Path | str | None = None) -> tuple[int, dict[str, Any], str]:

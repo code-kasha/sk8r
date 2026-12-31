@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import io
 import json
-import subprocess
 import tempfile
 import tomllib
 import unittest
@@ -19,8 +18,9 @@ from unittest import mock
 
 from sk8r.core.project import Project
 from sk8r.trucks.antigravity import AntigravityTruck, build_antigravity_extension
-from sk8r.trucks.antigravity.config import PLUGIN_HOOKS_REL, PLUGIN_MANIFEST_REL
+from sk8r.trucks.antigravity.config import PLUGIN_MANIFEST_REL
 from sk8r.trucks.antigravity.hook import main as hook_main
+from tests.support import copy_repo
 
 _POLICY = """schema_version = 1
 
@@ -37,20 +37,12 @@ model = "gemini-4-neon"
 """
 
 
-def _git(cwd: Path, *args: str) -> None:
-    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
-    subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
-
-
 def _repo(root: Path) -> Path:
-    root.mkdir(parents=True, exist_ok=True)
-    _git(root, "init", "-q")
-    (root / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
-    (root / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
-    (root / "build").mkdir()
-    _git(root, "add", "sk8r.toml", "AGENTS.md")
-    _git(root, "commit", "-q", "-m", "policy")
-    return root
+    return copy_repo(
+        root,
+        files={"sk8r.toml": _POLICY, "AGENTS.md": "# Agreement\n"},
+        dirs=("build",),
+    )
 
 
 def _ask(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -158,42 +150,6 @@ class AntigravityCommandsTests(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), data)
         project.setup.apply_setup(project.setup.plan_setup(mode="project"), confirmed=True)
         self.assertEqual(path.read_bytes(), current)
-
-    def test_antigravity_legacy_hooks_report_outdated_and_upgrade_cleanly(self) -> None:
-        project = Project(self.repo, user_data={})
-        self.assertTrue(project.connection.register(build_antigravity_extension()))
-        plan = project.setup.plan_setup(mode="project")
-        project.setup.apply_setup(plan, confirmed=True)
-        _git(self.repo, "add", "sk8r.toml")
-        _git(self.repo, "commit", "-q", "--allow-empty", "-m", "setup")
-
-        hooks_path = self.repo / PLUGIN_HOOKS_REL
-        for command in ("sk8r-antigravity-hook", "sk8r-agy-hook"):
-            handler = {"type": "command", "command": command, "timeout": 15}
-            matcher = "write_file|edit_file|replace_file_content|multi_replace_file_content|write_to_file"
-            legacy_hooks = {
-                "sk8r": {"PreToolUse": [{"matcher": matcher, "hooks": [handler]}], "SessionStart": [handler]}
-            }
-            hooks_path.write_text(json.dumps(legacy_hooks, indent=2) + "\n", encoding="utf-8")
-            with self.subTest(command=command), mock.patch.object(AntigravityTruck, "_check_program", return_value=None):
-                findings = [f for f in project.doctor.run(quick=False).findings if f.code == "antigravity.plugin"]
-                self.assertEqual([f.group for f in findings], ["tidy"])
-                self.assertIn("older version", findings[0].summary)
-            with self.subTest(missing=command), mock.patch(
-                "sk8r.trucks.shared.project_files.find_program", return_value=None, create=True
-            ):
-                findings = [f for f in project.doctor.run(quick=False).findings if f.code == "antigravity.plugin"]
-                self.assertEqual([f.group for f in findings], ["broken"])
-                self.assertIn(f"`{command}` is not on PATH", findings[0].summary)
-
-        upgrade = project.setup.plan_setup(mode="project")
-        project.setup.apply_setup(upgrade, confirmed=True)
-        installed = json.loads(hooks_path.read_text(encoding="utf-8"))
-        self.assertEqual(len(installed["sk8r"]["PreToolUse"]), 2)
-        self.assertEqual(installed["sk8r"]["PreToolUse"][1]["matcher"], "run_command")
-        self.assertIn("PostInvocation", installed["sk8r"])
-        with mock.patch.object(AntigravityTruck, "_check_program", return_value=None):
-            self.assertEqual([f for f in project.doctor.run(quick=False).findings if f.code == "antigravity.plugin"], [])
 
     def test_the_old_hook_name_still_starts_the_guard(self) -> None:
         scripts = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8"))

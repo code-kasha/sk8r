@@ -23,45 +23,22 @@ from sk8r.handoff import open_handoff_service
 from sk8r.trucks.antigravity import AntigravityTruck, build_antigravity_extension
 from sk8r.trucks.antigravity.config import PLUGIN_HOOKS_REL, PLUGIN_MANIFEST_REL, PLUGIN_SKILL_REL
 from sk8r.trucks.antigravity.hook import main as hook_main
+from tests.support import copy_repo, git_run
 
-_POLICY_TOML = """schema_version = 1
-
-[project]
-name = "demo"
-kind = "code"
-
-[agents]
-lead = "claude-opus-5-5"
-agreement = "AGENTS.md"
-never_create = [".env", "**/*.pem"]
-
-[teammates.claude-opus-5-5]
-display_name = "Claude Opus 5.5"
-model = "claude-opus-5-5"
-role = "Lead"
-
-[teammates.gemini-4-neon]
-display_name = "Gemini 4 Neon"
-model = "gemini-4-neon"
-role = "Implementation"
-"""
+_POLICY_TOML = (
+    'schema_version = 1\n[project]\nname = "demo"\nkind = "code"\n'
+    '[agents]\nlead = "claude-opus-5-5"\nagreement = "AGENTS.md"\nnever_create = [".env", "**/*.pem"]\n'
+    '[teammates.claude-opus-5-5]\ndisplay_name = "Claude Opus 5.5"\nmodel = "claude-opus-5-5"\nrole = "Lead"\n'
+    '[teammates.gemini-4-neon]\ndisplay_name = "Gemini 4 Neon"\nmodel = "gemini-4-neon"\nrole = "Implementation"\n'
+)
 
 
 def _git(cwd: Path, *args: str) -> None:
-    env = dict(os.environ)
-    env["GIT_AUTHOR_NAME"] = "Test"
-    env["GIT_AUTHOR_EMAIL"] = "test@example.com"
-    env["GIT_COMMITTER_NAME"] = "Test"
-    env["GIT_COMMITTER_EMAIL"] = "test@example.com"
-    subprocess.run(["git", *args], cwd=str(cwd), env=env, check=True, capture_output=True)
+    git_run(cwd, *args)
 
 
 def _init_policy_repo(root: Path) -> None:
-    _git(root, "init")
-    (root / "sk8r.toml").write_text(_POLICY_TOML, encoding="utf-8")
-    (root / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
-    _git(root, "add", "sk8r.toml", "AGENTS.md")
-    _git(root, "commit", "-m", "init policy")
+    copy_repo(root, files={"sk8r.toml": _POLICY_TOML, "AGENTS.md": "# Agreement\n"}, commit_message="init policy")
 
 
 def _pre_tool(root: Path, model: Any, args: dict[str, Any] | None, *, cwd: Path | None = None) -> dict[str, Any]:

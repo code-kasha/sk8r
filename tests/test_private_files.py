@@ -29,6 +29,7 @@ from sk8r.core.safewrite import SafeFileWriter
 from sk8r.handoff import MarkdownHandoffStorage, open_handoff_service, register_storage_backend
 from sk8r.handoff.adapters.markdown.storage import HANDOFFS_IGNORE_CONTENT
 from sk8r.handoff.models import HANDOFF_ID_RE
+from tests.support import copy_repo
 
 
 def _cli(root: Path, *args: str) -> tuple[int, dict[str, Any]]:
@@ -46,11 +47,7 @@ def _git(root: Path, *args: str) -> str:
 
 
 def _repo(root: Path) -> Path:
-    root.mkdir(parents=True)
-    _git(root, "init", "-q", "-b", "main")
-    _git(root, "config", "user.name", "Test User")
-    _git(root, "config", "user.email", "test@example.com")
-    return root
+    return copy_repo(root, branch="main", commit=False, configure_user=True)
 
 
 def _commit_all(root: Path, message: str) -> None:

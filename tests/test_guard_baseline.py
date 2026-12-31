@@ -19,6 +19,7 @@ from sk8r.core.doctor.checks import check_git_repo
 from sk8r.core.git import runner
 from sk8r.guard import GuardDecision, check_guard
 from sk8r.guard.baseline import read_committed_files
+from tests.support import copy_repo, git_run
 
 _POLICY = b"""schema_version = 1
 [agents]
@@ -32,10 +33,11 @@ _AGREEMENT = "docs/our rules.md"
 _FILES = {"sk8r.toml": _POLICY, _AGREEMENT: _RULES}
 
 
+_EXTRA_CONFIG = (("core.autocrlf", "false"), ("core.safecrlf", "false"))
+
+
 def _git(cwd: Path, *args: str) -> None:
-    settings = ("user.name=Test", "user.email=test@example.com", "core.autocrlf=false", "core.safecrlf=false")
-    options = [part for setting in settings for part in ("-c", setting)]
-    subprocess.run(["git", *options, *args], cwd=cwd, check=True, capture_output=True)
+    git_run(cwd, *args, config=_EXTRA_CONFIG)
 
 
 def _write_files(root: Path) -> None:
@@ -55,13 +57,13 @@ class GuardBaselineTests(unittest.TestCase):
         self.base = Path(tmp.name).resolve()
 
     def _repo(self, name: str, *, commit: bool = True) -> Path:
-        root = self.base / name
-        root.mkdir()
-        _git(root, "init", "-q")
-        _write_files(root)
-        if commit:
-            self._commit(root)
-        return root
+        return copy_repo(
+            self.base / name,
+            files=_FILES,
+            commit=commit,
+            commit_message="files",
+            extra_config=_EXTRA_CONFIG,
+        )
 
     def _commit(self, root: Path) -> None:
         _git(root, "add", "-A")

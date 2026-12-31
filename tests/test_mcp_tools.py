@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import io
 import json
-import shutil
 import subprocess
 import unittest
 from pathlib import Path
@@ -19,6 +18,7 @@ from typing import Any
 from sk8r.core.project import Project
 from sk8r.handoff import open_handoff_service
 from sk8r.mcp import serve_stdio
+from tests.support import copy_repo
 
 
 def _snapshot_tree(root: Path) -> dict[str, bytes | None]:
@@ -70,24 +70,9 @@ def _run_calls(
 
 
 class McpToolsTests(unittest.TestCase):
-    _tpl_dir: TemporaryDirectory[str]
-    _git_template: Path
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls._tpl_dir = TemporaryDirectory()
-        cls._git_template = Path(cls._tpl_dir.name) / "git-tpl"
-        cls._git_template.mkdir()
-        subprocess.run(["git", "init", str(cls._git_template)], check=True, capture_output=True)
-        subprocess.run(["git", "-C", str(cls._git_template), "config", "user.name", "Test"], check=True, capture_output=True)
-        subprocess.run(["git", "-C", str(cls._git_template), "config", "user.email", "t@example.com"], check=True, capture_output=True)
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls._tpl_dir.cleanup()
-
     def _copy_git(self, dest: Path) -> None:
-        shutil.copytree(self._git_template, dest)
+        copy_repo(dest, commit=False, configure_user=True)
+
     def test_tracked_handoff_visibility_and_trust_in_mcp(self) -> None:
         with TemporaryDirectory() as tmp:
             root, state = Path(tmp) / "repo", Path(tmp) / "state"

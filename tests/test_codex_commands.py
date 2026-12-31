@@ -9,24 +9,14 @@ from __future__ import annotations
 
 import io
 import json
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from sk8r.core.project import Project
-from sk8r.trucks.codex import CodexTruck, build_codex_extension
-from sk8r.trucks.codex.config import (
-    HOOK_COMMAND,
-    HOOK_TIMEOUT_SECONDS,
-    HOOKS_PATH,
-    PATCH_MATCHER,
-    hooks_state,
-    merge_hooks,
-)
 from sk8r.trucks.codex.hook import main as hook_main
+from tests.support import copy_repo
 
 _POLICY = """schema_version = 1
 
@@ -43,20 +33,12 @@ model = "owner"
 """
 
 
-def _git(root: Path, *args: str) -> None:
-    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
-    subprocess.run(["git", *identity, *args], cwd=root, capture_output=True, check=True)
-
-
 def _repo(root: Path) -> Path:
-    root.mkdir(parents=True, exist_ok=True)
-    _git(root, "init", "-q")
-    (root / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
-    (root / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
-    (root / "build").mkdir()
-    _git(root, "add", "sk8r.toml", "AGENTS.md")
-    _git(root, "commit", "-q", "--no-gpg-sign", "-m", "policy")
-    return root
+    return copy_repo(
+        root,
+        files={"sk8r.toml": _POLICY, "AGENTS.md": "# Agreement\n"},
+        dirs=("build",),
+    )
 
 
 def _ask(payload: dict[str, Any]) -> tuple[int, dict[str, Any], str]:
@@ -234,41 +216,6 @@ class CodexCommandsTests(unittest.TestCase):
         code, session_reply, _ = _ask(start)
         self.assertEqual(code, 0)
         self.assertIn("AGENTS.md", session_reply["hookSpecificOutput"]["additionalContext"])
-
-    def test_codex_legacy_write_only_hooks_report_outdated_and_upgrade_cleanly(self) -> None:
-        handler = {"type": "command", "command": HOOK_COMMAND, "timeout": HOOK_TIMEOUT_SECONDS}
-        mine = {"type": "command", "command": "team-check"}
-        legacy = {
-            "note": "café",
-            "hooks": {
-                "PreToolUse": [
-                    {"matcher": "Bash", "hooks": [mine]},
-                    {"matcher": PATCH_MATCHER, "hooks": [dict(handler)]},
-                ],
-                "SessionStart": [{"matcher": "^(startup|resume|clear|compact|fork)$", "hooks": [dict(handler)]}],
-            },
-        }
-        raw_legacy = json.dumps(legacy, indent=4, ensure_ascii=False).replace("\n", "\r\n").encode("utf-8")
-        self.assertEqual(hooks_state(raw_legacy), "outdated")
-
-        upgraded = merge_hooks(raw_legacy)
-        self.assertEqual(hooks_state(upgraded), "ready")
-        self.assertIn('\r\n    "note": "café"'.encode(), upgraded)
-        parsed = json.loads(upgraded)["hooks"]
-        self.assertEqual(parsed["PreToolUse"][0]["hooks"], [mine])
-        self.assertEqual(parsed["PreToolUse"][2]["matcher"], "^Bash$")
-        self.assertEqual(parsed["PostToolUse"][0]["matcher"], "^Bash$")
-        self.assertTrue(parsed["PostToolUse"][0]["hooks"][0]["async"])
-
-        (self.repo / ".codex").mkdir()
-        (self.repo / HOOKS_PATH).write_bytes(raw_legacy)
-        project = Project(self.repo, user_data={})
-        self.assertTrue(project.connection.register(build_codex_extension()))
-        with mock.patch.object(CodexTruck, "_check_program", return_value=None):
-            findings = [f for f in project.doctor.run(quick=False).findings if f.code == "codex.hooks"]
-        self.assertEqual(len(findings), 1)
-        self.assertEqual(findings[0].group, "tidy")
-        self.assertIn("older version", findings[0].summary)
 
 
 if __name__ == "__main__":

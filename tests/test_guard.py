@@ -10,7 +10,6 @@ from __future__ import annotations
 import io
 import json
 import os
-import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -20,51 +19,23 @@ from typing import Any
 from sk8r.cli import EXIT_ERROR, EXIT_OK, EXIT_USAGE, main
 from sk8r.guard import check_guard
 from sk8r.trucks.shared.explanations import from_decision
+from tests.support import copy_repo, git_run
 
-_POLICY_TOML = """schema_version = 1
-
-[project]
-name = "demo"
-kind = "code"
-
-[agents]
-leads = ["claude-opus-5-5", "gpt-6.3-astra"]
-agreement = "AGENTS.md"
-never_create = [".env", "**/*.pem"]
-
-[teammates.claude-opus-5-5]
-display_name = "Claude Opus 5.5"
-model = "claude-opus-5-5"
-role = "Lead"
-
-[teammates.gpt-6-3-astra]
-display_name = "GPT-6.3 Astra"
-model = "gpt-6.3-astra"
-role = "Lead"
-
-[teammates.gemini-4-neon]
-display_name = "Gemini 4 Neon"
-model = "gemini-4-neon"
-role = "Implementation"
-"""
+_POLICY_TOML = (
+    'schema_version = 1\n[project]\nname = "demo"\nkind = "code"\n'
+    '[agents]\nleads = ["claude-opus-5-5", "gpt-6.3-astra"]\nagreement = "AGENTS.md"\nnever_create = [".env", "**/*.pem"]\n'
+    '[teammates.claude-opus-5-5]\ndisplay_name = "Claude Opus 5.5"\nmodel = "claude-opus-5-5"\nrole = "Lead"\n'
+    '[teammates.gpt-6-3-astra]\ndisplay_name = "GPT-6.3 Astra"\nmodel = "gpt-6.3-astra"\nrole = "Lead"\n'
+    '[teammates.gemini-4-neon]\ndisplay_name = "Gemini 4 Neon"\nmodel = "gemini-4-neon"\nrole = "Implementation"\n'
+)
 
 
 def _git(cwd: Path, *args: str) -> None:
-    env = dict(os.environ)
-    env["GIT_AUTHOR_NAME"] = "Test"
-    env["GIT_AUTHOR_EMAIL"] = "test@example.com"
-    env["GIT_COMMITTER_NAME"] = "Test"
-    env["GIT_COMMITTER_EMAIL"] = "test@example.com"
-    subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True)
+    git_run(cwd, *args)
 
 
 def _make_committed_repo(root: Path, *, policy: str = _POLICY_TOML, agreement: str = "# Rules\n") -> None:
-    root.mkdir(parents=True, exist_ok=True)
-    _git(root, "init", "-q")
-    (root / "sk8r.toml").write_text(policy, encoding="utf-8")
-    (root / "AGENTS.md").write_text(agreement, encoding="utf-8")
-    _git(root, "add", "sk8r.toml", "AGENTS.md")
-    _git(root, "commit", "-q", "-m", "init policy")
+    copy_repo(root, files={"sk8r.toml": policy, "AGENTS.md": agreement}, commit_message="init policy")
 
 
 def _run_cli(argv: list[str]) -> tuple[int, str, str]:

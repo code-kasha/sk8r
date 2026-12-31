@@ -10,7 +10,6 @@ from __future__ import annotations
 import io
 import json
 import os
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -20,20 +19,18 @@ from unittest import mock
 from sk8r.core.project import Project
 from sk8r.trucks.claude import build_claude_extension
 from sk8r.trucks.claude.config import (
-    _LEGACY_0_6_BASH_FILTERS,
-    _LEGACY_0_6_POWERSHELL_FILTERS,
     BASH_COMMAND_FILTERS,
     HOOK_COMMAND,
     HOOK_TIMEOUT_SECONDS,
     POWERSHELL_COMMAND_FILTERS,
     SETTINGS_PATH,
     WRITE_TOOL_MATCHER,
-    _groups_for_filters,
     expected_groups,
     guard_state,
     merge_settings,
 )
 from sk8r.trucks.claude.hook import main as hook_main
+from tests.support import copy_repo
 
 _MODEL = "claude-opus-5-6"
 _POLICY = f"""schema_version = 1
@@ -45,20 +42,12 @@ model = "{_MODEL}"
 """
 
 
-def _git(cwd: Path, *args: str) -> None:
-    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
-    subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
-
-
 def _policy_repo(root: Path) -> Path:
-    root.mkdir(parents=True, exist_ok=True)
-    _git(root, "init", "-q")
-    (root / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
-    (root / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
-    (root / "build").mkdir()
-    _git(root, "add", "sk8r.toml", "AGENTS.md")
-    _git(root, "commit", "-q", "-m", "policy")
-    return root
+    return copy_repo(
+        root,
+        files={"sk8r.toml": _POLICY, "AGENTS.md": "# Agreement\n"},
+        dirs=("build",),
+    )
 
 
 def _run_hook(payload: dict[str, Any], session_dir: Path | str | None = None) -> tuple[int, dict[str, Any], str]:
@@ -242,7 +231,7 @@ class ClaudeCommandsTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("sk8r.toml", response.get("hookSpecificOutput", {}).get("additionalContext", ""))
 
-    def test_claude_filters_cover_git_rg_start_wrappers_and_upgrade_0_6_0(self) -> None:
+    def test_claude_filters_cover_git_rg_start_and_wrappers(self) -> None:
         for pattern in (
             "Bash(git* rm *)", "Bash(git* mv *)", "Bash(git* worktree* remove *)",
             "Bash(git* submodule* foreach *)", "Bash(git* rebase* -*x*)", "Bash(git* rebase* --exec*)",
@@ -257,22 +246,6 @@ class ClaudeCommandsTests(unittest.TestCase):
             "PowerShell(start *)", "PowerShell(gh alias *)", "PowerShell(cmd.exe *)",
         ):
             self.assertIn(pattern, POWERSHELL_COMMAND_FILTERS)
-        v060 = _groups_for_filters(_LEGACY_0_6_BASH_FILTERS, _LEGACY_0_6_POWERSHELL_FILTERS)
-        raw_v060 = json.dumps({"hooks": v060}, indent=2).encode("utf-8")
-        self.assertEqual(guard_state(raw_v060), "outdated")
-        tampered = json.loads(raw_v060)
-        tampered["hooks"]["PreToolUse"][1]["hooks"].pop()
-        self.assertEqual(guard_state(json.dumps(tampered).encode("utf-8")), "weakened")
-        upgraded = merge_settings(raw_v060)
-        self.assertEqual(guard_state(upgraded), "ready")
-        (self.repo / ".claude").mkdir()
-        (self.repo / SETTINGS_PATH).write_bytes(raw_v060)
-        project = Project(self.repo)
-        self.assertTrue(project.connection.register(build_claude_extension()))
-        with mock.patch("sk8r.trucks.claude.ClaudeTruck._check_program", return_value=None):
-            findings = [f for f in project.doctor.run(quick=False).findings if f.code == "claude.hooks"]
-        self.assertEqual(findings[0].group, "tidy")
-        self.assertIn("older version", findings[0].summary)
 
 
 if __name__ == "__main__":

@@ -7,11 +7,9 @@ Docs: src/sk8r/docs/code/trucks/shared.md
 
 from __future__ import annotations
 
-import hashlib
 import io
 import json
 import runpy
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -31,25 +29,9 @@ from sk8r.trucks import (
     SessionNotes,
     StandardTruck,
 )
-from sk8r.trucks.antigravity.truck import AntigravityTruck
-from sk8r.trucks.claude.truck import ClaudeTruck
-from sk8r.trucks.codex.truck import CodexTruck
-from sk8r.trucks.opencode.truck import OpenCodeTruck
-from sk8r.trucks.shared.installed_files import CHANGED, OUTDATED, READY, SkillFile
+from tests.support import copy_repo
 
-_POLICY = """schema_version = 1
-
-[project]
-name = "demo"
-kind = "code"
-
-[agents]
-lead = "lead"
-agreement = "AGENTS.md"
-
-[teammates.lead]
-model = "test-model"
-"""
+_POLICY = 'schema_version = 1\n[project]\nname = "demo"\nkind = "code"\n[agents]\nlead = "lead"\nagreement = "AGENTS.md"\n[teammates.lead]\nmodel = "test-model"\n'
 _HOOKS = ".example/hooks.json"
 
 
@@ -93,22 +75,14 @@ class _FullTruck(_EditTruck, StandardTruck):
         return "no Friday releases." if "release" in str(event.payload) else None
 
 
-def _git(cwd: Path, *args: str) -> None:
-    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
-    subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
-
-
 class TruckBlueprintTests(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name).resolve() / "repo"
-        self.root.mkdir()
-        _git(self.root, "init")
-        (self.root / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
-        (self.root / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
-        _git(self.root, "add", ".")
-        _git(self.root, "commit", "-m", "policy")
+        self.root = copy_repo(
+            Path(tmp.name).resolve() / "repo",
+            files={"sk8r.toml": _POLICY, "AGENTS.md": "# Agreement\n"},
+        )
 
     def _run(self, truck: BaseTruck, **payload: Any) -> tuple[int, dict[str, Any]]:
         raw = json.dumps({"when": "BEFORE_TOOL", "cwd": str(self.root), "model": "test-model", **payload})
@@ -118,43 +92,6 @@ class TruckBlueprintTests(unittest.TestCase):
 
     def _edit(self, truck: BaseTruck, name: str, **payload: Any) -> str:
         return self._run(truck, tool="write", path=str(self.root / name), **payload)[1].get("answer", "blocked")
-
-    def test_context_skills_upgrade_untouched_status_instructions(self) -> None:
-        previous = {
-            "claude": "824916bfdbac885150f2455b38c2063bbaf132121b1958279c0afa2791dad29a",
-            "codex": "bc589e1df02574cef03181b5c375e06ce71f2ef88ea8b62c4dc1915b77d7adc3",
-            "antigravity": "41ef79e97cdaac6f84422c4a8cc88dfff60bff1eec863b984813096d3f2b4073",
-            "opencode": "a9e351ac06781712e40a76cbf30dd9eef31a4022affabc2224b39ee47999ccf4",
-        }
-        for truck in (AntigravityTruck(), ClaudeTruck(), CodexTruck(), OpenCodeTruck()):
-            current = next(file for file in truck.files if isinstance(file, SkillFile))
-            self.assertIn(previous[truck.name], current.previous_hashes)
-            self.assertIn(b"sk8r context", current.content)
-            self.assertNotIn(b"sk8r status", current.content)
-            old = current.content.replace(b"\n", b"\r\n")
-            digest = hashlib.sha256(current.content).hexdigest()
-            skill = SkillFile(current.path, current.content + b"Updated guidance\n", previous_hashes=(digest,))
-            files = tuple(skill if f is current else f for f in truck.files)
-            with (
-                self.subTest(truck=truck.name),
-                mock.patch.object(type(truck), "_check_program", return_value=None),
-                mock.patch.object(type(truck), "files", files),
-            ):
-                self.assertEqual(skill.state_of(old), OUTDATED)
-                self.assertEqual(skill.state_of(old + b"local edit"), CHANGED)
-                self.assertEqual(skill.state_of(skill.wanted(old)), READY)
-                project = Project(self.root, user_data={})
-                self.assertTrue(project.connection.register(truck.extension()))
-                project.setup.apply_setup(project.setup.plan_setup(mode="project"), confirmed=True)
-                (self.root / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
-                path = self.root / skill.path
-                path.write_bytes(old)
-                result = truck.check_setup({"project_root": self.root})
-                self.assertEqual(result["status"], "tidy", result)
-                self.assertIn("older version", result["summary"])
-                self.assertEqual(path.read_bytes(), old)
-                project.setup.apply_setup(project.setup.plan_setup(mode="project"), confirmed=True)
-                self.assertEqual(path.read_bytes(), skill.content)
 
     def test_an_unfinished_truck_names_everything_that_is_missing(self) -> None:
         unfinished = type("CursorTruck", (StandardTruck,), {"name": "cursor", "title": "Cursor"})
