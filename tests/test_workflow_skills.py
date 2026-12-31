@@ -106,6 +106,7 @@ class WorkflowSkillTests(unittest.TestCase):
             raw = public_val.encode("utf-8") if isinstance(public_val, str) else public_val
             with self.subTest(client=client):
                 self.assertEqual((skill.path, skill.content), (path, raw))
+                self.assertNotIn(b"sk8r status", raw)
                 self.assertIn(BASELINE[client], (_sha(raw), *skill.previous_hashes))
                 commands = load_workflow_config().commands
                 for key in ("context", "handoff_list", "handoff_read", "doctor", "undo_preview"):

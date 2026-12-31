@@ -98,7 +98,9 @@ class AntigravityTruckTests(unittest.TestCase):
                 self.assertTrue((root / rel).is_file())
 
             hooks = json.loads(hooks_file.read_text(encoding="utf-8"))
-            self.assertIn("PreToolUse", hooks["sk8r"])
+            self.assertEqual(len(hooks["sk8r"]["PreToolUse"]), 2)
+            self.assertEqual(hooks["sk8r"]["PreToolUse"][1]["matcher"], "run_command")
+            self.assertIn("PostInvocation", hooks["sk8r"])
             self.assertIn("SessionStart", hooks["sk8r"])
 
             real_run = subprocess.run
