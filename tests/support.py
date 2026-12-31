@@ -8,6 +8,7 @@ Docs: src/sk8r/docs/INDEX.md
 from __future__ import annotations
 
 import atexit
+import os
 import shutil
 import subprocess
 import tempfile
@@ -108,6 +109,19 @@ def copy_repo(
         template = tpl
     shutil.copytree(template, dest, dirs_exist_ok=True)
     return dest
+
+
+def make_dir_link(link: Path, target: Path) -> None:
+    if os.name == "nt":
+        proc = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+    else:
+        os.symlink(target, link)
 
 
 @contextmanager

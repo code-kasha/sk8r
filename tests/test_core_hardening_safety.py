@@ -25,19 +25,7 @@ from sk8r.core.errors import LockBusyError, SymlinkRefusedError, UndoError, Unsa
 from sk8r.core.paths import assert_safe_private_path, inspect_link_state, resolve_state_dir
 from sk8r.core.safewrite.lock import inspect_lock_file
 from sk8r.handoff import open_handoff_service
-
-
-def _make_dir_link(link: Path, target: Path) -> None:
-    if os.name == "nt":
-        proc = subprocess.run(
-            ["cmd", "/c", "mklink", "/J", str(link), str(target)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert proc.returncode == 0, proc.stderr
-    else:
-        os.symlink(target, link)
+from tests.support import make_dir_link as _make_dir_link
 
 
 def _dead_pid() -> int:
@@ -268,24 +256,33 @@ class CoreHardeningSafetyTests(unittest.TestCase):
             lock_path.unlink()
             held = WorkspaceLock(lock_path, timeout_seconds=0.0)
             held.acquire()
-            opened, done = threading.Event(), threading.Event()
+            opened, done, retries = threading.Event(), threading.Event(), 0
 
             def brief_reader() -> None:
                 with lock_path.open("rb", buffering=0):
                     opened.set()
                     done.wait(timeout=10.0)
 
+            def close_on_retry(_seconds: float) -> None:
+                nonlocal retries
+                retries += 1
+                done.set()
+                reader.join(timeout=10.0)
+
             reader = threading.Thread(target=brief_reader)
             reader.start()
             try:
                 self.assertTrue(opened.wait(timeout=10.0))
-                held.release()
+                with mock.patch("sk8r.core.safewrite.lock.time.sleep", side_effect=close_on_retry):
+                    held.release()
             finally:
                 done.set()
                 reader.join(timeout=10.0)
+            if os.name == "nt":
+                self.assertEqual(retries, 1)
+                self.assertFalse(lock_path.exists())
             with WorkspaceLock(lock_path, timeout_seconds=0.0):
                 pass
-
             project = Project(root, state_dir=state)
             self.assertFalse(hasattr(project, "handoffs"))
             svc = open_handoff_service(project)

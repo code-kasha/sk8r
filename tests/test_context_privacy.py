@@ -174,6 +174,7 @@ class ContextPrivacyTests(unittest.TestCase):
                 self.assertEqual((brief.log.available, brief.log.log_exists), (False, None))
                 self.assertEqual((brief.project.plan_path, brief.project.log_path), ("[redacted]", "[redacted]"))
                 self.assertFalse(brief.health.is_healthy)
+                self.assertIn("records.private_path", {f.code for f in brief.health.findings})
                 self.assertTrue(all(s not in dumped for s in ("ALIAS_SECRET_ENV", "ALIAS_SECRET_JSON", alias)))
 
         root, state = self.base / "win-alias", self.base / "win-alias-state"
