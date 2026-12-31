@@ -48,6 +48,9 @@ ruff check src tests .github/scripts
 pyright
 ```
 
+The test helper disables automatic Git maintenance for the template commit only.
+Otherwise Git can remove `maintenance.lock` while a test copies the repository.
+
 ## Using sk8r in another project
 
 `sk8r docs read using/start.md` takes a person from download to ready, one step at a time. `sk8r docs list` shows

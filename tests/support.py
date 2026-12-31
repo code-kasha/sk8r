@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Claude Opus 5.6, GPT-6.3 Astra
+Reviewed by: Claude Opus 5.6, GPT-6.3 Astra, Gemini 4 Neon
 Date: 2026-12-31
 Docs: src/sk8r/docs/INDEX.md
 
@@ -111,7 +111,8 @@ def copy_repo(
             target.write_bytes(data)
         if commit and encoded:
             git_run(tpl, "add", "-A", config=extra_config)
-            git_run(tpl, "commit", "-q", "-m", commit_message, config=extra_config)
+            config = (*extra_config, ("maintenance.auto", "false"))
+            git_run(tpl, "commit", "-q", "-m", commit_message, config=config)
         _TEMPLATES[key] = tpl
         template = tpl
     shutil.copytree(template, dest, dirs_exist_ok=True)
