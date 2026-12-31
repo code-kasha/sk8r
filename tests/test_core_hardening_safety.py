@@ -259,31 +259,30 @@ class CoreHardeningSafetyTests(unittest.TestCase):
             with WorkspaceLock(lock_path, timeout_seconds=0.0):
                 self.assertEqual(inspect_lock_file(lock_path)["pid"], os.getpid())
             self.assertEqual(inspect_lock_file(lock_path)["state"], "absent")
-            self.assertEqual(
-                [f for f in Doctor(root, state_dir=state).run(quick=True).tidy if f.code == "state.lock_present"],
-                [],
-            )
-
+            tidy_locks = [f for f in Doctor(root, state_dir=state).run(quick=True).tidy if f.code == "state.lock_present"]
+            self.assertEqual(tidy_locks, [])
             lock_path.write_text("not-valid-lock-data", encoding="utf-8")
             self.assertEqual(inspect_lock_file(lock_path)["state"], "malformed")
             lock_path.write_text(json.dumps({"pid": 10**40, "time_ns": 10**400}), encoding="utf-8")
             self.assertEqual(inspect_lock_file(lock_path)["state"], "malformed")
             lock_path.unlink()
-
             held = WorkspaceLock(lock_path, timeout_seconds=0.0)
             held.acquire()
-            opened = threading.Event()
+            opened, done = threading.Event(), threading.Event()
 
             def brief_reader() -> None:
                 with lock_path.open("rb", buffering=0):
                     opened.set()
-                    time.sleep(0.03)
+                    done.wait(timeout=10.0)
 
             reader = threading.Thread(target=brief_reader)
             reader.start()
-            self.assertTrue(opened.wait(timeout=2.0))
-            held.release()
-            reader.join(timeout=2.0)
+            try:
+                self.assertTrue(opened.wait(timeout=10.0))
+                held.release()
+            finally:
+                done.set()
+                reader.join(timeout=10.0)
             with WorkspaceLock(lock_path, timeout_seconds=0.0):
                 pass
 

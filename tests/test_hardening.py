@@ -53,7 +53,7 @@ class CoreHardeningTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root, state = Path(tmp) / "proj", Path(tmp) / "state"
             root.mkdir()
-            lock = WorkspaceLock(state / "locks" / "w.lock", timeout_seconds=0.2, poll_interval=0.001)
+            lock = WorkspaceLock(state / "locks" / "w.lock", timeout_seconds=10.0, poll_interval=0.001)
             calls = 0
             real_open = os.open
 

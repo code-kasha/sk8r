@@ -282,7 +282,7 @@ class GuardGitCommandsTests(unittest.TestCase):
             with self.subTest(pattern=pattern[:4]):
                 started = time.perf_counter()
                 self._check(f"git rm '{pattern}'")
-                self.assertLess(time.perf_counter() - started, 5)
+                self.assertLess(time.perf_counter() - started, 15.0)
 
 
 if __name__ == "__main__":

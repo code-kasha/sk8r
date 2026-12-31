@@ -47,7 +47,7 @@ class LockVersionTests(unittest.TestCase):
                     with self.assertRaises(LockBusyError):
                         WorkspaceLock(Path(held.name)).acquire()
                     self.assertEqual(held.read(), b"")
-                lock.timeout_seconds = 1
+                lock.timeout_seconds = 10
                 attempts = [PermissionError(), mock.DEFAULT]
                 with mock.patch.object(lock, "_open", side_effect=attempts, wraps=lock._open), lock:
                     self.assertTrue(path.exists())

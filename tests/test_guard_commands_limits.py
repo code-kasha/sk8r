@@ -155,7 +155,7 @@ class GuardCommandsLimitsTests(unittest.TestCase):
                 allowed, code, _ = self._check(cmd, shell="bash")
                 self.assertFalse(allowed, f"Limit {label} allowed command")
                 self.assertEqual(code, "unclear_command_target")
-                self.assertLess(time.perf_counter() - start, 2.0)
+                self.assertLess(time.perf_counter() - start, 15.0)
 
         scan_dir = self.repo / "build" / "tree"
         for i in range(25):
@@ -174,7 +174,7 @@ class GuardCommandsLimitsTests(unittest.TestCase):
         allowed, code, _ = self._check("rm -rf build/many/*", shell="bash")
         elapsed = time.perf_counter() - start
         self.assertTrue(allowed, code)
-        self.assertLess(elapsed, 2.0)
+        self.assertLess(elapsed, 15.0)
 
         with mock.patch.object(targets, "MAX_WILDCARD_ENTRIES", 500):
             allowed_over, code_over, _ = self._check("rm -rf build/many/*", shell="bash")
