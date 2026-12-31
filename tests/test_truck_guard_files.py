@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -26,7 +27,7 @@ from sk8r.trucks.codex import config as codex
 from sk8r.trucks.codex.hook import main as codex_main
 from sk8r.trucks.opencode import config as opencode
 from sk8r.trucks.opencode.hook import main as opencode_main
-from sk8r.trucks.shared.protected_files import GUARD_FILES
+from sk8r.trucks.shared.protected_files import GUARD_FILES, is_guard_path
 
 _MODEL = "test-model"
 _POLICY = f"""schema_version = 1
@@ -61,16 +62,29 @@ def _ask(main: Callable[..., int], payload: dict[str, Any]) -> str:
 
 
 class TruckGuardFileTests(unittest.TestCase):
+    _tpl_dir: tempfile.TemporaryDirectory[str]
+    _repo_tpl: Path
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._tpl_dir = tempfile.TemporaryDirectory()
+        cls._repo_tpl = Path(cls._tpl_dir.name).resolve() / "proj"
+        cls._repo_tpl.mkdir()
+        _git(cls._repo_tpl, "init")
+        (cls._repo_tpl / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
+        (cls._repo_tpl / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
+        _git(cls._repo_tpl, "add", ".")
+        _git(cls._repo_tpl, "commit", "-m", "init")
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._tpl_dir.cleanup()
+
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve() / "proj"
-        self.root.mkdir()
-        _git(self.root, "init")
-        (self.root / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
-        (self.root / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")
-        _git(self.root, "add", ".")
-        _git(self.root, "commit", "-m", "init")
+        shutil.copytree(self._repo_tpl, self.root)
         environment = mock.patch.dict(os.environ)
         environment.start()
         self.addCleanup(environment.stop)
@@ -120,6 +134,16 @@ class TruckGuardFileTests(unittest.TestCase):
             "packages/app/opencode.json",
         )
         for relative in (*GUARD_FILES, *extra):
+            with self.subTest(guard_path=relative):
+                self.assertTrue(is_guard_path(relative))
+        for relative in (
+            claude.SETTINGS_PATH,
+            ".CLAUDE/Settings.json",
+            codex.HOOKS_PATH,
+            antigravity.PLUGIN_HOOKS_REL,
+            opencode.PLUGIN_PATH,
+            "packages/app/opencode.json",
+        ):
             with self.subTest(relative=relative):
                 self.assertEqual(set(self._decisions(relative).values()), {"deny"}, self._decisions(relative))
 
@@ -133,7 +157,7 @@ class TruckGuardFileTests(unittest.TestCase):
                 self.assertEqual(set(self._decisions(f"link-{number}.txt").values()), {"deny"})
 
     def test_other_files_beside_the_guard_files_stay_writable(self) -> None:
-        for relative in (
+        siblings = (
             "src/app.py",
             ".claude/commands/build.md",
             ".claude/skills/mine/SKILL.md",
@@ -141,7 +165,11 @@ class TruckGuardFileTests(unittest.TestCase):
             ".agents/plugins/mine/plugin.json",
             ".opencode/skills/mine/SKILL.md",
             ".codexrc",
-        ):
+        )
+        for relative in siblings:
+            with self.subTest(guard_path=relative):
+                self.assertFalse(is_guard_path(relative))
+        for relative in ("src/app.py", ".claude/skills/mine/SKILL.md", ".opencode/skills/mine/SKILL.md"):
             with self.subTest(relative=relative):
                 self.assertEqual(set(self._decisions(relative).values()), {"allow"}, self._decisions(relative))
 

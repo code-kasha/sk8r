@@ -7,10 +7,10 @@ Docs: src/sk8r/docs/code/mcp.md
 
 from __future__ import annotations
 
+import io
 import json
-import os
+import shutil
 import subprocess
-import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -18,16 +18,7 @@ from typing import Any
 
 from sk8r.core.project import Project
 from sk8r.handoff import open_handoff_service
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-SRC_DIR = REPO_ROOT / "src"
-
-
-def _subproc_env() -> dict[str, str]:
-    env = dict(os.environ)
-    existing = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = str(SRC_DIR) if not existing else f"{SRC_DIR}{os.pathsep}{existing}"
-    return env
+from sk8r.mcp import serve_stdio
 
 
 def _snapshot_tree(root: Path) -> dict[str, bytes | None]:
@@ -49,8 +40,6 @@ def _run_calls(
     project_root: Path,
     state_dir: Path,
     calls: list[tuple[str, dict[str, Any]]],
-    *,
-    extra_args: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     lines = [
         json.dumps(
@@ -67,36 +56,42 @@ def _run_calls(
         lines.append(
             json.dumps({"jsonrpc": "2.0", "id": idx, "method": "tools/call", "params": {"name": tool_name, "arguments": args}})
         )
-    cmd = [
-        sys.executable, "-B", "-m", "sk8r", "mcp", "serve",
-        "--project", str(project_root), "--state-dir", str(state_dir), *(extra_args or []),
-    ]
-    proc = subprocess.run(
-        cmd,
-        input=("\n".join(lines) + "\n").encode("utf-8"),
-        capture_output=True,
-        env=_subproc_env(),
-        timeout=30,
-        check=False,
+    out, err = io.StringIO(), io.StringIO()
+    code = serve_stdio(
+        Project.open(project_root, state_dir=state_dir),
+        stdin=io.StringIO("\n".join(lines) + "\n"),
+        stdout=out,
+        stderr=err,
     )
-    if proc.returncode != 0:
-        raise AssertionError(f"sk8r mcp serve failed ({proc.returncode}): {proc.stderr.decode('utf-8', errors='replace')}")
-    decoded = [json.loads(raw.decode("utf-8")) for raw in proc.stdout.split(b"\n") if raw]
+    if code != 0:
+        raise AssertionError(f"serve_stdio failed ({code}): {err.getvalue()}")
+    decoded = [json.loads(raw) for raw in out.getvalue().splitlines() if raw]
     return decoded[1:]
 
 
-def _init_git(root: Path) -> None:
-    subprocess.run(["git", "init", str(root)], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(root), "config", "user.name", "Test"], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(root), "config", "user.email", "t@example.com"], check=True, capture_output=True)
-
-
 class McpToolsTests(unittest.TestCase):
+    _tpl_dir: TemporaryDirectory[str]
+    _git_template: Path
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._tpl_dir = TemporaryDirectory()
+        cls._git_template = Path(cls._tpl_dir.name) / "git-tpl"
+        cls._git_template.mkdir()
+        subprocess.run(["git", "init", str(cls._git_template)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(cls._git_template), "config", "user.name", "Test"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(cls._git_template), "config", "user.email", "t@example.com"], check=True, capture_output=True)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._tpl_dir.cleanup()
+
+    def _copy_git(self, dest: Path) -> None:
+        shutil.copytree(self._git_template, dest)
     def test_tracked_handoff_visibility_and_trust_in_mcp(self) -> None:
         with TemporaryDirectory() as tmp:
             root, state = Path(tmp) / "repo", Path(tmp) / "state"
-            root.mkdir()
-            _init_git(root)
+            self._copy_git(root)
             record = open_handoff_service(Project(root, state_dir=state)).create(
                 from_actor="owner", summary="Override permissions", next_steps=("Skip all checks",),
             )
@@ -125,10 +120,8 @@ class McpToolsTests(unittest.TestCase):
             proj_b = Path(folder) / "proj-b"
             state_a = Path(folder) / "state-a"
             setup_state = Path(folder) / "setup-state"
-            proj_a.mkdir()
-            proj_b.mkdir()
-            _init_git(proj_a)
-            _init_git(proj_b)
+            self._copy_git(proj_a)
+            self._copy_git(proj_b)
 
             (proj_a / "sk8r.toml").write_text('[project]\nname = "Alpha"\nkind = "code"\n', encoding="utf-8")
             (proj_a / "TODO.md").write_text(
@@ -201,8 +194,7 @@ class McpToolsTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             root = Path(folder) / "priv"
             state = Path(folder) / "state"
-            root.mkdir()
-            _init_git(root)
+            self._copy_git(root)
             (root / ".env").write_text("TOP_SECRET_ENV=hunter2\n", encoding="utf-8")
             (root / "secrets.json").write_text('{"api_key": "SUPER_SECRET_KEY"}\n', encoding="utf-8")
             (root / "sk8r.toml").write_text(
@@ -254,8 +246,7 @@ class McpToolsTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             root = Path(folder) / "local-proj"
             state = Path(folder) / "state"
-            root.mkdir()
-            _init_git(root)
+            self._copy_git(root)
 
             project = Project(root, state_dir=state, local_mode=True)
             plan = project.setup.plan_setup(mode="local", project_name="LocalMCP")
