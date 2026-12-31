@@ -1,8 +1,12 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Claude Opus 5.6
+Reviewed by: Claude Opus 5.6, GPT-6.3 Astra
 Date: 2026-12-31
 Docs: src/sk8r/docs/INDEX.md
+
+Shared helpers for prepared Git test repositories, directory links, and
+in-process parsing CPU budgets (assert_cpu_budget measures only parsing work in
+this process, not full hook startup or runtime).
 """
 
 from __future__ import annotations
@@ -38,6 +42,7 @@ _TemplateKey = tuple[
     bool,
 ]
 _TEMPLATES: dict[_TemplateKey, Path] = {}
+_TEMPLATE_DIRS: list[tempfile.TemporaryDirectory[str]] = []
 
 
 def git_run(
@@ -86,8 +91,10 @@ def copy_repo(
     )
     template = _TEMPLATES.get(key)
     if template is None:
-        tpl = Path(tempfile.mkdtemp(prefix="sk8r-tpl-")).resolve()
-        atexit.register(shutil.rmtree, tpl, True)
+        temp_dir = tempfile.TemporaryDirectory(prefix="sk8r-tpl-")
+        _TEMPLATE_DIRS.append(temp_dir)
+        atexit.register(temp_dir.cleanup)
+        tpl = Path(temp_dir.name).resolve()
         init_args = ("init", "-q", "-b", branch) if branch else ("init", "-q")
         git_run(tpl, *init_args, config=extra_config)
         if configure_user:
