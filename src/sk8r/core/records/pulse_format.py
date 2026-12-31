@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (High)
-Date: 2026-12-24
+Date: 2026-12-29
 Docs: src/sk8r/docs/code/core/records.md
 """
 
@@ -17,6 +17,18 @@ _ONEOFF_ID_RE = re.compile(r"^(o[1-9][0-9]*)\b(?::|\s+)?(.*)$")
 _TASK_REF_RE = re.compile(r"\b((?=[A-Za-z0-9._-]*\d)[A-Za-z][A-Za-z0-9._-]*)\b")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+_FIELD_RE = re.compile(
+    r"^(?:- )?(?:(?P<plain>next|in progress):"
+    r"|(?P<mark>\*\*|__)(?P<bold>next|in progress)(?::(?P=mark)|(?P=mark):|(?P=mark)$))\s*(?P<value>.*)$",
+    re.IGNORECASE,
+)
+
+
+def _pulse_field(stripped: str) -> tuple[str, str] | None:
+    match = _FIELD_RE.match(stripped)
+    if match is None:
+        return None
+    return (match["plain"] or match["bold"]).lower(), match["value"].strip()
 
 
 def is_utf8_text(raw: bytes, *, complete: bool) -> bool:
@@ -80,13 +92,12 @@ def parse_pulse_block(text: str) -> tuple[bool, tuple[str, ...], str | None, tup
             if "-->" not in stripped:
                 in_html_comment = True
             continue
-        lowered = stripped.lower()
-        if lowered.startswith(("- next:", "next:")):
-            value = stripped.split(":", 1)[1].strip()
-            next_step = value or None
+        field = _pulse_field(stripped)
+        if field is not None and field[0] == "next":
+            next_step = field[1] or None
             continue
-        if lowered.startswith(("- in progress:", "in progress:")):
-            inline = stripped.split(":", 1)[1].strip()
+        if field is not None:
+            inline = field[1]
             if inline and inline.lower() not in ("none", "nothing", "nothing in progress"):
                 in_progress.append(inline)
             continue
@@ -115,10 +126,7 @@ def extract_preserved_pulse_lines(section_lines: list[str]) -> tuple[str, ...]:
             if "-->" not in stripped:
                 in_html_comment = True
             continue
-        lowered = stripped.lower()
-        if lowered.startswith(("- next:", "next:", "- in progress:", "in progress:")):
-            continue
-        if stripped.startswith("- "):
+        if _pulse_field(stripped) is not None or stripped.startswith("- "):
             continue
         preserved.append(raw_line.rstrip("\r\n"))
     return tuple(preserved)

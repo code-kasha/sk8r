@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-24
+Date: 2026-12-29
 Docs: src/sk8r/docs/code/core/settings.md
 """
 
@@ -104,6 +104,24 @@ class SettingsAndRecordsTests(unittest.TestCase):
 
         restarted = records.read_pulse(chat_id="c1", new_chat=True)
         self.assertEqual(len(restarted.visible_warnings), 1)
+
+    def test_bold_labels_and_the_older_pulse_layout_are_read_and_replaced(self) -> None:
+        plan = self.root / "TODO.md"
+        records = RecordsStore(self.root, state_dir=self.state)
+        for body, items, step in (
+            ("**In progress**\n\n- nothing claimed\n\n**Next:** Pick a name\n", (), "Pick a name"),
+            ("- **In progress:**\n  - A1: Draft\n- **Next**: Send: it\n", ("A1: Draft",), "Send: it"),
+            ("- In progress: A1\n- __next:__ Send it\n", ("A1",), "Send it"),
+            ("- **Next** week's draft\n- Next:\n", ("**Next** week's draft",), None),
+        ):
+            with self.subTest(body=body):
+                plan.write_text(f"# Plan\n\n## Pulse\n\n{body}\n## Tasks\n", encoding="utf-8")
+                pulse = records.read_pulse()
+                self.assertEqual((pulse.in_progress, pulse.next_step), (items, step))
+                records.update_pulse(next_step="Done differently")
+                self.assertEqual(records.read_pulse().next_step, "Done differently")
+                self.assertEqual(records.read_pulse().in_progress, items)
+                self.assertEqual(plan.read_text(encoding="utf-8").lower().count("next:"), 1)
 
     def test_unreadable_plan_is_not_called_a_missing_pulse(self) -> None:
         records = RecordsStore(self.root, state_dir=self.state, catalogue=self.catalogue)

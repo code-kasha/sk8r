@@ -49,7 +49,7 @@ with TemporaryDirectory() as folder:
 | `PulseState.format_line` | `models.py` | REC-D1, Q1 |
 | `LogEntry` | `models.py` | REC-D1, REC-D3 |
 | `is_utf8_text` | `pulse_format.py` | REC-D1, REC-D2 |
-| `parse_pulse_block` | `pulse_format.py` | REC-D1, Q2 |
+| `parse_pulse_block` | `pulse_format.py` | REC-D1, Q2, Q6 |
 | `extract_preserved_pulse_lines` | `pulse_format.py` | REC-D1, Q2 |
 | `render_pulse_section` | `pulse_format.py` | REC-D1, REC-D2 |
 | `parse_task_statuses` | `pulse_format.py` | REC-D1, REC-D2 |
@@ -71,7 +71,7 @@ with TemporaryDirectory() as folder:
 
 - **Where:** `models.py`, `pulse_format.py`.
 - **Problem:** Plan and log files are hand-editable Markdown that may come from untrusted repositories or carry terminal escape codes and bidi override characters.
-- **Chosen design:** Keep `models.py` and `pulse_format.py` 100% pure with no disk access. `sanitize_display_text()` strips ANSI CSI/OSC escapes, Unicode bidi/zero-width characters (`U+200B..U+200F`, `U+202A..U+202E`, `U+2060..U+2069`, `U+FEFF`), and C0/C1/DEL control characters (converting `\t` to `" "`). `[Intent]` `[Tested: test_hand_edited_pulse_warns_once_sanitizes_and_never_blocks_commits]`
+- **Chosen design:** Keep `models.py` and `pulse_format.py` 100% pure with no disk access. `sanitize_display_text()` strips 7-bit and 8-bit C1 ANSI CSI/OSC/DCS/SOS/PM/APC escapes (including colon CSI parameters `0x30..0x3F` and `\x9c` ST), Unicode bidi/zero-width characters (`U+061C`, `U+200B..U+200F`, `U+202A..U+202E`, `U+2060..U+2069`, `U+FEFF`), and C0/C1/DEL control characters, converting `\t`, `\r\n`, `\r`, `\n`, and Unicode line/paragraph separators (`U+2028`, `U+2029`) to `" "`. `[Intent]` `[Tested: test_hand_edited_pulse_warns_once_sanitizes_and_never_blocks_commits]`
 - **Limits & failure modes:** Fenced code blocks (` ``` ` / `~~~`) are skipped when locating `## Pulse` and task checkboxes; `update_pulse_action()` preserves UTF-8 BOM, CRLF/LF endings, and non-bullet comment/note lines inside the Pulse block (custom `- ` bullet lines inside `## Pulse` are still treated as Pulse items rather than preserved prose). `[Tested: test_records_fenced_pulse_bom_crlf_comments_and_notice_isolation]`
 
 ### REC-D2: Bounded Pulse reads, non-blocking consistency warnings, and per-chat notice deduplication
@@ -92,8 +92,9 @@ with TemporaryDirectory() as folder:
 
 | ID | Symbol | Quirk | Why |
 | --- | --- | --- | --- |
-| Q1 | `sanitize_display_text` | Strips ANSI CSI/OSC, bidi/zero-width, and control chars; `PulseState.format_line()` calls it defensively | Prevents terminal injection and Trojan-Source bidi spoofing from hand-edited plans |
+| Q1 | `sanitize_display_text` | Strips 7-bit/C1 CSI/OSC/DCS/SOS/PM/APC (full `0x30..0x3F` CSI params), bidi/zero-width (including `U+061C`), and control chars (turning tabs and line breaks into spaces); `PulseState.format_line()` calls it defensively | Prevents terminal injection, C1 hidden payloads, line-break spoofing, and Trojan-Source bidi spoofing from hand-edited plans |
 | Q2 | `parse_pulse_block` | Ends `## Pulse` at the next visible `#` or `##` heading and skips HTML comments, including comments spanning several lines, and empty placeholders | Commented-out headings and bullets stay out of Pulse discovery |
 | Q3 | `collect_pulse_warnings` | Matches task IDs containing at least one digit against `parse_task_statuses()`, stopping at the first finished task per field | A reference like `T2` can trigger a warning. A word like `Add` in a plain-English checkbox cannot serve as a task ID. |
 | Q4 | `read_pulse_action` | Writes `state_dir/pulse_notices.json` through `SafeFileWriter(..., local_state=True)` and clears `chat_id` when warnings clear | Remembers seen warning signatures across restarts without touching project files |
 | Q5 | `read_log_tail_action` | Drops the first line whenever `position > 0` after reverse-seeking `max_bytes`, and splits with `split("|", 3)` | Avoids returning a truncated mid-line slice and keeps `|` characters inside `message` intact |
+| Q6 | `parse_pulse_block` | Reads `Next` and `In progress` labels in plain or bold text, and a bold label alone on its line without a colon. `update_pulse_action` replaces them with the plain layout. | People write these labels in bold too, as `**In progress**` and `**Next:**`. Before, such plans showed no next step. [Tested: test_bold_labels_and_the_older_pulse_layout_are_read_and_replaced] |

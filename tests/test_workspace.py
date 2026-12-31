@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon, GPT-6.3 Astra
+Written by: Gemini 4 Neon, GPT-6.3 Astra, Claude Opus 5.6
 Reviewed by: Gemini Carbon (High), Claude Sonnet 5.6, Gemini Helium (High), Gemini Helium (High), Claude Sonnet 5.6
-Date: 2026-12-27
+Date: 2026-12-29
 Docs: src/sk8r/docs/code/workspace.md
 """
 
@@ -62,7 +62,11 @@ class WorkspaceStatusTests(unittest.TestCase):
             config = root / "sk8r.toml"
             opt_in = "[project]\nshare_handoffs = true\n"
             config.write_text(opt_in + "unknown_bad_key = 123\n", encoding="utf-8")
-            self.assertEqual(inspect_workspace_status(ws).projects[0].open_handoffs, 0)
+            (root / "TODO.md").write_text("## Pulse\n\n- Next: PRIVATE fallback\n", encoding="utf-8")
+            status = inspect_workspace_status(ws).projects[0]
+            self.assertEqual(status.open_handoffs, 0)
+            self.assertIsNone(status.next_step)
+            self.assertIn("Invalid settings", status.error or "")
             config.write_text(opt_in, encoding="utf-8")
             self.assertEqual(inspect_workspace_status(ws).projects[0].open_handoffs, 1)
 
@@ -162,34 +166,18 @@ class WorkspaceStatusTests(unittest.TestCase):
             _init_git_repo(alpha)
             (alpha / "dirty.txt").write_text("untracked\n", encoding="utf-8")
             beta.mkdir(parents=True)
+            (beta / "sk8r.toml").write_text('[project]\nhandoffs = "PRIVATE_folder"\n', encoding="utf-8")
+            (beta / "PRIVATE_folder").touch()
 
             handoff_svc = HandoffService(MarkdownHandoffStorage(alpha, state_dir=Path(tmp) / "state"))
             handoff_svc.create(from_actor="gemini-4-neon", summary="Open work on alpha")
 
             manifest_text = (
-                "schema_version = 1\n\n"
-                "[workspace]\n"
-                'id = "demo"\n'
-                'name = "Demo Workspace"\n'
-                'host = "demo-host"\n\n'
-                "[projects.alpha]\n"
-                'name = "alpha"\n'
-                'kind = "code"\n'
-                'path = "repos/alpha"\n'
-                'state = "active"\n'
-                'note = "public repo"\n\n'
-                "[projects.secret]\n"
-                'name = "secret-proj"\n'
-                'kind = "code"\n'
-                'path = "repos/beta"\n'
-                'state = "active"\n'
-                'note = "private: top-secret-details-must-never-leak"\n\n'
-                "[projects.gone]\n"
-                'name = "gone"\n'
-                'kind = "general"\n'
-                'path = "repos/missing"\n'
-                'state = "parked"\n'
-                'note = ""\n'
+                'schema_version = 1\n\n'
+                '[workspace]\nid = "demo"\nname = "Demo Workspace"\nhost = "demo-host"\n\n'
+                '[projects.alpha]\nname = "alpha"\nkind = "code"\npath = "repos/alpha"\nstate = "active"\nnote = "public repo"\n\n'
+                '[projects.secret]\nname = "secret-proj"\nkind = "code"\npath = "repos/beta"\nstate = "active"\nnote = "private: top-secret-details-must-never-leak"\n\n'
+                '[projects.gone]\nname = "gone"\nkind = "general"\npath = "repos/missing"\nstate = "parked"\nnote = ""\n'
             )
             (ws / ".workspace" / "workspace.toml").write_text(manifest_text, encoding="utf-8")
 
@@ -216,6 +204,8 @@ class WorkspaceStatusTests(unittest.TestCase):
             code, out, err = _run_cli(["status", "--workspace", str(ws), "--json"])
             self.assertEqual(code, EXIT_OK, err)
             self.assertNotIn("top-secret-details-must-never-leak", out)
+            self.assertIn("Private project inspection failed", out)
+            self.assertNotIn("PRIVATE_folder", out + err)
             payload = json.loads(out)
             self.assertEqual(payload["workspace_id"], "demo")
             self.assertEqual(len(payload["projects"]), 3)
@@ -225,9 +215,50 @@ class WorkspaceStatusTests(unittest.TestCase):
             self.assertIn("Demo Workspace [demo] (demo-host)", out)
             self.assertIn("alpha [active, code]: main (dirty)", out)
             self.assertNotIn("top-secret-details-must-never-leak", out)
+            self.assertIn("Private project inspection failed", out)
+            self.assertNotIn("PRIVATE_folder", out + err)
 
             code, _, _ = _run_cli(["--ext", "demo", "status", "--workspace", str(ws)])
             self.assertEqual(code, EXIT_USAGE)
+
+    def test_workspace_shows_local_next_steps_and_counts_without_sharing_them(self) -> None:
+        with TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            (ws / ".workspace").mkdir()
+            manifest = 'schema_version = 1\n[workspace]\nid = "ws"\nname = "Demo"\n'
+            for name, note in (("mine", ""), ("team", ""), ("secret", "private: x")):
+                _init_git_repo(ws / name)
+                manifest += f'[projects.{name}]\nname = "{name}"\npath = "{name}"\nnote = "{note}"\n'
+            (ws / ".workspace/workspace.toml").write_text(manifest, encoding="utf-8")
+            (ws / "team/TODO.md").write_text("# Plan\n\n## Pulse\n\n- Next: Shared step\n", encoding="utf-8")
+            for name in ("mine", "secret"):
+                args = ["--project", str(ws / name)]
+                for command in (
+                    ["setup", "apply", "--mode", "local", "--yes"],
+                    ["pulse", "set", "--next", f"Hidden {name} step"],
+                    ["handoff", "write", "--from", "a", "--summary", f"Hidden {name} note"],
+                ):
+                    code, _, error = _run_cli([*args, *command])
+                    self.assertEqual(code, EXIT_OK, error)
+            before = sorted(str(p) for p in ws.rglob("*"))
+            by_key = {p.key: p for p in inspect_workspace_status(ws).projects}
+            self.assertEqual(sorted(str(p) for p in ws.rglob("*")), before)
+            mine, team, secret = by_key["mine"], by_key["team"], by_key["secret"]
+            self.assertEqual((mine.records_mode, mine.next_step), ("local", "Hidden mine step"))
+            self.assertEqual((mine.open_handoffs, mine.local_handoffs, mine.is_clean), (0, 1, True))
+            self.assertEqual((team.records_mode, team.next_step, team.local_handoffs), ("project", "Shared step", 0))
+            self.assertEqual((secret.next_step, secret.local_handoffs), (None, 1))
+            code, out, error = _run_cli(["status", "--workspace", str(ws)])
+            self.assertEqual(code, EXIT_OK, error)
+            self.assertIn("main (clean) · local handoffs=1\n  next (local): Hidden mine step\n", out)
+            self.assertIn("  next: Shared step\n", out)
+            self.assertNotIn("Hidden secret", out)
+            with mock.patch("sk8r.workspace.inspect.collect_handoffs", side_effect=OSError("PRIVATE_local")):
+                for flags in ([], ["--json"]):
+                    code, out, err = _run_cli(["status", "--workspace", str(ws), *flags])
+                    self.assertEqual(code, EXIT_OK)
+                    self.assertIn("Private project inspection failed", out)
+                    self.assertNotIn("PRIVATE_local", out + err)
 
     def test_workspace_rejects_path_escape_and_bad_schema(self) -> None:
         with TemporaryDirectory() as tmp:

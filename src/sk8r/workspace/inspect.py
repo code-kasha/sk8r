@@ -1,17 +1,23 @@
 """
-Written by: Gemini 4 Neon, GPT-6.3 Astra
+Written by: Gemini 4 Neon, GPT-6.3 Astra, Claude Opus 5.6
 Reviewed by: Gemini Carbon (High), Claude Sonnet 5.6, Gemini Helium (High), Gemini Helium (High), Claude Sonnet 5.6
-Date: 2026-12-27
+Date: 2026-12-29
 Docs: src/sk8r/docs/code/workspace.md
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
+from sk8r.context.handoffs import collect_handoffs
+from sk8r.context.models import ContextOmission, ContextOptions
+from sk8r.context.records import collect_pulse
+from sk8r.core.doctor.private_names import PrivacyRules, privacy_rules
 from sk8r.core.errors import GitError, NotAGitRepositoryError, Sk8rError
 from sk8r.core.git import CoreGit
 from sk8r.core.paths import inspect_link_state, resolve_project_path
+from sk8r.core.project import Project
 from sk8r.core.settings import SettingsStore
 from sk8r.handoff.adapters.markdown import DEFAULT_HANDOFFS_REL, MarkdownHandoffStorage
 from sk8r.workspace.manifest import load_workspace_manifest
@@ -20,6 +26,55 @@ from sk8r.workspace.models import (
     WorkspaceProjectStatus,
     WorkspaceStatusReport,
 )
+
+
+@dataclass(frozen=True)
+class _ActiveRecords:
+    mode: str = "project"
+    next_step: str | None = None
+    local_handoffs: int = 0
+    error: str | None = None
+
+
+def _read_active_records(project_dir: Path, *, is_private: bool) -> _ActiveRecords:
+    try:
+        project = Project.open(project_dir)
+        loaded, mode, findings = project.inspect_settings()
+        if loaded is None or any(f.group == "broken" for f in findings):
+            summary = next((f.summary for f in findings if f.group == "broken"), "Check sk8r.toml.")
+            return _ActiveRecords(mode=mode, error=f"Invalid settings. {summary}")
+    except (OSError, Sk8rError):
+        return _ActiveRecords(error="Could not inspect project settings.")
+
+    options = ContextOptions(handoff_limit=0)
+    omissions: list[ContextOmission] = []
+    next_step: str | None = None
+    if not is_private:
+        rules = (
+            PrivacyRules()
+            if project.local_mode
+            else privacy_rules(project.project_root, project.state_dir)
+        )
+        next_step = collect_pulse(
+            project, str(loaded.get("project", "plan")), options, omissions, rules=rules
+        ).next_step
+    local_handoffs = 0
+    if project.local_mode:
+        brief = collect_handoffs(
+            project,
+            str(loaded.get("project", "handoffs")),
+            False,
+            options,
+            omissions,
+            rules=PrivacyRules(share_handoffs=True),
+        )
+        local_handoffs = brief.open_count or 0
+    return _ActiveRecords(
+        mode="local" if project.local_mode else "project",
+        next_step=next_step,
+        local_handoffs=local_handoffs,
+        error=next((item.detail for item in omissions if item.reason == "error"), None),
+    )
 
 
 def _handoff_settings(project_dir: Path) -> tuple[str, bool]:
@@ -73,7 +128,7 @@ def _inspect_project(
             open_handoffs=0,
             note=spec.note,
             is_private=spec.is_private,
-            error=str(exc),
+            error="Private project inspection failed." if spec.is_private else str(exc),
         )
     if not project_dir.is_dir():
         return WorkspaceProjectStatus(
@@ -112,9 +167,19 @@ def _inspect_project(
 
     try:
         open_handoffs = _count_open_handoffs_readonly(project_dir)
-    except Sk8rError as exc:
+    except (OSError, Sk8rError) as exc:
         open_handoffs = 0
         error = error or str(exc)
+
+    try:
+        records = _read_active_records(project_dir, is_private=spec.is_private)
+    except (OSError, Sk8rError):
+        records = _ActiveRecords(error="Could not inspect project records.")
+    error = records.error or error
+    if error and spec.is_private:
+        error = "Private project inspection failed."
+    elif records.error and records.mode == "local":
+        error = "Local records inspection failed."
 
     return WorkspaceProjectStatus(
         key=spec.key,
@@ -131,6 +196,9 @@ def _inspect_project(
         note=spec.note,
         is_private=spec.is_private,
         error=error,
+        records_mode=records.mode,
+        next_step=records.next_step,
+        local_handoffs=records.local_handoffs,
     )
 
 

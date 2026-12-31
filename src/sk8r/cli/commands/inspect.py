@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, Claude Opus 5.6
 Reviewed by: GPT-6.3 Astra, Gemini 4 Helium, Claude Opus 5.5
-Date: 2026-12-23
+Date: 2026-12-29
 Docs: src/sk8r/docs/code/cli.md
 """
 
@@ -69,6 +69,9 @@ def workspace_status_to_dict(report: WorkspaceStatusReport) -> dict[str, Any]:
                 "note": p.note,
                 "is_private": p.is_private,
                 "error": p.error,
+                "records_mode": p.records_mode,
+                "next_step": p.next_step,
+                "local_handoffs": p.local_handoffs,
             }
             for p in report.projects
         ],
@@ -98,10 +101,14 @@ def format_workspace_status_lines(report: WorkspaceStatusReport) -> list[str]:
             )
             git_part = f"{branch_label} ({clean_label})"
         handoff_part = f" · handoffs={item.open_handoffs}" if item.open_handoffs else ""
+        local_part = f" · local handoffs={item.local_handoffs}" if item.local_handoffs else ""
         err_part = f" · error={item.error}" if item.error else ""
         lines.append(
-            f"- {item.name} [{item.state}, {item.kind}]: {git_part}{handoff_part}{err_part}"
+            f"- {item.name} [{item.state}, {item.kind}]: {git_part}{handoff_part}{local_part}{err_part}"
         )
+        if item.next_step:
+            label = "next (local)" if item.records_mode == "local" else "next"
+            lines.append(f"  {label}: {item.next_step}")
     return lines
 
 
