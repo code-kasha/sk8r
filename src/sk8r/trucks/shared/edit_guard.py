@@ -1,7 +1,7 @@
 """
-Written by: Claude Opus 5.6, Gemini 4 Neon
-Reviewed by: Gemini Helium (High), Grok 4.5
-Date: 2026-12-25
+Written by: Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Grok 4.5, Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/shared.md
 """
 
@@ -13,8 +13,8 @@ from typing import Any, ClassVar, final
 
 from sk8r.core.errors import UnsafePathError
 from sk8r.trucks.shared.base import BaseTruck
-from sk8r.trucks.shared.events import Blocked, Event, is_list_of
-from sk8r.trucks.shared.writes import Refusal
+from sk8r.trucks.shared.events import Event, _GuardDiagnostic, is_list_of
+from sk8r.trucks.shared.explanations import Refusal, unsafe_target
 
 _NO_FILE = "could not identify the target file of this write."
 _NOT_ONE_FILE = "could not identify an unambiguous target file path for this write tool call."
@@ -22,7 +22,7 @@ _NOT_ONE_FILE = "could not identify an unambiguous target file path for this wri
 
 def _names(method: str, value: tuple[str, ...]) -> tuple[str, ...]:
     if not is_list_of(value, str):
-        raise Blocked(f"this truck has a mistake. `{method}()` has to return a list of text, such as (value,).")
+        raise _GuardDiagnostic(f"this truck has a mistake. `{method}()` has to return a list of text, such as (value,).")
     return tuple(value)
 
 
@@ -41,11 +41,6 @@ class EditGuard(BaseTruck):
     accepts_relative_paths: ClassVar[bool] = False
     stays_in_project: ClassVar[bool] = True
     one_file_per_edit: ClassVar[bool] = False
-    unsafe_target: ClassVar[str] = "unsafe write target. {reason}"
-    missing_model: ClassVar[tuple[str, str]] = (
-        "The AI tool did not report the active model.",
-        "Ask the user to update it or start a new session.",
-    )
     _needs: ClassVar[dict[str, Any]] = {"edit_tools": str}
 
     @abstractmethod
@@ -76,7 +71,7 @@ class EditGuard(BaseTruck):
         model_claim = mod.ModelClaim
         refuse_writes = mod.refuse_writes
 
-        no_target = Refusal(_NOT_ONE_FILE if self.one_file_per_edit else _NO_FILE)
+        no_target = Refusal(_NOT_ONE_FILE if self.one_file_per_edit else _NO_FILE, "Supply one explicit project path.", message_id="guard.unsafe_target")
         cwd = event.cwd if self.accepts_relative_paths else None
         try:
             paths = _names("edited_files", self.edited_files(event))
@@ -90,13 +85,12 @@ class EditGuard(BaseTruck):
                 for path in paths
             ]
         except (UnsafePathError, OSError) as error:
-            return Refusal(self.unsafe_target.format(reason=error))
+            return unsafe_target(error)
         targets = [target for target in found if target is not None]
         if self.one_file_per_edit and len({target.path for target in targets}) + found.count(None) != 1:
             return no_target
         claim = model_claim(
             _names("model_names", self.model_names(event)),
-            self.missing_model,
             is_auto=self.is_auto_model(event),
         )
         return refuse_writes(targets, claim, own_files=self._own_files())

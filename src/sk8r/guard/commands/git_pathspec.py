@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini Helium (High)
-Date: 2026-12-26
+Written by: Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-29
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -68,6 +68,13 @@ def _rel_posix(path: Path, base: Path) -> str | None:
             return None
 
 
+def _is_guard(path: Path, ctx: context.ProtectedContext) -> bool:
+    if ctx.is_guard_path is None or ctx.project_root is None:
+        return False
+    rel = _rel_posix(path, ctx.project_root)
+    return bool(rel and rel != "." and ctx.is_guard_path(rel))
+
+
 def check_git_pattern_in_cwd(
     pattern: str,
     raw: str,
@@ -97,20 +104,26 @@ def check_git_pattern_in_cwd(
     glob = GitGlob(pattern, pathname=is_glob, icase=is_icase or os.name == "nt")
     for prot in ctx.protected_files:
         if (rel := _rel_posix(prot, cwd)) and glob.matches(rel):
-            return stop_decision(f"`{raw}` matches owner-managed file `{prot.name}`.", raw)
+            rule = "guard_file" if _is_guard(prot, ctx) else "owner_managed"
+            return stop_decision(f"`{raw}` matches owner-managed file `{prot.name}`.", raw, rule=rule)
     for gd in ctx.git_dirs:
         if (rel := _rel_posix(gd, cwd)) and glob.matches(rel):
-            return stop_decision(f"`{raw}` matches the project's Git history.", raw)
+            return stop_decision(f"`{raw}` matches the project's Git history.", raw, rule="git_history")
     for holder in ctx.protected_holders:
         if (rel := _rel_posix(holder, cwd)) and rel != "." and glob.matches(rel):
-            return stop_decision(f"`{raw}` matches a folder holding protected sk8r files.", raw)
+            rule = (
+                "owner_managed"
+                if any(context.is_ancestor(holder, p) and not _is_guard(p, ctx) for p in ctx.protected_files)
+                else "guard_file"
+            )
+            return stop_decision(f"`{raw}` matches a folder holding protected sk8r files.", raw, rule=rule)
     if (
         ctx.is_guard_path is not None
         and ctx.project_root is not None
         and context.same_path(cwd, ctx.project_root)
         and ctx.is_guard_path(pattern)
     ):
-        return stop_decision(f"`{raw}` targets a file that can switch off a sk8r guard.", raw)
+        return stop_decision(f"`{raw}` targets a file that can switch off a sk8r guard.", raw, rule="guard_file")
     if is_icase and os.name != "nt":
         first = 0
     base = context.normalize_shell_path("/".join(parts[:first]) or ".", shell=shell, cwd=cwd)
@@ -136,13 +149,13 @@ def check_git_pattern_in_cwd(
                         proj_rel = _rel_posix(entry_path, ctx.project_root)
                         if proj_rel and ctx.is_guard_path(proj_rel):
                             return stop_decision(
-                                f"`{raw}` targets `{proj_rel}`, which can switch off a sk8r guard.", raw
+                                f"`{raw}` targets `{proj_rel}`, which can switch off a sk8r guard.", raw, rule="guard_file"
                             )
                     if matched and name_cf == "sk8r.toml":
-                        return stop_decision(f"`{raw}` matches another sk8r project's sk8r.toml.", raw)
+                        return stop_decision(f"`{raw}` matches another sk8r project's sk8r.toml.", raw, rule="other_project")
                     if entry.is_dir(follow_symlinks=False):
                         if matched and os.path.lexists(entry_path / "sk8r.toml"):
-                            return stop_decision(f"`{raw}` matches another sk8r project.", raw)
+                            return stop_decision(f"`{raw}` matches another sk8r project.", raw, rule="other_project")
                         stack.append(entry_path)
         except OSError:
             continue

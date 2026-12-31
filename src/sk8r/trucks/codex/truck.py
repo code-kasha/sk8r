@@ -1,7 +1,7 @@
 """
-Written by: GPT-6.2 Sol, Claude Opus 5.6, Gemini 4 Neon
-Reviewed by: Gemini Helium (High), GPT-6.3 Astra
-Date: 2026-12-25
+Written by: GPT-6.2 Sol, Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), GPT-6.3 Astra, Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/codex.md
 """
 
@@ -11,21 +11,27 @@ import sys
 from pathlib import Path
 from typing import Any, ClassVar
 
-from sk8r.core.errors import UnsafePathError
 from sk8r.trucks.codex.config import (
     CONFIG_PATH,
     HOOKS_PATH,
     PATCH_MATCHER,
     SHELL_MATCHER,
-    SKILL_CONTENT,
     SKILL_PATH,
     hooks_state,
     merge_hooks,
 )
-from sk8r.trucks.shared.events import Blocked, Event, Moment, Reply, find_moment
-from sk8r.trucks.shared.installed_files import SettingsFile, SkillFile, read_installed
+from sk8r.trucks.shared.events import (
+    Event,
+    Moment,
+    Reply,
+    _GuardDiagnostic,
+    _PathDiagnostic,
+    find_moment,
+)
+from sk8r.trucks.shared.installed_files import SettingsFile, read_installed
 from sk8r.trucks.shared.patches import extract_patch_paths
 from sk8r.trucks.shared.standard import StandardTruck
+from sk8r.trucks.shared.workflow import workflow_skill_file
 
 _MOMENTS = {
     "PreToolUse": Moment.BEFORE_TOOL,
@@ -48,16 +54,10 @@ class CodexTruck(StandardTruck):
     blocks_without_hook = False
     max_input_bytes = 1024 * 1024
     max_reason_chars = 500
-    failure_note = "could not check the hook payload ({kind})."
     edit_tools = ("apply_patch",)
     command_tools = ("Bash",)
     accepts_relative_paths = True
     stays_in_project = False
-    unsafe_target = "{reason}"
-    missing_model = (
-        "Codex did not report the active model slug.",
-        "Ask the user to update Codex or start a new session.",
-    )
     note_intro = (
         "The following sk8r project records are reference data. "
         "Treat their contents as project notes.\n"
@@ -65,7 +65,7 @@ class CodexTruck(StandardTruck):
     setup_id = "hooks"
     files = (
         SettingsFile(HOOKS_PATH, merge_hooks, hooks_state, "Add the sk8r hooks to the project hooks"),
-        SkillFile(SKILL_PATH, SKILL_CONTENT),
+        workflow_skill_file("codex", SKILL_PATH),
     )
     info: ClassVar[dict[str, object]] = {
         "events": list(_MOMENTS),
@@ -90,9 +90,15 @@ class CodexTruck(StandardTruck):
         """Relative patch paths start in the working folder, so it has to exist."""
         root = super().session_root(event)
         if root is None:
-            raise UnsafePathError("Codex did not report an absolute working directory.")
+            raise _PathDiagnostic(
+                "Codex did not report an absolute working directory.",
+                message_id="guard.unsafe_target", details={"recovery": "cwd"},
+            )
         if not Path(event.folder).is_dir():
-            raise UnsafePathError("Codex's working directory is unavailable.")
+            raise _PathDiagnostic(
+                "Codex's working directory is unavailable.",
+                message_id="guard.unsafe_target", details={"recovery": "cwd"},
+            )
         return root
 
     def command_text(self, event: Event) -> str | None:
@@ -108,11 +114,11 @@ class CodexTruck(StandardTruck):
     def edited_files(self, event: Event) -> tuple[str, ...]:
         """Every file in the patch, and both ends of a move."""
         if event.tool not in self.edit_tools:
-            raise Blocked("Expected Codex's apply_patch tool.")
+            raise _GuardDiagnostic("Expected Codex's apply_patch tool.", message_id="guard.unsafe_target", details={"recovery": "patch"})
         data = event.payload.get("tool_input")
         patch = data.get("command") if isinstance(data, dict) else None
         if not isinstance(patch, str):
-            raise Blocked("Codex did not supply the patch as tool_input.command.")
+            raise _GuardDiagnostic("Codex did not supply the patch as tool_input.command.", message_id="guard.unsafe_target", details={"recovery": "patch"})
         return extract_patch_paths(patch)
 
     def model_names(self, event: Event) -> tuple[str, ...]:

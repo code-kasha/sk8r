@@ -49,25 +49,27 @@ with TemporaryDirectory() as folder:
 
 ## Reading order & file guide
 
-Read the ten implementation files in this order:
+Read the twelve implementation files in this order:
 
 1. `models.py` — `VALID_UNDO_KINDS`, `is_valid_sha256()`, and frozen dataclasses (`UndoRecord`, `DamagedRecord`, `UndoPlanItem`, `UndoPlan`, `UndoOutcome`, `UndoResult`). Pure data shapes; no I/O.
 2. `verify.py` — `sha256_prefix()`, `read_slice()`, `safe_backup_path()`, `verify_backup()`, and `validate_committed_integrity()`. Enforces backup path containment and SHA-256 integrity (`UNDO-D5`, `UNDO-D7`).
 3. `history.py` — `parse_history_line()`, `append_history_jsonl()`, `load_entries_from()`, and `load_active_history()`. Append-only dual-file JSONL persistence with reversal tombstones and conservative `history.last_good.jsonl` fallback (`UNDO-D2`, `Q1`, `Q2`).
 4. `index.py` — `HistoryIdIndex`, in-memory set of committed change IDs, checked by hash against the file on every use, over `history.jsonl` (`UNDO-D2`, `Q3`).
 5. `recovery.py` — `RecoveryMarker`, `write_recovery_marker()`, `load_recovery_markers()`, and `clear_recovery_marker()` (`UNDO-D2`).
-5. `resolve.py` *(deletes markers)* — `validate_record_id()`, `recovery_digest()`, and `resolve_recovery_markers()`. Never clear a marker the caller hasn't named or previewed (`UNDO-D2`).
-4. `plan.py` *(high-stakes read-only preview)* — `inspect_undo_record()` and `build_undo_plan()`.
+6. `resolve.py` *(deletes markers)* — `validate_record_id()`, `recovery_digest()`, and `resolve_recovery_markers()`. Never clear a marker the caller hasn't named or previewed (`UNDO-D2`).
+7. `line_endings.py` — recognises a file whose only change is its line endings, so undo still works after Git converted them.
+8. `combine.py` — `combine_in_order()` and `merge_repeats()`. Rebuilds one history from both copies after damage (`UNDO-D2`, `UNDO-D9`).
+9. `plan.py` *(high-stakes read-only preview)* — `inspect_undo_record()` and `build_undo_plan()`.
    - **Invariants:** Strictly read-only; simulates reverse-chronological `VirtualState` and `scheduled_removals`, and propagates any damaged or failed path into `blocked_paths` so older records on that path never undo (`UNDO-D3`, `Q4`, `Q5`).
    - **Safe edit boundaries:** Improving human-readable skip reasons is safe; never mutate disk or bypass `blocked_paths`.
    - **Verify:** `test_user_edited_file_blocks_overlapping_older_changes_and_keeps_backup`, `test_planned_entries_skipped_and_damaged_history_protects_affected_path`.
-5. `restore.py` *(high-stakes mutation primitives)* — `fail_outcome()`, `atomic_restore_bytes()`, `apply_created_undo()`, and `apply_bounded_append_undo()`.
+10. `restore.py` *(high-stakes mutation primitives)* — `fail_outcome()`, `atomic_restore_bytes()`, `apply_created_undo()`, and `apply_bounded_append_undo()`.
    - **Invariants:** Every restore re-checks links and exact snapshots (or bounded-append tail hash) after staging/`before_replace_hook` before `os.replace()`/`unlink()`/`truncate()`, clears read-only right before mutation, and cleans up `.sk8r-undo-*` temp files on failure (`UNDO-D6`, `UNDO-D7`, `Q7`, `Q8`).
    - **Safe edit boundaries:** Tuning error wording is safe; never skip the post-hook re-check or delete backups.
    - **Verify:** `test_corrupted_backup_and_concurrent_edit_during_restore_are_safe`, `test_confirmation_required_and_chained_create_modify_append_undo_cleanly`.
-6. `apply.py` *(high-stakes mutation dispatcher)* — `apply_single_record()`, validating paths, `blocked_paths`, committed integrity, and backup hashes before dispatching to `restore.py` (`UNDO-D5`, `UNDO-D6`, `Q6`).
+11. `apply.py` *(high-stakes mutation dispatcher)* — `apply_single_record()`, validating paths, `blocked_paths`, committed integrity, and backup hashes before dispatching to `restore.py` (`UNDO-D5`, `UNDO-D6`, `Q6`).
    - **Verify:** `test_confirmation_required_and_chained_create_modify_append_undo_cleanly`, `test_corrupted_backup_and_concurrent_edit_during_restore_are_safe`.
-7. `store.py` — `UndoStore`, the public facade managing receipt recording, confirmation gating, workspace `"write"` locking, and reversal tombstones (`UNDO-D4`, `Q3`, `Q9`).
+12. `store.py` — `UndoStore`, the public facade managing receipt recording, confirmation gating, workspace `"write"` locking, and reversal tombstones (`UNDO-D4`, `Q3`, `Q9`).
 
 External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecord`, `UndoPlanItem`, `UndoPlan`, `UndoOutcome`, `UndoResult`) from `sk8r.core.undo` (`__init__.py`).
 
@@ -143,9 +145,9 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
 
 ## Conscious decisions
 
-### UNDO-D1: Seven files split by lifecycle stage instead of a single store module
+### UNDO-D1: Files split by lifecycle stage instead of a single store module
 
-- **Where:** `models.py`, `verify.py`, `history.py`, `plan.py`, `restore.py`, `apply.py`, `store.py`, `__init__.py`.
+- **Where:** all files of the package, as listed under **Layout** at the top.
 - **Problem:** Placing JSONL parsing, read-only preview simulation, destructive file restoration, and durable history orchestration in one file blurs the boundary between preview inspection and disk mutation and pushes past the repository file-size ceiling.
 - **Chosen design:** Separate immutable data shapes (`models.py`), checksum/backup verification (`verify.py`), dual-file JSONL history (`history.py`), read-only reverse-chronological planning (`plan.py`), low-level restore primitives (`restore.py`), single-record dispatch (`apply.py`), and the `UndoStore` facade (`store.py`), with `__init__.py` re-exporting `UndoStore` and the six public dataclasses. `[Intent]`
 - **Ruled out:** Folding planning and restoration helpers directly into `UndoStore`: keeping `plan.py` structurally separate from `apply.py` makes it straightforward to audit that previewing never mutates the project tree.
@@ -304,6 +306,6 @@ External callers import the public API (`UndoStore`, `UndoRecord`, `DamagedRecor
 - `deleted` record planning and restoration (including recreating missing parent folders and blocking when a file already exists at `target`), as well as non-bounded (full-backup) `appended` records.
 - `dry_run=True` mode and empty-plan early return in `apply_undo()`.
 - Symlink / reparse-point refusal and `.git` / out-of-project path rejection inside `plan.py` and `apply.py`.
-- Cross-instance duplicate receipt submission (since `_recorded_ids` is per-instance) and non-normalized `DamagedRecord.relative_path` passed into `apply_undo()` via a custom `UndoPlan`.
+- Duplicate receipts from two `UndoStore` instances (each reads the IDs from the file, but no test covers it) and non-normalized `DamagedRecord.relative_path` passed into `apply_undo()` via a custom `UndoPlan`.
 - Standalone bounded-append undo when an external edit modifies prefix bytes before `append_offset` without changing file size or the appended tail, and `OSError` propagation from `read_slice()`.
 - OS-level TOCTOU window between the final `snapshot_file()` check and `os.replace()`/`unlink()`/`truncate()`, parent directory `fsync` omission in `atomic_restore_bytes()`, and empty parent directories left behind if a `deleted` restore fails after `mkdir()`.

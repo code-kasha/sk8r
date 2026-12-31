@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Any
 
 from sk8r.core.errors import UnsafePathError
-from sk8r.core.paths import resolve_project_path, validate_glob_pattern, validate_relative_path
+from sk8r.core.paths import resolve_project_path
+from sk8r.core.settings.validate import _is_active_member, _policy_repair, _PolicyRepair
 from sk8r.guard.baseline import (
     compare_with_commit,
     locate_project_file,
@@ -23,10 +24,7 @@ from sk8r.guard.models import AgentPolicy, GuardDecision
 
 
 def is_active_member(teammates: dict[str, dict[str, Any]], actor: str) -> bool:
-    return any(
-        member.get("active", True) and actor in (identifier, member.get("model"))
-        for identifier, member in teammates.items()
-    )
+    return _is_active_member(teammates, actor)
 
 
 def _parse_policy(data: bytes) -> dict[str, Any]:
@@ -57,78 +55,21 @@ def load_agent_policy(project_root: Path) -> tuple[AgentPolicy | None, GuardDeci
 
     try:
         config = _parse_policy(policy_file.data)
-    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
-        return None, GuardDecision(
-            allowed=False,
-            code="invalid_policy",
-            reason=f"sk8r.toml could not be parsed: {exc}",
-            next_step="Ask the owner to repair sk8r.toml.",
-        )
+    except (ValueError, RecursionError):
+        return None, _invalid(_PolicyRepair.SYNTAX)
 
-    agents = config.get("agents")
-    teammates = config.get("teammates")
-    if (
-        not isinstance(agents, dict)
-        or not isinstance(teammates, dict)
-        or not all(isinstance(k, str) and isinstance(v, dict) for k, v in teammates.items())
-    ):
-        return None, GuardDecision(
-            allowed=False,
-            code="invalid_policy",
-            reason="sk8r.toml is missing valid [agents] and [teammates] tables.",
-            next_step="Ask the owner to record [agents] and [teammates] in sk8r.toml.",
-        )
+    repair = _policy_repair(config)
+    if repair is not None:
+        return None, _invalid(repair)
 
-    if "lead" in agents and "leads" in agents:
-        return None, GuardDecision(
-            allowed=False,
-            code="invalid_policy",
-            reason="sk8r.toml sets both `lead` and `leads` under [agents].",
-            next_step="Ask the owner to keep only `lead` or `leads` in sk8r.toml.",
-        )
-
-    raw_leads = agents.get("leads", [agents.get("lead")])
-    if not isinstance(raw_leads, list) or not raw_leads or not all(
-        isinstance(item, str) and item.strip() for item in raw_leads
-    ):
-        return None, GuardDecision(
-            allowed=False,
-            code="invalid_policy",
-            reason="sk8r.toml does not list any project lead under [agents].",
-            next_step="Ask the owner to record the project lead(s) in sk8r.toml.",
-        )
-
-    leads = tuple(raw_leads)
-    for item in leads:
-        if not is_active_member(teammates, item):
-            return None, GuardDecision(
-                allowed=False,
-                code="invalid_policy",
-                reason=f"Project lead `{item}` is not an active entry under [teammates].",
-                leads=leads,
-                next_step="Ask the owner to add every lead to [teammates] in sk8r.toml.",
-            )
-
-    agreement_name = agents.get("agreement", "AGENTS.md")
-    if not isinstance(agreement_name, str) or not agreement_name.strip():
-        return None, GuardDecision(
-            allowed=False,
-            code="invalid_policy",
-            reason="agents.agreement in sk8r.toml must be a relative file path.",
-            leads=leads,
-            next_step="Ask the owner to correct agents.agreement in sk8r.toml.",
-        )
+    agents = config["agents"]
+    teammates = config["teammates"]
+    leads = tuple(agents.get("leads", [agents.get("lead")]))
+    rel_agreement = agents.get("agreement", "AGENTS.md")
     try:
-        rel_agreement = validate_relative_path(agreement_name)
         agreement_file = resolve_project_path(root, rel_agreement)
     except UnsafePathError:
-        return None, GuardDecision(
-            allowed=False,
-            code="invalid_policy",
-            reason="agents.agreement escapes the project root.",
-            leads=leads,
-            next_step="Ask the owner to set agents.agreement to a relative path inside the repo.",
-        )
+        return None, _invalid(_PolicyRepair.AGREEMENT)
 
     agreement, agreement_issue = read_project_file(root, agreement_file, kind="agreement", leads=leads)
     if agreement is not None:
@@ -136,34 +77,8 @@ def load_agent_policy(project_root: Path) -> tuple[AgentPolicy | None, GuardDeci
     if agreement_issue is not None:
         return None, agreement_issue
 
-    raw_never = agents.get("never_create", [])
-    if not isinstance(raw_never, list) or not all(isinstance(p, str) and p for p in raw_never):
-        return None, GuardDecision(
-            allowed=False,
-            code="invalid_policy",
-            reason="agents.never_create must be a list of non-empty path patterns.",
-            leads=leads,
-            next_step="Ask the owner to fix agents.never_create in sk8r.toml.",
-        )
-    validated_never: list[str] = []
-    for raw_pattern in raw_never:
-        try:
-            validated_never.append(validate_glob_pattern(raw_pattern))
-        except UnsafePathError:
-            return None, GuardDecision(
-                allowed=False,
-                code="invalid_policy",
-                reason=f"agents.never_create contains invalid pattern `{raw_pattern}`.",
-                leads=leads,
-                next_step="Ask the owner to use forward-slash relative patterns in agents.never_create.",
-            )
+    return AgentPolicy(leads, rel_agreement, tuple(agents.get("never_create", [])), teammates), None
 
-    return (
-        AgentPolicy(
-            leads=leads,
-            agreement=rel_agreement,
-            never_create=tuple(validated_never),
-            teammates=teammates,
-        ),
-        None,
-    )
+
+def _invalid(repair: _PolicyRepair) -> GuardDecision:
+    return GuardDecision(False, "invalid_policy", "Invalid sk8r.toml.", repair=repair, next_step=repair.value)

@@ -207,7 +207,7 @@ class CodexCommandsTests(unittest.TestCase):
 
     def test_codex_post_tool_use_adds_context_at_exit_zero_without_replacing_output(self) -> None:
         start = {"hook_event_name": "SessionStart", "cwd": str(self.repo)}
-        self.assertEqual(_ask(start), (0, {}, ""))
+        self.assertEqual(_ask(start)[1]["hookSpecificOutput"]["additionalContext"], "The sk8r guard ran at chat startup.")
 
         post = {
             "hook_event_name": "PostToolUse",

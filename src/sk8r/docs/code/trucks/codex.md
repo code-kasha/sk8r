@@ -3,7 +3,7 @@
 `sk8r.trucks.codex` registers the opt-in `codex` extension through `sk8r.extensions`.
 It supplies a repository-local Codex hook configuration, a workflow skill, a Doctor
 check, and the standalone `sk8r-codex-hook` runner. `CodexTruck` in `truck.py` holds what differs
-from other tools, and the rest is shared: [shared.md](shared.md). See the [Codex setup guide](../../using/codex.md).
+from other tools, and the rest is shared, also [the skill's text](shared.md#truck-d15-one-file-for-the-workflow-text-of-all-four-tools): [shared.md](shared.md). See the [Codex setup guide](../../using/codex.md).
 
 ## Symbol map
 
@@ -134,3 +134,9 @@ and rules approvals. The full-access row also matched Windows with trusted hooks
 In a separate Linux workspace-write trial under `/tmp`, the sibling was in a writable
 root. Both `on-request` and `never` wrote without asking. A Git boundary alone does
 not constrain Codex's sandbox.
+
+## Guard explanations
+
+PreToolUse keeps the identifier in `permissionDecisionReason` within 500 characters. Unexpected check failures use stderr and exit 2. Launch failures can still let a call through.
+
+See the [shared identifier contract](shared.md#truck-d14-explain-a-refusal-inside-the-clients-reason-field).

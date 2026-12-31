@@ -42,27 +42,27 @@ with TemporaryDirectory() as folder:
 
 ## Reading order & file guide
 
-Read the nine implementation files in this order:
+Read the ten implementation files in this order:
 
 1. `os_lock.py` — OS-managed non-blocking lock primitives (`WIN_LOCK_OFFSET`, `try_lock_fd()`, `unlock_fd()`, `read_lock_bytes()`, `write_whole()`) and `publish_lockfile()`, using `fcntl.flock` on POSIX and `msvcrt.locking` at byte offset `65536` on Windows (`SW-D5`).
 2. `lock_info.py` — Lockfile parsing and diagnosis: `inspect_lock_file()`, `describe_lock_bytes()`, and `held_by_older_version()`. Advise deleting a lockfile only when nothing else can clear it (`SW-D5`).
-2. `lock.py` — `WorkspaceLock` (OS-managed crash-releasing lockfile acquisition, JSON identity stamp, and release). Keep lockfile acquisition fail-fast by default (`SW-D5`).
-2. `snapshot.py` — Frozen dataclasses (`FileSnapshot`, `WriteReceipt`), `snapshot_file()`, hashing/tail-digest helpers, `clear_readonly()`, and `fsync_directory()`. Keep torn-read detection (`Q3`) and symlink/regular-file checks (`SW-D6`) intact.
-3. `backup.py` *(high-stakes durability layer)* — `verify_backup_file()`, `write_verified_backup()`, `backup_existing_file()`, and `preserve_unfinished_bytes()`.
+3. `lock.py` — `WorkspaceLock` (OS-managed crash-releasing lockfile acquisition, JSON identity stamp, and release). Keep lockfile acquisition fail-fast by default (`SW-D5`).
+4. `snapshot.py` — Frozen dataclasses (`FileSnapshot`, `WriteReceipt`), `snapshot_file()`, hashing/tail-digest helpers, `clear_readonly()`, and `fsync_directory()`. Keep torn-read detection (`Q3`) and symlink/regular-file checks (`SW-D6`) intact.
+5. `backup.py` *(high-stakes durability layer)* — `verify_backup_file()`, `write_verified_backup()`, `backup_existing_file()`, and `preserve_unfinished_bytes()`.
    - **Invariants:** Backups are always staged to a temp file, `fsync`ed, atomically renamed, and read-back verified by length and SHA-256 before any target file is mutated (`SW-D2`).
    - **Safe edit boundaries:** Customizing backup naming or `unfinished/` formatting is safe; never skip read-back verification or mutate a target before backup succeeds.
    - **Verify:** `test_backup_verification_and_write_failure_abort_untouched`, `test_concurrent_edit_create_and_replace_error_preserve_unfinished`.
-4. `file_ops.py` — Component-wise `ensure_parents_safe()`, unlocked `ensure_dir_unlocked()`, and backed-up `remove_file_unlocked()`. Always walk every parent segment and refuse links/reparse points (`SW-D6`).
-5. `atomic.py` *(high-stakes mutation engine)* — `write_atomic_bytes()` for same-directory staging, pre-replace drift/link re-check, `clear_readonly()`, and `os.replace()`.
+6. `file_ops.py` — Component-wise `ensure_parents_safe()`, unlocked `ensure_dir_unlocked()`, and backed-up `remove_file_unlocked()`. Always walk every parent segment and refuse links/reparse points (`SW-D6`).
+7. `atomic.py` *(high-stakes mutation engine)* — `write_atomic_bytes()` for same-directory staging, pre-replace drift/link re-check, `clear_readonly()`, and `os.replace()`.
    - **Invariants:** Stage in `target.parent` (same filesystem), re-check `assert_no_links_within()` and exact snapshot right before `os.replace()`, always unlink the stage file on error, and preserve unfinished bytes on conflict or replace failure (`SW-D2`, `SW-D3`, `Q8`).
    - **Safe edit boundaries:** Adding diagnostic metadata to receipts is safe; never weaken the pre-replace snapshot check or leave `.sk8r-stage-*` files behind on failure.
    - **Verify:** `test_concurrent_edit_create_and_replace_error_preserve_unfinished`, `test_lock_contention_readonly_replace_and_concurrent_appends`.
-6. `append.py` *(high-stakes mutation engine)* — `append_existing_bytes()` for O(chunk) in-place append with tail-window check and best-effort `truncate()` rollback.
+8. `append.py` *(high-stakes mutation engine)* — `append_existing_bytes()` for O(chunk) in-place append with tail-window check and best-effort `truncate()` rollback.
    - **Invariants:** Always write a verified `.append` chunk backup before opening `"r+b"`, re-verify tail digest and EOF offset (`handle.tell() == before.size`), and truncate back to `before.size` on `OSError` (`SW-D4`).
    - **Safe edit boundaries:** Tuning `APPEND_TAIL_WINDOW_BYTES` is safe; never switch appends back to O(N) full-file copies.
    - **Verify:** `test_lock_contention_readonly_replace_and_concurrent_appends`, `test_log_tail_is_bounded_and_append_scales_linearly`.
-7. `ignore.py` — decides when a state folder gets a `*` ignore file, and adds or removes the one in the handoffs folder. Never overwrite an existing `.gitignore` (`SW-D8`).
-8. `writer.py` — `SafeFileWriter`, the public facade enforcing `local_mode` containment, workspace locking, dispatch to `atomic.py`/`append.py`/`file_ops.py`, and post-commit `on_commit` callbacks (`SW-D6`, `SW-D7`).
+9. `ignore.py` — decides when a state folder gets a `*` ignore file, and adds or removes the one in the handoffs folder. Never overwrite an existing `.gitignore` (`SW-D8`).
+10. `writer.py` — `SafeFileWriter`, the public facade enforcing `local_mode` containment, workspace locking, dispatch to `atomic.py`/`append.py`/`file_ops.py`, and post-commit `on_commit` callbacks (`SW-D6`, `SW-D7`).
 
 External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `WriteReceipt`, `WorkspaceLock`, `new_record_id`, `read_tail_digest`, `sha256_bytes`, `sha256_file`, `snapshot_file`) from `sk8r.core.safewrite` (`__init__.py`).
 
@@ -133,11 +133,11 @@ External callers import the public API (`SafeFileWriter`, `FileSnapshot`, `Write
 
 ## Conscious decisions
 
-### SW-D1: Eight files by mutation primitive with a narrow public facade
+### SW-D1: Ten files by mutation primitive with a narrow public facade
 
-- **Where:** `os_lock.py`, `lock_info.py`, `lock.py`, `snapshot.py`, `backup.py`, `file_ops.py`, `atomic.py`, `append.py`, `writer.py`, `__init__.py`.
+- **Where:** `os_lock.py`, `lock_info.py`, `lock.py`, `snapshot.py`, `backup.py`, `file_ops.py`, `atomic.py`, `append.py`, `ignore.py`, `writer.py`, `__init__.py`.
 - **Problem:** Placing locking, file snapshotting, backup verification, in-place append logic, and full-file staged replacement in one file blurs distinct safety boundaries and breaches the repository's file-size ceiling; splitting to one file per symbol scatters tightly paired helpers across many tiny files.
-- **Chosen design:** Organize into seven single-responsibility modules — lockfile (`lock.py`), snapshots/digests (`snapshot.py`), verified backups (`backup.py`), unlocked dir/delete ops (`file_ops.py`), atomic staged replacement (`atomic.py`), O(chunk) in-place append (`append.py`), and `SafeFileWriter` orchestration (`writer.py`) — with `__init__.py` re-exporting only the public writer, lock, dataclasses, and snapshot/digest helpers. `[Intent]`
+- **Chosen design:** Organize into ten single-responsibility modules — OS lock primitives (`os_lock.py`), lock diagnosis (`lock_info.py`), lockfile (`lock.py`), snapshots/digests (`snapshot.py`), verified backups (`backup.py`), unlocked dir/delete ops (`file_ops.py`), atomic staged replacement (`atomic.py`), O(chunk) in-place append (`append.py`), ignore files for private folders (`ignore.py`), and `SafeFileWriter` orchestration (`writer.py`) — with `__init__.py` re-exporting only the public writer, lock, dataclasses, and snapshot/digest helpers. `[Intent]`
 - **Ruled out:** A single monolithic `safewrite.py` (exceeds the repository's 300-line file limit and mixes atomic replacement with in-place append rollback), or one-file-per-symbol layouts (splits tightly coupled pairs such as `FileSnapshot` and `snapshot_file`).
 - **Limits & failure modes:** Cross-cutting changes (such as adding a field to `WriteReceipt` or altering failure-preservation semantics) touch `snapshot.py`, `backup.py`, `file_ops.py`, `atomic.py`, `append.py`, and `writer.py` together; internal callers importing submodules directly bypass `__init__.py`.
 - **Reconsider if:** `writer.py` exceeds the repository file-size ceiling or takes on another unrelated responsibility.

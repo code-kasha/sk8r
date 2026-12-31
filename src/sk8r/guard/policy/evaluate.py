@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: Gemini Carbon (High)
-Date: 2026-12-23
+Written by: Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from sk8r.guard.baseline import format_leads
 from sk8r.guard.models import GuardDecision
 from sk8r.guard.policy.loader import is_active_member, load_agent_policy
 from sk8r.guard.policy.paths import evaluate_target_path
@@ -26,14 +25,13 @@ def check_guard(
         assert issue is not None
         return issue
 
-    lead_label = format_leads(policy.leads)
     if model is not None and not is_active_member(policy.teammates, model):
         return GuardDecision(
             allowed=False,
             code="unlisted_model",
-            reason=f"{model} has no active agreement entry in sk8r.toml.",
+            reason="This model isn't an active teammate in sk8r.toml.",
             leads=policy.leads,
-            next_step=f"Stop writing. Send a read-only proposal or draft to {lead_label}.",
+            next_step="Only the owner can add it.",
             agreement_path=policy.agreement,
             target_path=target_path,
         )

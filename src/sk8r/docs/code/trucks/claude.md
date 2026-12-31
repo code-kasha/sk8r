@@ -6,7 +6,7 @@
 
 It uses only Claude Code's documented [hooks](https://code.claude.com/docs/en/hooks), settings and skills. It has no runtime dependencies, reads no credentials and makes no network calls.
 
-**Layout:** `config.py` (paths, skill text, settings merge), `truck.py` (`ClaudeTruck`, everything that differs from other tools), `hook.py` (starts the hook program). The rest is shared by all trucks: [shared.md](shared.md).
+**Layout:** `config.py` (paths, settings merge), `truck.py` (`ClaudeTruck`, everything that differs from other tools), `hook.py` (starts the hook program). The rest is shared by all trucks, also [the skill's text](shared.md#truck-d15-one-file-for-the-workflow-text-of-all-four-tools): [shared.md](shared.md).
 
 ## Minimal runnable example
 
@@ -100,3 +100,9 @@ print(connection.run_command("claude-info", ()))
 | Q2 | `ClaudeTruck.model_names` | A missing `model` is denied with an update hint | Claude Code sends `model` to `PreToolUse` hooks only from 2.1.345 |
 | Q3 | `main` | Reads standard input as bytes | Claude Code sends UTF-8, but Windows would decode text input with the system code page and corrupt non-ASCII paths |
 | Q4 | `SKILL_CONTENT` | CRLF and LF copies both count as current | Git can check the committed skill out with CRLF on Windows |
+
+## Guard explanations
+
+PreToolUse keeps the identifier in `permissionDecisionReason`. Unexpected check failures use stderr and exit 2. Rule-change notices retain their existing delivery.
+
+See the [shared identifier contract](shared.md#truck-d14-explain-a-refusal-inside-the-clients-reason-field).

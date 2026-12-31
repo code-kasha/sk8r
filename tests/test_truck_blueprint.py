@@ -1,5 +1,5 @@
 """
-Written by: Claude Opus 5.6, Gemini 4 Neon
+Written by: Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra
 Reviewed by: Gemini Helium (High)
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/shared.md
@@ -7,6 +7,7 @@ Docs: src/sk8r/docs/code/trucks/shared.md
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import runpy
@@ -30,6 +31,11 @@ from sk8r.trucks import (
     SessionNotes,
     StandardTruck,
 )
+from sk8r.trucks.antigravity.truck import AntigravityTruck
+from sk8r.trucks.claude.truck import ClaudeTruck
+from sk8r.trucks.codex.truck import CodexTruck
+from sk8r.trucks.opencode.truck import OpenCodeTruck
+from sk8r.trucks.shared.installed_files import CHANGED, OUTDATED, READY, SkillFile
 
 _POLICY = """schema_version = 1
 
@@ -113,6 +119,43 @@ class TruckBlueprintTests(unittest.TestCase):
     def _edit(self, truck: BaseTruck, name: str, **payload: Any) -> str:
         return self._run(truck, tool="write", path=str(self.root / name), **payload)[1].get("answer", "blocked")
 
+    def test_context_skills_upgrade_untouched_status_instructions(self) -> None:
+        previous = {
+            "claude": "824916bfdbac885150f2455b38c2063bbaf132121b1958279c0afa2791dad29a",
+            "codex": "bc589e1df02574cef03181b5c375e06ce71f2ef88ea8b62c4dc1915b77d7adc3",
+            "antigravity": "41ef79e97cdaac6f84422c4a8cc88dfff60bff1eec863b984813096d3f2b4073",
+            "opencode": "a9e351ac06781712e40a76cbf30dd9eef31a4022affabc2224b39ee47999ccf4",
+        }
+        for truck in (AntigravityTruck(), ClaudeTruck(), CodexTruck(), OpenCodeTruck()):
+            current = next(file for file in truck.files if isinstance(file, SkillFile))
+            self.assertIn(previous[truck.name], current.previous_hashes)
+            self.assertIn(b"sk8r context", current.content)
+            self.assertNotIn(b"sk8r status", current.content)
+            old = current.content.replace(b"\n", b"\r\n")
+            digest = hashlib.sha256(current.content).hexdigest()
+            skill = SkillFile(current.path, current.content + b"Updated guidance\n", previous_hashes=(digest,))
+            files = tuple(skill if f is current else f for f in truck.files)
+            with (
+                self.subTest(truck=truck.name),
+                mock.patch.object(type(truck), "_check_program", return_value=None),
+                mock.patch.object(type(truck), "files", files),
+            ):
+                self.assertEqual(skill.state_of(old), OUTDATED)
+                self.assertEqual(skill.state_of(old + b"local edit"), CHANGED)
+                self.assertEqual(skill.state_of(skill.wanted(old)), READY)
+                project = Project(self.root, user_data={})
+                self.assertTrue(project.connection.register(truck.extension()))
+                project.setup.apply_setup(project.setup.plan_setup(mode="project"), confirmed=True)
+                (self.root / "sk8r.toml").write_text(_POLICY, encoding="utf-8")
+                path = self.root / skill.path
+                path.write_bytes(old)
+                result = truck.check_setup({"project_root": self.root})
+                self.assertEqual(result["status"], "tidy", result)
+                self.assertIn("older version", result["summary"])
+                self.assertEqual(path.read_bytes(), old)
+                project.setup.apply_setup(project.setup.plan_setup(mode="project"), confirmed=True)
+                self.assertEqual(path.read_bytes(), skill.content)
+
     def test_an_unfinished_truck_names_everything_that_is_missing(self) -> None:
         unfinished = type("CursorTruck", (StandardTruck,), {"name": "cursor", "title": "Cursor"})
         with self.assertRaises(TypeError) as raised:
@@ -144,12 +187,22 @@ class TruckBlueprintTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(self._run(truck, tool="shell", command=command)[1]["answer"], answer)
         self.assertEqual(self._run(truck, tool="unknown")[0], 2)
-        self.assertEqual(self._run(truck, when="CHAT_START"), (0, {}))
+        self.assertEqual(self._run(truck, when="CHAT_START"), (0, {"note": "The sk8r guard ran at chat startup."}))
         self.assertEqual(self._run(truck, when="AFTER_TOOL", tool="shell"), (0, {}))
         (self.root / _HOOKS).parent.mkdir()
         (self.root / _HOOKS).write_text("off\n", encoding="utf-8")
         note = self._run(truck, when="AFTER_TOOL", tool="shell")[1]["note"]
         self.assertIn(_HOOKS, note)
+
+    def test_startup_note_confirms_invocation_without_promising_agreement(self) -> None:
+        truck = _FullTruck()
+        (self.root / "AGENTS.md").unlink()
+        note = self._run(truck, when="CHAT_START")[1]["note"]
+        self.assertIn("The sk8r guard ran at chat startup.", note)
+        self.assertEqual(self._edit(truck, "a.py"), "deny")
+        (self.root / "sk8r.toml").unlink()
+        note = self._run(truck, when="CHAT_START")[1].get("note", "")
+        self.assertNotIn("The sk8r guard ran at chat startup.", note)
 
     def test_anything_that_goes_wrong_blocks_the_action_but_not_the_chat(self) -> None:
         truck = _FullTruck()
@@ -196,7 +249,7 @@ class TruckBlueprintTests(unittest.TestCase):
         for name in ("sk8r.toml", ".example/hooks.json"):
             self.assertEqual(ask(tool="edit", path=str(self.root / name))["answer"], "deny")
         self.assertEqual(ask(tool="terminal", command="rm -rf .git")["answer"], "deny")
-        self.assertEqual(ask("chat_start"), {})
+        self.assertEqual(ask("chat_start")["note"], "The sk8r guard ran at chat startup.")
         (self.root / "AGENTS.md").write_text("# Changed\n", encoding="utf-8")
         self.assertIn("AGENTS.md", ask("after_tool", tool="terminal")["note"])
         (self.root / "AGENTS.md").write_text("# Agreement\n", encoding="utf-8")

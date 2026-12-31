@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5
-Date: 2026-12-22
+Written by: Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: Gemini 4 Helium, GPT-6.3 Astra, Claude Opus 5.5, GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-29
 Docs: src/sk8r/docs/code/core/settings.md
 """
 
@@ -10,6 +10,7 @@ from __future__ import annotations
 import difflib
 import re
 import tomllib
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
@@ -119,6 +120,8 @@ def _validate_messages_section(
                 problems.append(f"`messages.{msg_id}`: isn't a message sk8r knows; did you mean `{matches[0]}`?")
             else:
                 problems.append(f"`messages.{msg_id}`: isn't a message sk8r knows")
+        elif msg_id.startswith("guard."):
+            problems.append(f"`messages.{msg_id}`: guard refusal messages cannot be overridden")
         else:
             overrides[msg_id] = msg_text
     return overrides, problems
@@ -182,3 +185,56 @@ def validate_document(
         parsed_sections[top_key] = section_values
 
     return parsed_sections, message_overrides, problems
+
+
+class _PolicyRepair(Enum):
+    SYNTAX = "Repair the UTF-8 TOML syntax."
+    AGENTS = "Define the [agents] table."
+    TEAM = "Define [teammates] with a table for each teammate."
+    CONFLICT = "Keep only one of agents.lead and agents.leads."
+    LEAD = "Set agents.lead to a non-empty name."
+    LEADS = "Set agents.leads to a non-empty list of names."
+    MEMBER = "List each agents.lead or agents.leads entry as active under [teammates]."
+    AGREEMENT = "Set agents.agreement to a relative file path inside the project."
+    PATTERNS = "Use a list of relative forward-slash patterns for agents.never_create."
+
+
+def _is_active_member(teammates: dict[str, dict[str, Any]], actor: str) -> bool:
+    return any(
+        member.get("active", True) and actor in (identifier, member.get("model"))
+        for identifier, member in teammates.items()
+    )
+
+
+def _policy_repair(config: dict[str, Any]) -> _PolicyRepair | None:
+    agents = config.get("agents")
+    team = config.get("teammates")
+    if not isinstance(agents, dict):
+        return _PolicyRepair.AGENTS
+    if not isinstance(team, dict) or not all(isinstance(member, dict) for member in team.values()):
+        return _PolicyRepair.TEAM
+    if "lead" in agents and "leads" in agents:
+        return _PolicyRepair.CONFLICT
+    leads = agents.get("leads", [agents.get("lead")])
+    if not isinstance(leads, list) or not leads or not all(isinstance(x, str) and x.strip() for x in leads):
+        return _PolicyRepair.LEAD if "lead" in agents else _PolicyRepair.LEADS
+    if not all(_is_active_member(team, lead) for lead in leads):
+        return _PolicyRepair.MEMBER
+    agreement = agents.get("agreement", "AGENTS.md")
+    if not isinstance(agreement, str):
+        return _PolicyRepair.AGREEMENT
+    try:
+        validate_relative_path(agreement)
+    except UnsafePathError:
+        return _PolicyRepair.AGREEMENT
+    patterns = agents.get("never_create", [])
+    if not isinstance(patterns, list):
+        return _PolicyRepair.PATTERNS
+    for pattern in patterns:
+        if not isinstance(pattern, str):
+            return _PolicyRepair.PATTERNS
+        try:
+            validate_glob_pattern(pattern)
+        except UnsafePathError:
+            return _PolicyRepair.PATTERNS
+    return None

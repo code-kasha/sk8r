@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini Helium (High), Grok 4.5
-Date: 2026-12-25
+Written by: Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Grok 4.5, Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/antigravity.md
 """
 
@@ -13,13 +13,13 @@ from typing import Any, ClassVar
 
 from sk8r.trucks.antigravity.config import (
     LEGACY_HOOKS_HASHES,
+    LEGACY_MANIFEST_HASHES,
     OLD_HOOK_COMMAND,
     PLUGIN_HOOKS_REL,
     PLUGIN_MANIFEST_REL,
     PLUGIN_REL_DIR,
     PLUGIN_SKILL_REL,
     SHELL_TOOL_MATCHER,
-    SKILL_MARKDOWN,
     WRITE_TOOL_MATCHER,
     render_hooks_config,
     render_plugin_manifest,
@@ -31,10 +31,11 @@ from sk8r.trucks.antigravity.payload import (
     find_hook_cwd,
     find_hook_folder,
 )
-from sk8r.trucks.shared.events import Blocked, Event, Moment, Reply, find_moment
-from sk8r.trucks.shared.installed_files import HookFile, SkillFile, read_installed
+from sk8r.trucks.shared.events import Event, Moment, Reply, _GuardDiagnostic, find_moment
+from sk8r.trucks.shared.installed_files import HookFile, read_installed
 from sk8r.trucks.shared.standard import StandardTruck
 from sk8r.trucks.shared.targets import find_session_root
+from sk8r.trucks.shared.workflow import workflow_skill_file
 
 _MOMENTS = {
     "PreToolUse": Moment.BEFORE_TOOL,
@@ -54,22 +55,22 @@ class AntigravityTruck(StandardTruck):
     accepts_relative_paths = True
     stays_in_project = False
     one_file_per_edit = True
-    unsafe_target = "unsafe write target: {reason}"
-    missing_model = (
-        "missing, null, or non-string modelName in hook payload.",
-        "Ask the user to update Antigravity or start a new session.",
-    )
     note_intro = ""
     setup_id = "plugin"
     files = (
-        HookFile(PLUGIN_MANIFEST_REL, render_plugin_manifest().encode(), "Write the sk8r plugin manifest"),
+        HookFile(
+            PLUGIN_MANIFEST_REL,
+            render_plugin_manifest().encode(),
+            "Write the sk8r plugin manifest",
+            previous_hashes=LEGACY_MANIFEST_HASHES,
+        ),
         HookFile(
             PLUGIN_HOOKS_REL,
             render_hooks_config().encode(),
             "Write the sk8r plugin hooks",
             previous_hashes=LEGACY_HOOKS_HASHES,
         ),
-        SkillFile(PLUGIN_SKILL_REL, SKILL_MARKDOWN.encode()),
+        workflow_skill_file("antigravity", PLUGIN_SKILL_REL),
     )
     info: ClassVar[dict[str, object]] = {
         "plugin_dir": PLUGIN_REL_DIR,
@@ -111,11 +112,11 @@ class AntigravityTruck(StandardTruck):
     def edited_files(self, event: Event) -> tuple[str, ...]:
         """The path arguments. They all have to name the same file."""
         if self.session_root(event) is None:
-            raise Blocked("could not resolve a workspace directory from the hook payload.")
+            raise _GuardDiagnostic("could not resolve a workspace directory from the hook payload.", message_id="guard.unsafe_target", details={"recovery": "cwd"})
         call = event.payload.get("toolCall")
         arguments = call.get("args") if isinstance(call, dict) else None
         if not isinstance(arguments, dict):
-            raise Blocked("write tool call is missing structured arguments; refusing unverified write.")
+            raise _GuardDiagnostic("write tool call is missing structured arguments; refusing unverified write.", message_id="guard.unsafe_target")
         return extract_target_paths(arguments)
 
     def model_names(self, event: Event) -> tuple[str, ...]:
@@ -152,7 +153,7 @@ class AntigravityTruck(StandardTruck):
         return Reply(
             {
                 "decision": "deny",
-                "reason": self.clean_reason(f"hook failed safely ({type(error).__name__}): {error}"),
+                "reason": self.failure_reason(),
             }
         )
 

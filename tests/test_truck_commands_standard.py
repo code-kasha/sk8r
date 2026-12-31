@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: Gemini Helium (High), Claude Opus 5.6
-Date: 2026-12-25
+Written by: Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Claude Opus 5.6, Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-28
 Docs: src/sk8r/docs/code/trucks/shared.md
 """
 
@@ -58,8 +58,7 @@ def _project(root: Path) -> Path:
 def _claude_cmd(root: Path, command: str, shell: str, cwd: str | None) -> dict[str, Any]:
     tool = "PowerShell" if shell == "powershell" else "Bash"
     return {
-        "hook_event_name": "PreToolUse",
-        "tool_name": tool,
+        "hook_event_name": "PreToolUse", "tool_name": tool,
         "tool_input": {"command": command},
         "cwd": str(root) if cwd is None else cwd,
     }
@@ -67,8 +66,7 @@ def _claude_cmd(root: Path, command: str, shell: str, cwd: str | None) -> dict[s
 
 def _codex_cmd(root: Path, command: str, _shell: str, cwd: str | None) -> dict[str, Any]:
     return {
-        "hook_event_name": "PreToolUse",
-        "tool_name": "Bash",
+        "hook_event_name": "PreToolUse", "tool_name": "Bash",
         "tool_input": {"command": command},
         "cwd": str(root) if cwd is None else cwd,
     }
@@ -134,6 +132,14 @@ class TruckCommandsStandardTests(unittest.TestCase):
             return "deny" if code == 2 else f"exit {code}"
         details = reply.get("hookSpecificOutput", reply)
         return str(details.get("permissionDecision") or details.get("decision") or "allow")
+
+    def test_private_command_is_not_echoed(self) -> None:
+        for main, build in _TRUCKS.values():
+            code, reply, _ = _run_hook(main, build(self.root, "rm -rf .git PRIVATE_SENTINEL", "bash", None))
+            self.assertEqual(code, 0)
+            self.assertIn("[guard.protected_command_target]", str(reply))
+            self.assertIn("Git history", str(reply))
+            self.assertNotIn("PRIVATE_SENTINEL", str(reply))
 
     def assert_every_truck(self, expected: str, command: str, *, shell: str, cwd: str | None = None) -> None:
         answers = {truck: self._answer(truck, command, shell=shell, cwd=cwd) for truck in _TRUCKS}

@@ -232,11 +232,17 @@ class CliExtTests(unittest.TestCase):
             self.assertEqual(_run_module([*base, "doctor", "--quick", "--json"], [site], cwd=root).returncode, EXIT_ERROR)
             self.assertFalse(poison_marker.exists())
             cfg.write_text("schema_version = 1\n[demo]\nflag = 'bad'\n", encoding="utf-8")
+            (site / "lazy_helper.py").write_text(
+                "from pathlib import Path\nPath(__file__).with_name('validator-imported').touch()\nORIGIN = 'trusted-lazy'\n",
+                encoding="utf-8",
+            )
             val_doc = _run_module([*base, "--ext", "demo", "doctor", "--quick", "--json"], [site], cwd=root)
             self.assertEqual(val_doc.returncode, EXIT_ERROR)
             self.assertEqual(val_doc.stderr, "")
             val_text = json.dumps(_parse_json(val_doc.stdout))
-            self.assertIn("trusted-lazy", val_text)
+            self.assertIn("demo.flag", val_text)
+            self.assertNotIn("trusted-lazy", val_text)
+            self.assertTrue((site / "validator-imported").exists())
             self.assertNotIn("EVIL", val_text)
             cfg.unlink()
 

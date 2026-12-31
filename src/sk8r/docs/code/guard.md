@@ -26,7 +26,7 @@ print(decision.allowed, decision.code, decision.reason)
 
 1. `models.py` — `AgentPolicy` and `GuardDecision` frozen dataclasses (`GUARD-D1`, `GUARD-D3`).
 2. `baseline.py` *(high-stakes safety boundary)* — `locate_project_file()` refuses links and missing files, `read_project_file()` also reads the file, `read_committed_files()` gets the `HEAD` and staged versions of several files with one Git call, and `compare_with_commit()` compares them. `verify_committed_file()` does all three for one file. Uses `CoreGit`'s sanitized Git environment and empty hooks directory (`BASE_GIT_OVERRIDES`, `empty_hooks_dir()`, `sanitized_git_env()`) so inspecting `HEAD` and the index never executes repository hooks or filters (`GUARD-D1`).
-3. `policy/loader.py` *(high-stakes safety boundary)* — `is_active_member()` and `load_agent_policy()`. Parses committed `sk8r.toml`, validates `[agents]`/`[teammates]` and `never_create` glob patterns, and verifies the agreement file (`GUARD-D1`).
+3. `policy/loader.py` *(high-stakes safety boundary)* — `is_active_member()` and `load_agent_policy()`. Parses committed `sk8r.toml`, has `[agents]`, `[teammates]` and the `never_create` patterns checked by [the shared policy check](core/settings.md#set-d6-one-check-of-the-agent-policy-with-fixed-repair-text), and verifies the agreement file (`GUARD-D1`).
 4. `policy/paths.py` *(high-stakes safety boundary)* — `matches_glob_pattern()` and `evaluate_target_path()`. Evaluates relative paths segment by segment with `fnmatchcase` (case-folded on Windows, exact on POSIX, `**` matching zero or more whole segments so `*` never crosses `/`) and protects owner-managed files (`GUARD-D2`).
 5. `policy/evaluate.py` — `check_guard()`. Composes policy loading, model authorization, and path evaluation into an actionable `GuardDecision` (`GUARD-D2`, `GUARD-D3`).
    - **Verify:** `test_guard_allows_listed_model_and_blocks_unlisted_naming_leads`, `test_guard_detects_missing_uncommitted_tampered_and_symlinked_policy`, `test_guard_blocks_owner_managed_and_never_create_paths`.
@@ -37,6 +37,7 @@ print(decision.allowed, decision.code, decision.reason)
 | --- | --- | --- |
 | `AgentPolicy` | `models.py` | GUARD-D1 |
 | `GuardDecision` | `models.py` | GUARD-D3 |
+| `GuardDecision.policy_step` | `models.py` | GUARD-D3 |
 | `format_leads` | `baseline.py` | GUARD-D3 |
 | `CommittedFile` | `baseline.py` | GUARD-D4 |
 | `ProjectFile` | `baseline.py` | GUARD-D4 |
@@ -223,15 +224,15 @@ print(decision.allowed, decision.code, decision.reason)
 
 - **Where:** `policy/paths.py` (`matches_glob_pattern`, `evaluate_target_path`), `policy/evaluate.py` (`check_guard`).
 - **Problem:** Even an authorized teammate must not silently edit `sk8r.toml`, the project's agreement file, secret-like files matching `never_create`, or paths escaping the project root. Naive `fnmatchcase` on full paths also lets `*` cross `/` boundaries.
-- **Chosen design:** When `target_path` is provided, `evaluate_target_path()` validates it via `validate_relative_path()`, blocks `sk8r.toml` and `policy.agreement` (case-insensitively on Windows) with `code="protected_path"`, and matches `never_create` patterns segment by segment using `fnmatch.fnmatchcase` (case-folded on Windows, exact on POSIX, with `**` matching zero or more whole path segments) returning `code="forbidden_path"`. `[Intent]` `[Tested: test_guard_blocks_owner_managed_and_never_create_paths]` Accented letters are compared in one form (NFC), because macOS treats both spellings as the same file. `[Tested: test_every_truck_sees_both_spellings_of_an_accent]`
+- **Chosen design:** When `target_path` is provided, `evaluate_target_path()` validates it via `validate_relative_path()`, blocks `sk8r.toml` and `policy.agreement` (case-insensitively on Windows) with `code="protected_path"`, and matches `never_create` patterns segment by segment using `fnmatch.fnmatchcase` (case-folded on Windows, exact on POSIX, with `**` matching zero or more whole path segments) returning `code="forbidden_path"`. `[Intent]` `[Tested: test_guard_blocks_owner_managed_and_never_create_paths]` Accented letters are compared in one form (NFC), because macOS treats both spellings as the same file. `[Tested: test_every_truck_sees_both_spellings_of_an_accent]` On Windows, a path with a colon, or with a part that ends in a dot or a space, is refused as `forbidden_path`, because Windows can open the protected file under such a name (`.env::$DATA`). `[Tested: test_guard_cli_refuses_stream_aliases]`
 - **Ruled out:** Relying only on prompt instructions to keep agents away from policy and secret files.
 - **Examples:** `*.pem` covers a file at the project root. `**/*.pem` also covers files in subdirectories. Use forward slashes in policy patterns on every platform.
 
-### GUARD-D3: Actionable refusals naming project leads and next steps
+### GUARD-D3: Actionable refusals and private decision metadata
 
 - **Where:** `models.py` (`GuardDecision`), `policy/evaluate.py` (`check_guard`), `cli/commands/guard.py` (`cmd_guard_check`).
 - **Problem:** Opaque refusals leave an unlisted or blocked agent stuck without knowing who owns the project or how to route a read-only proposal.
-- **Chosen design:** Every `GuardDecision` carries `allowed`, `code`, `reason`, `leads`, `next_step`, `agreement_path`, and `target_path`. Unlisted models and protected-path denials explicitly name the active project lead(s) and direct the caller to send a read-only proposal or draft instead of writing. `[Intent]` `[Tested: test_guard_allows_listed_model_and_blocks_unlisted_naming_leads]` `[Tested: test_cli_guard_check_and_explicit_setup_mode]`
+- **Chosen design:** Every `GuardDecision` carries `allowed`, `code`, `reason`, `leads`, `next_step`, `agreement_path`, and `target_path`, and optionally `rule` ([below](#rule-metadata-for-hook-explanations)) and `repair`. For `invalid_policy`, `repair` names the setting to fix without its value, and `policy_step()` turns it into the owner's next step for the hooks and the CLI. The Python API retains private decision metadata. Both CLI formats use fixed denial text and recovery steps because the raw reason, paths and next step can contain lead names or patterns. See [CLI-D2](cli.md#cli-d2-position-independent-global-flags-and-sanitized-encoding-safe-textjson-output). Unlisted model prose points to the owner without naming teammates. Hook replies omit the roster and use the same refusal for inactive and unknown models. `[Intent]` `[Tested: test_guard_allows_listed_model_and_blocks_unlisted_naming_leads]` `[Tested: test_cli_guard_check_and_explicit_setup_mode]`
 - **Ruled out:** Returning a bare boolean or generic permission error without routing information.
 
 ### GUARD-D4: One Git call for both files, never cached
@@ -310,3 +311,14 @@ explicitly and use the stream for data.
   - Blocking `git reset --hard`, `git clean`, `git checkout -- .`, `git restore`, `git switch -f`, `git stash drop`, `git branch -D`, or `git push --force` (left to the person as a conscious choice, not a hidden limit).
   - Reading saved Git settings or looking up nicknames: it takes a Git call before each check. The guard reads the command, so settings in it that could move the target folder (`-c core.worktree`, `-c include.path`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`) make a checked Git command unclear, and saved ones are the person's. Saving a nickname with a delete or move command in it (`git config alias.<name>`, `git -c alias.<name>=`) is stopped.
   - Allowing `--pathspec-from-file` without reading external files or guessing unknown targets (when the guard isn't sure, it says no).
+
+## Rule metadata for hook explanations
+
+The optional `GuardDecision.rule` distinguishes a matched `never_create` pattern from a path validation
+failure. Both keep the CLI code `forbidden_path`. Command decisions distinguish protected resource kinds
+(`owner_managed`, `guard_file`, `git_history`, `project_folder`, `home_folder`, `other_project`), uncertain
+working folders (`unclear_folder_bash`, `unclear_folder`), and possibly empty shell
+variables (`possibly_empty_variable_bash`, `possibly_empty_variable_powershell`) without copying shell input
+into a hook reason. Guard files matched by `is_guard_path` classify as `guard_file` ahead of `owner_managed`.
+The trucks map those rules to [stable refusal identifiers](trucks/shared.md#truck-d14-explain-a-refusal-inside-the-clients-reason-field).
+The rule adds context only. The same first refusal still decides the action.

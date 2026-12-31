@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
-Date: 2026-12-24
+Written by: Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6, Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-29
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -23,11 +23,7 @@ from sk8r.guard.commands.context import (
     same_path,
 )
 from sk8r.guard.commands.decisions import stop_decision, unclear_decision, unclear_folder_decision
-from sk8r.guard.commands.nested import (
-    NestedSearchLimitError,
-    expand_wildcard,
-    find_nested_project,
-)
+from sk8r.guard.commands.nested import NestedSearchLimitError, expand_wildcard, find_nested_project
 from sk8r.guard.commands.tokens import UNKNOWN
 from sk8r.guard.models import GuardDecision
 
@@ -65,24 +61,21 @@ def _other_sk8r_project_issue(
     ):
         return None
     if not is_destination and resolved.is_dir() and os.path.lexists(resolved / "sk8r.toml"):
-        return stop_decision(f"`{raw}` is another sk8r project and cannot be deleted or moved.", raw)
+        return stop_decision(f"`{raw}` is another sk8r project and cannot be deleted or moved.", raw, rule="other_project")
     if resolved.name.casefold() == "sk8r.toml" and os.path.lexists(resolved):
-        return stop_decision(f"`{raw}` is another sk8r project's sk8r.toml.", raw)
+        return stop_decision(f"`{raw}` is another sk8r project's sk8r.toml.", raw, rule="other_project")
     for folder in (resolved, *resolved.parents):
         if folder.name.casefold() == ".git" and os.path.lexists(folder.parent / "sk8r.toml"):
             if ctx.project_root is not None and same_path(folder.parent, ctx.project_root):
                 return None
             if _is_git_history_path(resolved, folder):
-                return stop_decision(f"`{raw}` is part of another sk8r project's Git history.", raw)
+                return stop_decision(f"`{raw}` is part of another sk8r project's Git history.", raw, rule="other_project")
             return None
     return None
 
 
 def _too_large_decision(raw: str) -> GuardDecision:
-    return unclear_decision(
-        f"`{raw}` holds too many files to check for other sk8r projects.", raw,
-        step="Delete smaller folders inside it one at a time, or ask the user to run this command.",
-    )
+    return unclear_decision(f"`{raw}` holds too many files to check for other sk8r projects.", raw, step="Delete smaller folders inside it one at a time, or ask the user to run this command.")
 
 
 def _guard_path_issue(path: Path, ctx: ProtectedContext, raw: str) -> GuardDecision | None:
@@ -91,8 +84,11 @@ def _guard_path_issue(path: Path, ctx: ProtectedContext, raw: str) -> GuardDecis
     name = path.relative_to(ctx.project_root).as_posix()
     if name == "." or not ctx.is_guard_path(name):
         return None
-    return stop_decision(f"`{raw}` targets `{name}`, which can switch off a sk8r guard.", raw)
+    return stop_decision(f"`{raw}` targets `{name}`, which can switch off a sk8r guard.", raw, rule="guard_file")
 
+
+def _prot_rule(prot: Path, ctx: ProtectedContext) -> str:
+    return "guard_file" if _guard_path_issue(prot, ctx, "") is not None else "owner_managed"
 
 def _nested_project_issue(folder: Path, ctx: ProtectedContext, raw: str) -> GuardDecision | None:
     try:
@@ -101,7 +97,7 @@ def _nested_project_issue(folder: Path, ctx: ProtectedContext, raw: str) -> Guar
         return _too_large_decision(raw)
     if found is None:
         return None
-    return stop_decision(f"`{raw}` holds another sk8r project (`{found}`) and cannot be deleted or moved.", raw)
+    return stop_decision(f"`{raw}` holds another sk8r project (`{found}`) and cannot be deleted or moved.", raw, rule="other_project")
 
 
 def _wildcard_entries_issue(
@@ -132,19 +128,20 @@ def _check_exact_path(
     resolved = path.resolve(strict=False)
     for cand in ([path] if same_path(resolved, path) else [path, resolved]):
         if not is_destination and is_ancestor(cand, ctx.home_dir):
-            return stop_decision(f"`{raw}` would delete or move the home folder or a parent of it.", raw)
+            return stop_decision(f"`{raw}` would delete or move the home folder or a parent of it.", raw, rule="home_folder")
         if ctx.project_root is not None:
             if not is_destination and is_ancestor(cand, ctx.project_root):
-                return stop_decision(f"`{raw}` would delete or move the project folder.", raw)
+                return stop_decision(f"`{raw}` would delete or move the project folder.", raw, rule="project_folder")
             if any(_is_git_history_path(cand, gd, is_destination=is_destination) for gd in ctx.git_dirs):
-                return stop_decision(f"`{raw}` targets the project's Git history.", raw)
+                return stop_decision(f"`{raw}` targets the project's Git history.", raw, rule="git_history")
+            if (guard := _guard_path_issue(cand, ctx, raw)):
+                return guard
             for prot in ctx.protected_files:
                 if same_path(cand, prot):
-                    return stop_decision(f"`{raw}` targets the owner-managed file `{prot.name}`.", raw)
+                    return stop_decision(f"`{raw}` targets the owner-managed file `{prot.name}`.", raw, rule=_prot_rule(prot, ctx))
             if not is_destination and any(same_path(cand, h) for h in ctx.protected_holders):
-                return stop_decision(f"`{raw}` holds owner-managed sk8r files.", raw)
-        if (guard := _guard_path_issue(cand, ctx, raw)):
-            return guard
+                rule = "owner_managed" if any(is_ancestor(cand, p) and _prot_rule(p, ctx) == "owner_managed" for p in ctx.protected_files) else "guard_file"
+                return stop_decision(f"`{raw}` holds owner-managed sk8r files.", raw, rule=rule)
         if (other := _other_sk8r_project_issue(cand, ctx, raw, is_destination=is_destination)):
             return other
     return None if is_destination else _nested_project_issue(resolved, ctx, raw)
@@ -228,17 +225,17 @@ def _check_wildcard(
         parts_ancestor(base_res, ctx.home_dir)
         and _wildcard_matches_path(base, base_res, tail, ctx.home_dir)
     ):
-        return stop_decision(f"`{raw}` matches the home folder.", raw)
+        return stop_decision(f"`{raw}` matches the home folder.", raw, rule="home_folder")
     if ctx.project_root is not None:
         if parts_ancestor(base_res, ctx.project_root) and _wildcard_matches_path(
             base, base_res, tail, ctx.project_root
         ):
-            return stop_decision(f"`{raw}` matches the project folder.", raw)
+            return stop_decision(f"`{raw}` matches the project folder.", raw, rule="project_folder")
         if any(_wildcard_matches_git_dir(base, base_res, tail, gd) for gd in ctx.git_dirs):
-            return stop_decision(f"`{raw}` matches the project's Git history.", raw)
+            return stop_decision(f"`{raw}` matches the project's Git history.", raw, rule="git_history")
         for prot in ctx.protected_files:
             if _wildcard_matches_path(base, base_res, tail, prot):
-                return stop_decision(f"`{raw}` matches owner-managed file `{prot.name}`.", raw)
+                return stop_decision(f"`{raw}` matches owner-managed file `{prot.name}`.", raw, rule=_prot_rule(prot, ctx))
     if (base_other := _other_sk8r_project_issue(base_res, ctx, raw, is_destination=True)):
         return base_other
     entries = cached_dir_entries(base_res, ctx)
@@ -258,7 +255,7 @@ def _check_wildcard(
         if len(tail) == 1:
             if not is_link and is_dir:
                 if has_policy and (ctx.project_root is None or not same_path(child, ctx.project_root)):
-                    return stop_decision(f"`{raw}` is another sk8r project and cannot be deleted or moved.", raw)
+                    return stop_decision(f"`{raw}` is another sk8r project and cannot be deleted or moved.", raw, rule="other_project")
             elif (issue := _other_sk8r_project_issue(child, ctx, raw, is_destination=False)):
                 return issue
         elif has_policy:
@@ -269,7 +266,7 @@ def _check_wildcard(
                 _wildcard_matches_git_dir(rc, rc, tail[1:], rc / ".git")
                 or _wildcard_matches_path(rc, rc, tail[1:], rc / "sk8r.toml")
             ):
-                return stop_decision(f"`{raw}` matches another sk8r project's protected files.", raw)
+                return stop_decision(f"`{raw}` matches another sk8r project's protected files.", raw, rule="other_project")
     return _wildcard_entries_issue(base_res, tail, ctx, raw)
 
 

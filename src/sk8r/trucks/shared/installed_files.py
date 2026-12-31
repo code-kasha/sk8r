@@ -1,5 +1,5 @@
 """
-Written by: Claude Opus 5.6, Gemini 4 Neon
+Written by: Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra
 Reviewed by: Gemini Helium (High)
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/shared.md
@@ -69,12 +69,48 @@ class HookFile:
         return OUTDATED if sha256_bytes(normalized) in self.previous_hashes else CHANGED
 
 
-@dataclass(frozen=True)
-class SkillFile(HookFile):
-    """Instructions for the AI. Doctor calls a missing or old copy untidy, not broken."""
+@dataclass(frozen=True, init=False)
+class SkillFile:
+    """Keep the path available to Guard without reading optional workflow instructions."""
 
-    description: str = "Write the sk8r workflow skill"
-    is_guard: bool = False
+    path: str
+    description: str
+    is_guard: bool
+    update_note: str
+    _source: HookFile | Callable[[], HookFile]
+
+    def __init__(
+        self,
+        path: str,
+        content: bytes | Callable[[], HookFile],
+        description: str = "Write the sk8r workflow skill",
+        is_guard: bool = False,
+        update_note: str = "Replace the existing file",
+        previous_hashes: tuple[str, ...] = (),
+    ) -> None:
+        source = content if callable(content) else HookFile(path, content, previous_hashes=previous_hashes)
+        object.__setattr__(self, "path", path)
+        object.__setattr__(self, "description", description)
+        object.__setattr__(self, "is_guard", is_guard)
+        object.__setattr__(self, "update_note", update_note)
+        object.__setattr__(self, "_source", source)
+
+    def _file(self) -> HookFile:
+        return self._source() if callable(self._source) else self._source
+
+    @property
+    def content(self) -> bytes:
+        return self._file().content
+
+    @property
+    def previous_hashes(self) -> tuple[str, ...]:
+        return self._file().previous_hashes
+
+    def wanted(self, existing: bytes | None) -> bytes:
+        return self._file().wanted(existing)
+
+    def state_of(self, existing: bytes | None) -> str:
+        return self._file().state_of(existing)
 
 
 @dataclass(frozen=True)
@@ -106,4 +142,4 @@ class SettingsFile:
         return OUTDATED if state == READY and wanted != existing else state
 
 
-InstalledFile = HookFile | SettingsFile
+InstalledFile = HookFile | SkillFile | SettingsFile

@@ -47,4 +47,4 @@ Typed domain exception hierarchy rooted at `Sk8rError`, carrying optional `messa
 
 | ID | Symbol | Quirk | Why |
 | --- | --- | --- | --- |
-| Q1 | `Sk8rError` | `message_id` is not validated against `messages.toml` at raise time (`core.06j`, `core.06k`, `core.14b`, `core.15d` are absent from `messages.toml`), and `SettingsError` takes `problems` rather than `details` | Keeps `errors.py` decoupled from `MessageCatalogue`; callers check `catalogue.has(msg_id)` before calling `render()` |
+| Q1 | `Sk8rError` | `message_id` is not validated against `messages.toml` at raise time, and `SettingsError` takes `problems` rather than `details` | Keeps `errors.py` decoupled from `MessageCatalogue`; callers check `catalogue.has(msg_id)` before calling `render()` |

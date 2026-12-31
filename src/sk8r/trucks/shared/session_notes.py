@@ -1,5 +1,5 @@
 """
-Written by: Claude Opus 5.6, Gemini 4 Neon
+Written by: Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra
 Reviewed by: Gemini Helium (High)
 Date: 2026-12-25
 Docs: src/sk8r/docs/code/trucks/shared.md
@@ -27,12 +27,21 @@ class SessionNotes(BaseTruck):
 
     @final
     def _project_note(self, event: Event) -> str:
+        from sk8r.trucks.shared.command_guard import CommandGuard
+        from sk8r.trucks.shared.edit_guard import EditGuard
+
+        startup = ""
         try:
             root = self.session_root(event)
-            summary = sys.modules[__name__].session_summary(root) if root is not None else ""
+            if root is None:
+                return ""
+            if isinstance(self, (EditGuard, CommandGuard)) and (root / "sk8r.toml").is_file():
+                startup = "The sk8r guard ran at chat startup."
+            summary = sys.modules[__name__].session_summary(root)
         except (Sk8rError, OSError, ValueError):
-            return ""
-        return f"{self.note_intro}{summary}" if summary else ""
+            return startup
+        notes = f"{self.note_intro}{summary}" if summary else ""
+        return "\n\n".join(filter(None, (startup, notes)))
 
 
 def __getattr__(name: str) -> Any:

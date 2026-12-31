@@ -1,7 +1,7 @@
 """
-Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon
+Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon, GPT-6.3 Astra
 Reviewed by: Gemini Helium (Medium), GPT-6.3 Astra, Claude Opus 5.6
-Date: 2026-12-25
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/opencode.md
 """
 
@@ -120,11 +120,11 @@ class OpenCodeTruckTests(unittest.TestCase):
                 "model": None,
             }
         )
-        self.assert_denied(_write_event(root, "a.py", model={"providerID": "opencode", "id": "other"}), _MODEL_SLUG)
-        self.assert_denied(_write_event(root, "a.py", model={"providerID": "opencode", "id": "deepseek"}), _MODEL_SLUG)
+        self.assert_denied(_write_event(root, "a.py", model={"providerID": "opencode", "id": "other"}), "Only the owner can add it")
+        self.assert_denied(_write_event(root, "a.py", model={"providerID": "opencode", "id": "deepseek"}), "Only the owner can add it")
         broken = tuple({"providerID": value, "id": _MODEL_SLUG} for value in ("", "  ", 5))
         for model in (None, "", {}, *broken):
-            self.assert_denied(_write_event(root, "a.py", model=model), "did not report the active model")
+            self.assert_denied(_write_event(root, "a.py", model=model), "which model is running")
         for name in ("sk8r.toml", "AGENTS.md", ".env", "certs/dev.pem", ".git/config"):
             with self.subTest(name=name):
                 self.assert_denied(_write_event(root, name), "sk8r:")
@@ -239,7 +239,7 @@ class OpenCodeTruckTests(unittest.TestCase):
         os.link(root / "AGENTS.md", self.base / "outside-agents.md")
         os.link(root / PLUGIN_PATH, other / "alias.js")
         os.link(root / PLUGIN_PATH, self.base / "outside.js")
-        self.assert_denied(_write_event(root, "notes.md"), "owner-managed AGENTS.md")
+        self.assert_denied(_write_event(root, "notes.md"), "Only the owner edits")
         self.assert_denied(_write_event(root, self.base / "outside-agents.md"), "hard links")
         self.assert_denied(_write_event(root, other / "alias.js"), "is a link to")
         self.assert_denied(_write_event(root, self.base / "outside.js"), "is a link to")
@@ -267,7 +267,7 @@ class OpenCodeTruckTests(unittest.TestCase):
             self.assertEqual(_run_hook(_write_event(root, "a.py"))[0], 2)
 
         context_event = {"event": "session.context", "cwd": str(root), "session_id": "s1"}
-        self.assertEqual(_run_hook(context_event), (0, {}, ""))
+        self.assertEqual(_run_hook(context_event), (0, {"context": "The sk8r guard ran at chat startup."}, ""))
         (root / "TODO.md").write_text(
             "# Plan\n\n## Pulse\n- In progress: Build OpenCode truck\n- Next: Run checks\n",
             encoding="utf-8",

@@ -1,7 +1,7 @@
 """
-Written by: Claude Opus 5.6
-Reviewed by: Gemini Helium (High)
-Date: 2026-12-25
+Written by: Claude Opus 5.6, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/shared.md
 """
 
@@ -134,20 +134,27 @@ class TruckStandardTests(unittest.TestCase):
         os.environ.pop("CLAUDE_PROJECT_DIR", None)
 
     def _answer(
-        self, truck: str, path: Path, model: str | None = _MODEL, event: str | None = None, start: bytes = b""
+        self, truck: str, path: Path, model: str | None = _MODEL, event: str | None = None, start: bytes = b"", expected_id: str = ""
     ) -> str:
         main, build = _TRUCKS[truck]
         raw = start + json.dumps(build(self.root, path, model, event), ensure_ascii=False).encode()
         out = io.StringIO()
         with (
             mock.patch("sys.stdin", io.TextIOWrapper(io.BytesIO(raw), encoding="cp1252")),
-            mock.patch("sys.stderr", io.StringIO()),
+            mock.patch("sys.stderr", io.StringIO()) as errors,
         ):
             code = main(stdout=out, argv=[])
+        answer = json.loads(out.getvalue() or "{}")
+        details = answer.get("hookSpecificOutput", answer)
+        if expected_id:
+            self.assertEqual(code, 2 if expected_id == "unavailable" and truck != "antigravity" else 0)
+            reason = details.get("permissionDecisionReason") or details.get("reason") or errors.getvalue()
+            self.assertTrue(reason.startswith(f"sk8r: [guard.{expected_id}]"), reason)
+            self.assertIn("Agent: stop", reason)
+            self.assertNotIn(str(self.root), reason)
+            self.assertNotIn("boom", reason)
         if code != 0:
             return "deny" if code == 2 else f"exit {code}"
-        answer = json.loads(out.getvalue())
-        details = answer.get("hookSpecificOutput", answer)
         return details.get("permissionDecision") or details.get("decision") or "allow"
 
     def assert_every_truck(self, expected: str, path: Path, **kwargs: Any) -> None:
@@ -156,8 +163,9 @@ class TruckStandardTests(unittest.TestCase):
 
     def test_every_truck_gives_the_same_basic_answers(self) -> None:
         self.assert_every_truck("allow", self.root / "src" / "naïve.py")
-        self.assert_every_truck("deny", self.root / "a.py", model="someone-else")
-        self.assert_every_truck("deny", self.root / "a.py", model=None)
+        self.assert_every_truck("deny", self.root / "a.py", model="someone-else", expected_id="unlisted_model")
+        self.assert_every_truck("deny", self.root / ".env", expected_id="never_create")
+        self.assert_every_truck("deny", self.root / "a.py", model=None, expected_id="missing_model")
         for name in ("sk8r.toml", "SK8R.TOML", "AGENTS.md", "agents.md", ".env", "sécret.txt", ".git/config"):
             with self.subTest(name=name):
                 self.assert_every_truck("deny", self.root / name)
@@ -249,7 +257,7 @@ class TruckStandardTests(unittest.TestCase):
     def test_every_truck_blocks_an_edit_when_its_check_crashes(self) -> None:
         for error in (OSError("boom"), RuntimeError("boom")):
             with mock.patch("sk8r.trucks.shared.edit_guard.refuse_writes", side_effect=error):
-                self.assert_every_truck("deny", self.root / "a.py")
+                self.assert_every_truck("deny", self.root / "a.py", expected_id="unavailable")
 
     def test_every_setup_preview_tells_the_person_what_to_expect(self) -> None:
         for truck, build in _BUILDERS.items():

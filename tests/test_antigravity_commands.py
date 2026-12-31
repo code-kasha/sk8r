@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, GPT-6.3 Astra
 Reviewed by: Gemini Helium (High), Claude Opus 5.6, GPT-6.2 Sol
-Date: 2026-12-25
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/antigravity.md
 """
 
@@ -19,7 +19,7 @@ from unittest import mock
 
 from sk8r.core.project import Project
 from sk8r.trucks.antigravity import AntigravityTruck, build_antigravity_extension
-from sk8r.trucks.antigravity.config import PLUGIN_HOOKS_REL
+from sk8r.trucks.antigravity.config import PLUGIN_HOOKS_REL, PLUGIN_MANIFEST_REL
 from sk8r.trucks.antigravity.hook import main as hook_main
 
 _POLICY = """schema_version = 1
@@ -110,7 +110,7 @@ class AntigravityCommandsTests(unittest.TestCase):
 
     def test_antigravity_post_invocation_notices_rule_changes_without_overwrite(self) -> None:
         start = {"hookEventName": "SessionStart", "cwd": str(self.repo), "workspacePaths": [str(self.repo)]}
-        self.assertEqual(_ask(start), (0, {}))
+        self.assertEqual(_ask(start)[1]["injectSteps"][0]["systemMessage"]["systemMessage"], "The sk8r guard ran at chat startup.")
 
         post = {
             "hookEventName": "PostInvocation",
@@ -134,6 +134,30 @@ class AntigravityCommandsTests(unittest.TestCase):
         code, session_reply = _ask(start)
         self.assertEqual(code, 0)
         self.assertIn("AGENTS.md", session_reply["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+    def test_antigravity_manifest_upgrade_distinguishes_local_edits(self) -> None:
+        project = Project(self.repo, user_data={})
+        self.assertTrue(project.connection.register(build_antigravity_extension()))
+        policy = self.repo / "sk8r.toml"
+        committed = policy.read_bytes()
+        project.setup.apply_setup(project.setup.plan_setup(mode="project"), confirmed=True)
+        policy.write_bytes(committed)
+        path = self.repo / PLUGIN_MANIFEST_REL
+        current = path.read_bytes()
+        manifest = json.loads(current)
+        self.assertEqual(manifest["homepage"], "https://github.com/code-kasha/sk8r/tree/main/src/sk8r/docs")
+        manifest["homepage"] = "https://github.com/code-kasha/sk8r-docs"
+        previous = (json.dumps(manifest, indent=2) + "\n").encode()
+        self.assertRegex(manifest.pop("version"), r"^\d+\.\d+\.\d+$")
+        old = (json.dumps(manifest, indent=2) + "\n").encode()
+        with mock.patch.object(AntigravityTruck, "_check_program", return_value=None):
+            for data, group in ((old + b" ", "broken"), (previous, "tidy"), (old.replace(b"\n", b"\r\n"), "tidy")):
+                path.write_bytes(data)
+                findings = [f for f in project.doctor.run().findings if f.code == "antigravity.plugin"]
+                self.assertEqual([f.group for f in findings], [group], findings)
+                self.assertEqual(path.read_bytes(), data)
+        project.setup.apply_setup(project.setup.plan_setup(mode="project"), confirmed=True)
+        self.assertEqual(path.read_bytes(), current)
 
     def test_antigravity_legacy_hooks_report_outdated_and_upgrade_cleanly(self) -> None:
         project = Project(self.repo, user_data={})

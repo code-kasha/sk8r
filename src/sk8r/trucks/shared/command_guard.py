@@ -1,7 +1,7 @@
 """
-Written by: Claude Opus 5.6, Gemini 4 Neon
-Reviewed by: Gemini Helium (High), Grok 4.5
-Date: 2026-12-25
+Written by: Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Grok 4.5, Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/shared.md
 """
 
@@ -15,10 +15,10 @@ from typing import Any, ClassVar, final
 
 from sk8r.core.errors import UnsafePathError
 from sk8r.trucks.shared.base import BaseTruck
-from sk8r.trucks.shared.events import Blocked, Event, is_list_of
+from sk8r.trucks.shared.events import Event, _GuardDiagnostic, is_list_of
+from sk8r.trucks.shared.explanations import Refusal, from_decision
 from sk8r.trucks.shared.protected_files import GUARD_FILES, is_guard_path
 from sk8r.trucks.shared.targets import find_session_root
-from sk8r.trucks.shared.writes import Refusal
 
 
 class CommandGuard(BaseTruck):
@@ -51,12 +51,12 @@ class CommandGuard(BaseTruck):
     def _refuse_command(self, event: Event) -> Refusal | None:
         command = self.command_text(event)
         if not isinstance(command, str):
-            return Refusal("could not read the shell command.")
+            return Refusal("Could not read the shell command.", "Provide an explicit command.", message_id="guard.unclear_command_target")
         if not command.strip():
             return None
         shells = self.command_shells(event)
         if not is_list_of(shells, str) or not shells:
-            raise Blocked(
+            raise _GuardDiagnostic(
                 "this truck has a mistake. `command_shells()` has to return a list of text, such as ('bash',)."
             )
         mod = sys.modules[__name__]
@@ -95,9 +95,9 @@ class CommandGuard(BaseTruck):
                 )
                 if not decision.allowed:
                     if idx == 0 or decision.code == "protected_command_target":
-                        return Refusal(decision.reason, decision.next_step)
+                        return from_decision(decision)
                     if mod.has_risky_command(command, shell=norm):
-                        return Refusal(decision.reason, decision.next_step)
+                        return from_decision(decision)
         return None
 
 

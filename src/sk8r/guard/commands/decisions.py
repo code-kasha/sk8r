@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6
-Date: 2026-12-24
+Written by: Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6, Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-29
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -10,12 +10,12 @@ from __future__ import annotations
 from sk8r.guard.models import GuardDecision
 
 
-def stop_decision(reason: str, target: str) -> GuardDecision:
+def stop_decision(reason: str, target: str, *, rule: str | None = None) -> GuardDecision:
     step = (
         "Leave protected project files and Git history untouched, "
         "or ask the user to run this command."
     )
-    return GuardDecision(False, "protected_command_target", reason, next_step=step, target_path=target)
+    return GuardDecision(False, "protected_command_target", reason, next_step=step, target_path=target, rule=rule)
 
 
 def unclear_decision(
@@ -33,7 +33,8 @@ def unclear_folder_decision(target: str, *, shell: str = "bash") -> GuardDecisio
         if shell == "powershell"
         else "Use `cd build && rm -rf *`, or name the folder: `rm -rf build/*`."
     )
+    rule = "unclear_folder_bash" if shell == "bash" else "unclear_folder"
     return GuardDecision(
         False, "unclear_command_target", f"The working folder is not certain for `{target}`.",
-        next_step=step, target_path=target,
+        next_step=step, target_path=target, rule=rule,
     )

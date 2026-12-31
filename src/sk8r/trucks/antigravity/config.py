@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini Helium (High), GPT-6.2 Sol
-Date: 2026-12-25
+Written by: Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), GPT-6.2 Sol, Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/antigravity.md
 """
 
@@ -9,7 +9,14 @@ from __future__ import annotations
 
 import json
 
+from sk8r.trucks.shared.workflow import render_workflow_skill
+
 PLUGIN_NAME = "sk8r"
+PLUGIN_VERSION = "0.8.0"
+LEGACY_MANIFEST_HASHES = (
+    "2437f5eab83d051fefde772632bb9d2d66ddf421f081448b4b6be7ba5be46567",
+    "e79ef3a2c203a2fc34a5ecd88c54cb37c2678ce75161cf473479529800ccfe94",
+)
 PLUGIN_REL_DIR = ".agents/plugins/sk8r"
 PLUGIN_MANIFEST_REL = ".agents/plugins/sk8r/plugin.json"
 PLUGIN_HOOKS_REL = ".agents/plugins/sk8r/hooks.json"
@@ -26,43 +33,15 @@ LEGACY_HOOKS_HASHES = (
     "28cd960758aaadbc6efa99238eaa1aa6a09406a41fc746e5795c7a81ce664ac5",
 )
 
-SKILL_MARKDOWN = """---
-name: sk8r
-description: >-
-  Use when working in a repository configured with sk8r to check workspace status,
-  verify agreement and guard rules, handle a denied edit or command, manage session
-  handoffs, inspect project health, or preview and restore safe undo history.
----
-
-# sk8r Workflow
-
-Use `sk8r` CLI commands for safe, local-first project continuity:
-
-1. Check current Pulse and handoffs before editing:
-   `sk8r status`
-2. List or read open session handoffs:
-   `sk8r handoff list`
-   `sk8r handoff read <id>`
-3. Verify model and target path permissions before proposing edits:
-   `sk8r guard check --model <model> --path <relative-path>`
-4. Leave a handoff before ending a session:
-   `sk8r handoff write --from <actor> --summary "<summary>" --next "<step>"`
-5. Inspect project health or undo history when recovering from mistakes:
-   `sk8r --ext antigravity doctor`
-   `sk8r undo preview`
-
-Never bypass `sk8r.toml`, `AGENTS.md`, or `never_create` rules. If the guard denies
-an edit or command, stop: send a read-only proposal to the project lead(s) named in
-the message, or ask the user to run the command. If sk8r reports that project rule
-files changed after a command, tell the user right away.
-"""
+SKILL_MARKDOWN: str
 
 
 def render_plugin_manifest() -> str:
     payload = {
         "name": PLUGIN_NAME,
+        "version": PLUGIN_VERSION,
         "author": {"name": "code-kasha", "url": "https://github.com/code-kasha/sk8r"},
-        "homepage": "https://github.com/code-kasha/sk8r-docs",
+        "homepage": "https://github.com/code-kasha/sk8r/tree/main/src/sk8r/docs",
         "repository": {"type": "git", "url": "https://github.com/code-kasha/sk8r"},
     }
     return json.dumps(payload, indent=2) + "\n"
@@ -85,3 +64,9 @@ def render_hooks_config() -> str:
         }
     }
     return json.dumps(payload, indent=2) + "\n"
+
+
+def __getattr__(name: str) -> str:
+    if name == "SKILL_MARKDOWN":
+        return render_workflow_skill("antigravity")
+    raise AttributeError(name)

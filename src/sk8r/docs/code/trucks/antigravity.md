@@ -6,7 +6,7 @@
 
 **Compliance boundary:** Official documented Antigravity plugin, hook, and skill surfaces only (per Antigravity's documented plugin and lifecycle hooks schemas in `~/.gemini/antigravity-cli/builtin/skills/agy-customizations/docs/hooks.md`: top-level named hook entry in root `hooks.json`, grouped `PreToolUse` with `matcher` + `hooks`, flat `PostInvocation` and `SessionStart` handler lists, camelCase protojson payloads, and `injectSteps[].systemMessage.systemMessage`). Local-only, zero runtime dependencies, zero credential access, and zero quota or limit workarounds. `sk8r.core` remains strictly acyclic and unaware of `sk8r.trucks`.
 
-**Layout:** Package (`trucks/antigravity/`) split into `truck.py` (`AntigravityTruck`, everything that differs from other tools), `config.py` (plugin files), `payload.py` (reading the input) and `hook.py` (starts the hook program). The rest is shared by all trucks: [shared.md](shared.md).
+**Layout:** Package (`trucks/antigravity/`) split into `truck.py` (`AntigravityTruck`, everything that differs from other tools), `config.py` (plugin files), `payload.py` (reading the input) and `hook.py` (starts the hook program). The rest is shared by all trucks, also [the skill's text](shared.md#truck-d15-one-file-for-the-workflow-text-of-all-four-tools): [shared.md](shared.md).
 
 ## Minimal runnable example
 
@@ -23,6 +23,8 @@ print(connection.run_command("antigravity-info", ()))
 
 | Symbol | File | Decision / Quirk |
 | --- | --- | --- |
+| `PLUGIN_VERSION` | `config.py` | AGY-D1 |
+| `LEGACY_MANIFEST_HASHES` | `config.py` | AGY-D1 |
 | `PLUGIN_NAME` | `config.py` | AGY-D1 |
 | `PLUGIN_REL_DIR` | `config.py` | AGY-D1 |
 | `PLUGIN_MANIFEST_REL` | `config.py` | AGY-D1 |
@@ -64,6 +66,7 @@ print(connection.run_command("antigravity-info", ()))
 
 - **Where:** `config.py`, `truck.py`, `pyproject.toml`.
 - **Decision (2026-12-23):** Ship Bucket 2 client trucks in-repo under `src/sk8r/trucks/<client>/` registered via `[project.entry-points."sk8r.extensions"]`, and install Antigravity files into a self-contained native plugin directory `.agents/plugins/sk8r/` (`plugin.json`, root `hooks.json`, `skills/sk8r/SKILL.md`).
+- **Plugin version (30 December 2026).** Antigravity strict validation requires a version for marketplace discovery. Version the installed plugin independently of the Python package so unrelated package updates do not invalidate a working manifest. When changing the plugin version, add the previous manifest's normalized SHA-256 to `LEGACY_MANIFEST_HASHES`. Doctor recognizes the original versionless manifest as outdated and flags other edits for review. [Tested: test_antigravity_manifest_upgrade_distinguishes_local_edits]
 - **Why:**
   - Keeps `2.0-rc` packaging simple (zero extra repos/packages or third-party deps) while `test_core_does_not_import_sibling_application_packages` enforces that `sk8r.core` never imports `sk8r.trucks`.
   - `.agents/plugins/sk8r/` is non-destructive: it never overwrites a user's root `.agents/hooks.json` or `AGENTS.md`, and users can disable or re-enable it via `agy plugin disable sk8r` or `config.json` without losing their preference on reinstall.
@@ -143,3 +146,9 @@ print(connection.run_command("antigravity-info", ()))
 | Q1 | `PLUGIN_HOOKS_REL` | `hooks.json` lives at `.agents/plugins/sk8r/hooks.json`, never `hooks/hooks.json` | Antigravity's runtime plugin loader only stages `hooks/hooks.json` for imported Gemini/Claude extensions; native plugins containing `plugin.json` must place `hooks.json` at the plugin root |
 | Q2 | `AntigravityTruck.failed`, `main` | Always exits `0`, catches all errors, and emits strict camelCase protojson on `stdout` | Antigravity user/workspace `PreToolUse` hooks fail open on non-zero exit codes or malformed JSON; denials and errors must exit `0` with `{"decision": "deny", "reason": "..."}` |
 | Q3 | `AntigravityTruck.add_note` | Uses the shared truck summary in `shared/session_summary.py`, which reads Pulse with bounded `parse_pulse_block()` | `RecordsStore.read_pulse()` may persist `pulse_notices.json` in `state_dir`. `SessionStart` stays read-only. |
+
+## Guard explanations
+
+A denial or handled check failure returns only `decision` and `reason` on stdout and exits 0. Auto-model questions remain unchanged. A missing executable can still let a call through.
+
+See the [shared identifier contract](shared.md#truck-d14-explain-a-refusal-inside-the-clients-reason-field).

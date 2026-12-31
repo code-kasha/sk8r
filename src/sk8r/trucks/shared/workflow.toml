@@ -1,0 +1,105 @@
+schema_version = 1
+
+[commands]
+context = "sk8r context"
+handoff_list = "sk8r handoff list"
+handoff_read = "sk8r handoff read <id>"
+handoff_write = 'sk8r handoff write --from <actor> --summary "<summary>" --next "<step>"'
+guard_check = "sk8r guard check --model <model> --path <relative-path>"
+doctor = "sk8r --ext {client} doctor"
+undo_preview = "sk8r undo preview"
+
+[guidance]
+refusal = [
+    "If a guard check blocks an action, stop and report its identifier and reason.",
+    "Offer a read-only proposal for a policy denial. For guard.unavailable or guard.invalid_reply,",
+    "report the failed check and ask the owner to check setup. Never bypass the guard.",
+    "Verify the native tool result and resulting state before claiming success, even on exit 0.",
+]
+rule_change = [
+    "If sk8r reports that project rule",
+    "files changed after a command, tell the user right away.",
+]
+extra = []
+
+[layouts.bullet]
+kind = "bullet"
+heading = "# sk8r workflow"
+description = "Use when picking up, recording or handing off work in a project configured with sk8r, or when a {action_subject} or command was denied by the sk8r guard."
+start = """Start with `{context}` and `{handoff_list}`. Read the relevant handoff with
+  `{handoff_read}` and confirm its next action against the workspace."""
+handoff = """Record the decision and next action with
+  `{handoff_write}`."""
+recovery = """Use `{doctor}` to check setup, and `{undo_preview}` for
+  writes recorded by sk8r."""
+
+[layouts.numbered]
+kind = "numbered"
+heading = "# sk8r Workflow"
+intro = "Use `sk8r` CLI commands for safe, local-first project continuity:"
+rules_prefix = "Never bypass `sk8r.toml`, `AGENTS.md`, or `never_create` rules. "
+
+[[layouts.numbered.steps]]
+label = "Check current Pulse and handoffs before editing:"
+commands = ["context"]
+
+[[layouts.numbered.steps]]
+label = "List or read open session handoffs:"
+commands = ["handoff_list", "handoff_read"]
+
+[[layouts.numbered.steps]]
+label = "Verify model and target path permissions before proposing edits:"
+commands = ["guard_check"]
+
+[[layouts.numbered.steps]]
+label = "Leave a handoff before ending a session:"
+commands = ["handoff_write"]
+
+[[layouts.numbered.steps]]
+label = "Inspect project health or undo history when recovering from mistakes:"
+commands = ["doctor", "undo_preview"]
+
+[clients.claude]
+layout = "bullet"
+name = "sk8r"
+action_subject = "file edit"
+legacy_hashes = [
+    "02f7909cdcaa6f43fe7adf39a45e76f46bf6eed7d0dab20abfb61522ce22cf5f",
+    "3c4d7703b15fb7f5ed613f5680398e92de4d7ceb78c8c2580967b41a10327e37",
+    "824916bfdbac885150f2455b38c2063bbaf132121b1958279c0afa2791dad29a",
+]
+
+[clients.codex]
+layout = "bullet"
+name = "sk8r-codex"
+action_subject = "patch"
+guard_prefix = "Before editing, follow the repository agreement. "
+legacy_hashes = [
+    "3e97ad70976d7bb429daac8e6fe53ecacb2a45153bcd703731fc7b047a9a3125",
+    "8d47c1db5141739886ec0ac9d1eb869852387351b125bd9a75898bb51158901a",
+    "bc589e1df02574cef03181b5c375e06ce71f2ef88ea8b62c4dc1915b77d7adc3",
+]
+
+[clients.opencode]
+layout = "bullet"
+name = "sk8r"
+action_subject = "file edit"
+legacy_hashes = [
+    "3a0a1e59f22763fce2a14be9af8d6451b22b588128139146f51090623e7a85f4",
+    "6f02b215122ef42942e5dae9e90d49371e2194c6638d8cd97f0e0f99fe08b8f8",
+    "a9e351ac06781712e40a76cbf30dd9eef31a4022affabc2224b39ee47999ccf4",
+]
+
+[clients.antigravity]
+layout = "numbered"
+name = "sk8r"
+description_lines = [
+    "Use when working in a repository configured with sk8r to review the project Pulse,",
+    "verify agreement and guard rules, handle a denied edit or command, manage session",
+    "handoffs, inspect project health, or preview and restore safe undo history.",
+]
+legacy_hashes = [
+    "6927bdf8d4dc65ebdf7bc6eb846532530ca1d4406ba41b459a49f9bd87069005",
+    "52b6459e595e24eae8ab4562dfe70a851eb9c72bad819228410e59ac69b5eb0a",
+    "41ef79e97cdaac6f84422c4a8cc88dfff60bff1eec863b984813096d3f2b4073",
+]

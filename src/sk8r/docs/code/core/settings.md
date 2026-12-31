@@ -38,7 +38,7 @@ Read the eight implementation files in this order:
 
 1. `models.py` — `SUPPORTED_SCHEMA_VERSION`, `type_label()`, and frozen dataclasses (`SettingSpec`, `ResolvedSetting`, `LoadedSettings`). Pure data shapes; keep `bool` checked before `int` (`Q1`).
 2. `defaults.py` — `default_core_specs()`, registering built-in `project.*` and `safety.*` settings with `safety_rank` callables (`Q2`). Safe place to add new core settings.
-3. `validate.py` — `validate_setting_value()`, `read_toml_file()`, and `validate_document()`. Collects every schema, type, typo, and `[messages]` error in one pass before raising (`SET-D3`).
+3. `validate.py` — `validate_setting_value()`, `read_toml_file()`, and `validate_document()`. Collects every schema, type, typo, and `[messages]` error in one pass before raising (`SET-D3`). Also holds the internal check of `[agents]` and `[teammates]` that the guard and Doctor share (`SET-D6`).
 4. `store.py` *(high-stakes policy boundary)* — `SettingsStore` registration, three-layer merge (`default` -> `user` -> `project`), and monotonic safety enforcement.
    - **Invariants:** Project config can tighten `safety.*` (`safety_rank(project) >= safety_rank(baseline)`) but never loosen it; project `[messages]` is always rejected; `catalogue.apply_user_overrides()` runs only after full validation succeeds (`SET-D4`, `Q3`).
    - **Safe edit boundaries:** Adding new core specs or provenance helpers is safe; never bypass `safety_rank` checks or allow project `[messages]`.
@@ -66,6 +66,9 @@ External callers import the public API (`SUPPORTED_SCHEMA_VERSION`, `LoadedSetti
 | `validate_setting_value` | `validate.py` | SET-D3, Q1 |
 | `read_toml_file` | `validate.py` | SET-D3 |
 | `validate_document` | `validate.py` | SET-D3, SET-D4, Q1 |
+| `_policy_repair` | `validate.py` | SET-D6 |
+| `_PolicyRepair` | `validate.py` | SET-D6 |
+| `_is_active_member` | `validate.py` | SET-D6 |
 | `SettingsStore` | `store.py` | SET-D1, SET-D2 |
 | `SettingsStore.register` | `store.py` | SET-D2 |
 | `SettingsStore.register_many` | `store.py` | SET-D2 |
@@ -91,10 +94,10 @@ External callers import the public API (`SUPPORTED_SCHEMA_VERSION`, `LoadedSetti
 
 ### SET-D1: Eight focused files separating schema/store from TOML rendering, scanning, layout, and patching
 
-- **Where:** `models.py`, `defaults.py`, `validate.py`, `store.py`, `toml_render.py`, `toml_scan.py`, `toml_layout.py`, `toml_patch.py`, `__init__.py`.
+- **Where:** `models.py`, `defaults.py`, `validate.py`, `store.py`, `toml/render.py`, `toml/scan.py`, `toml/layout.py`, `toml/patch.py`, `__init__.py`.
 - **Problem:** Placing setting schemas, layered validation/merging, TOML lexical scanning/rendering, and comment-preserving patching into one file blurs safety boundaries and would exceed the repository's 300-line file limit.
-- **Chosen design:** Split the package into eight single-responsibility modules — data shapes (`models.py`), built-in core specs (`defaults.py`), validation (`validate.py`), layered store (`store.py`), TOML emission & diffing (`toml_render.py`), lexical scanning (`toml_scan.py`), layout analysis (`toml_layout.py`), and comment-preserving patching (`toml_patch.py`) — with `__init__.py` re-exporting the curated public surface. `[Intent]`
-- **Ruled out:** Combining `toml_scan.py` and `toml_patch.py` into a single TOML editing module, which would exceed the 300-line ceiling and tangle character-level quoting/scanning with layout assembly and post-patch verification.
+- **Chosen design:** Split the package into eight single-responsibility modules — data shapes (`models.py`), built-in core specs (`defaults.py`), validation (`validate.py`), layered store (`store.py`), TOML emission & diffing (`toml/render.py`), lexical scanning (`toml/scan.py`), layout analysis (`toml/layout.py`), and comment-preserving patching (`toml/patch.py`) — with `__init__.py` re-exporting the curated public surface. `[Intent]`
+- **Ruled out:** Combining `toml/scan.py` and `toml/patch.py` into a single TOML editing module, which would exceed the 300-line ceiling and tangle character-level quoting/scanning with layout assembly and post-patch verification.
 - **Limits & failure modes:** Internal helper functions across submodules (`type_label`, `validate_setting_value`, `default_core_specs`, `toml_key`, `toml_value`, `line_eol_split`, `parse_toml_key_path`, `find_key_eq`, `scan_toml_segment`, `parse_table_header`, `scan_toml_layout`) are public module symbols without leading underscores even though `__init__.py` does not re-export them.
 - **Reconsider if:** Any of the eight modules approaches the 300-line limit or takes on a second unrelated responsibility.
 
@@ -102,7 +105,7 @@ External callers import the public API (`SUPPORTED_SCHEMA_VERSION`, `LoadedSetti
 
 - **Where:** `models.py` (`SettingSpec`), `defaults.py` (`default_core_specs`), `store.py` (`SettingsStore`, `SettingsStore.register`, `SettingsStore.register_many`, `SettingsStore.specs`).
 - **Problem:** Core and extensions need to contribute typed settings with defaults and constraints without allowing an extension to overwrite another owner's keys or collide with user message wording overrides.
-- **Chosen design:** `SettingsStore.__init__()` registers `default_core_specs()` (`project.name`, `project.kind`, `project.mode`, `project.records_branch`, `project.plan`, `project.log`, `safety.guard_level`, `safety.allow_external_writes`, all with `owner="core"`). `register()` rejects empty section or key names, forbids registering any setting under section `"messages"`, and raises `SettingsError` if another owner already registered `section.key` while allowing the same owner to re-register its own spec. `specs()` returns registered specs in sorted `(section, key)` order. `[Intent]` `[Tested: test_all_seven_extension_points_and_broken_extension_isolation]` `[Tested: test_validation_catches_typos_bad_types_and_bad_toml_without_guessing]`
+- **Chosen design:** `SettingsStore.__init__()` registers `default_core_specs()` (`project.name`, `project.kind`, `project.mode`, `project.records_branch`, `project.plan`, `project.log`, `project.handoffs`, `project.share_handoffs`, `safety.guard_level`, `safety.allow_external_writes`, all with `owner="core"`). `register()` rejects empty section or key names, forbids registering any setting under section `"messages"`, and raises `SettingsError` if another owner already registered `section.key` while allowing the same owner to re-register its own spec. `specs()` returns registered specs in sorted `(section, key)` order. `[Intent]` `[Tested: test_all_seven_extension_points_and_broken_extension_isolation]` `[Tested: test_validation_catches_typos_bad_types_and_bad_toml_without_guessing]`
 - **Ruled out:** Passing unknown keys through unvalidated, or last-writer-wins cross-owner replacement, which hides configuration typos and allows an extension to silently redefine core settings.
 - **Evidence:** `test_all_seven_extension_points_and_broken_extension_isolation`, `test_all_seven_core_parts_work_together_in_isolated_worktree`, and `test_validation_catches_typos_bad_types_and_bad_toml_without_guessing` register extension specs and load settings against them. `[Tested: test_all_seven_extension_points_and_broken_extension_isolation]` `[Tested: test_all_seven_core_parts_work_together_in_isolated_worktree]`
 - **Limits & failure modes:** Cross-owner collision rejection, empty section/key rejection, and reserving `"messages"` inside `register()` are not directly exercised by dedicated unit tests. `[Untested]` `register()` mutates `SettingsStore._specs` in place without locking.
@@ -128,7 +131,7 @@ External callers import the public API (`SUPPORTED_SCHEMA_VERSION`, `LoadedSetti
 - **Where:** `models.py` (`SettingSpec`, `ResolvedSetting`, `LoadedSettings`), `defaults.py` (`default_core_specs`), `validate.py` (`validate_document`), `store.py` (`SettingsStore.load`).
 - **Problem:** A project's `sk8r.toml` should configure project metadata and may tighten safety settings, but must not weaken a user's safety baseline or rewrite user-facing message wording via `[messages]`. Callers also need to report which layer supplied each effective value.
 - **Chosen design:**
-  1. `SettingsStore.load()` initializes all registered specs from defaults (`source="default"`, copying `list` defaults with `list(spec.default)`), overlays validated user defaults (`allow_messages=True`, `source="user"`), and overlays validated project settings (`allow_messages=False`, `source="project"`).
+  1. `SettingsStore.load()` initializes all registered specs from defaults (`source="default"`, copying `list` defaults with `list(spec.default)`), overlays validated user defaults (`allow_messages=True`, `source="user"`, while rejecting `guard.*` message IDs so personal wording overrides cannot alter guard refusals), and overlays validated project settings (`allow_messages=False`, `source="project"`).
   2. For any spec with a `safety_rank` callable (`safety.guard_level`: `off=0 < soft=1 < strict=2`; `safety.allow_external_writes`: `True=0 < False=1`), if the project value has `safety_rank(val) < safety_rank(baseline_val)`, `load()` records a `core.06s` violation instead of applying it. When safety violations are the only project errors, `_raise_for_problems()` raises `SafetyLooseningError` (subclass of `SettingsError`).
   3. Only after both layers validate cleanly does `load()` call `self.catalogue.apply_user_overrides(message_overrides)`, while `MessageCatalogue.render_for_log()` remains anchored to default wording.
   4. `load()` returns a frozen `LoadedSettings` carrying `values`, `sources`, `message_overrides`, and a sorted `resolved` tuple of `ResolvedSetting` records (`is_safety = spec.safety_rank is not None`). `[Intent]` `[Tested: test_project_overrides_user_defaults_but_cannot_loosen_safety_or_messages]` `[Tested: test_one_go_setup_drift_binding_local_mode_and_external_permission]`
@@ -142,10 +145,10 @@ External callers import the public API (`SUPPORTED_SCHEMA_VERSION`, `LoadedSetti
 
 ### SET-D5: Zero-dependency TOML emission and conservative comment-preserving patching with parse-back verification
 
-- **Where:** `toml_render.py` (`toml_key`, `toml_value`, `dump_toml`, `diff_config_dicts`), `toml_scan.py` (`TomlAssignment`, `line_eol_split`, `parse_toml_key_path`, `find_key_eq`, `scan_toml_segment`, `parse_table_header`), `toml_layout.py` (`TomlLayout`, `scan_toml_layout`), `toml_patch.py` (`patch_toml_preserving_comments`, `_flatten_updates`, `_assemble_patched_lines`).
+- **Where:** `toml/render.py` (`toml_key`, `toml_value`, `dump_toml`, `diff_config_dicts`), `toml/scan.py` (`TomlAssignment`, `line_eol_split`, `parse_toml_key_path`, `find_key_eq`, `scan_toml_segment`, `parse_table_header`), `toml/layout.py` (`TomlLayout`, `scan_toml_layout`), `toml/patch.py` (`patch_toml_preserving_comments`, `_flatten_updates`, `_assemble_patched_lines`).
 - **Problem:** `sk8r` has zero third-party runtime dependencies (`dependencies = []` in `pyproject.toml`), and Python's stdlib `tomllib` only reads TOML. Re-writing `sk8r.toml` from parsed dicts destroys comments, key order, and CRLF endings, whereas naive text replacement corrupts `#` inside strings, multiline values, or inline tables.
 - **Chosen design:**
-  1. `toml_render.py` implements minimal serialization (`toml_key`, `toml_value`, `dump_toml` — verified via `tomllib.loads()`), while `toml_scan.py` provides a single-pass lexical scanner (`line_eol_split`, `parse_toml_key_path`, `find_key_eq`, `scan_toml_segment`, `parse_table_header`) that tracks single-line strings, `"""`/`'''` multiline strings, `[`/`{` nesting depth, `#` comments outside strings, and `[table]` vs `[[array]]` headers.
+  1. `toml/render.py` implements minimal serialization (`toml_key`, `toml_value`, `dump_toml` — verified via `tomllib.loads()`), while `toml/scan.py` provides a single-pass lexical scanner (`line_eol_split`, `parse_toml_key_path`, `find_key_eq`, `scan_toml_segment`, `parse_table_header`) that tracks single-line strings, `"""`/`'''` multiline strings, `[`/`{` nesting depth, `#` comments outside strings, and `[table]` vs `[[array]]` headers.
   2. `patch_toml_preserving_comments()` computes added or modified leaf paths via `_flatten_updates()` (returning `raw_text` unchanged when there are no updates), preserves CRLF vs LF for inserted lines (`"\r\n" if "\r\n" in raw_text else "\n"`), scans the file into `TomlLayout` via `scan_toml_layout()`, and replaces existing single-line values strictly across `[val_start:val_end]` so indentation and trailing `#` comments survive untouched.
   3. New root keys are inserted before the first `[table]` header (above any blank lines immediately preceding it), new keys for existing sections are inserted after that section's last line, and missing sections are appended at the end.
   4. Any update touching a multiline value, inline table, duplicate/ambiguous key, ancestor assignment/inline table, unparseable line/header, or unterminated multiline construct raises `SetupError` asking for a manual edit instead of discarding formatting.
@@ -161,6 +164,13 @@ External callers import the public API (`SUPPORTED_SCHEMA_VERSION`, `LoadedSetti
   - `toml_key()` tests bare-key characters with Python's `str.isalnum()`, which accepts non-ASCII Unicode letters/digits even though TOML 1.0 bare keys permit only ASCII `[A-Za-z0-9_-]`; non-ASCII keys would fail `tomllib.loads()` verification. `[TOML 1.0 spec]` `[Untested]`
   - Mixed CRLF/LF input files keep existing lines' endings unchanged while emitting newly inserted lines with `\r\n`.
   - `diff_config_dicts()` reports `(removed)` entries for preview display, even though `patch_toml_preserving_comments()` does not perform key removal.
+
+### SET-D6: One check of the agent policy, with fixed repair text
+
+- **Where:** `validate.py` (`_policy_repair`, `_PolicyRepair`, `_is_active_member`).
+- **Problem:** A hook said `sk8r.toml` had a bad setting and pointed to `sk8r guard check`, which hides private details and so couldn't name the setting either. Doctor's settings check skipped the policy tables.
+- **Chosen design:** `_policy_repair()` returns the first problem in `[agents]` or `[teammates]` as a `_PolicyRepair` member, or `None`. Each member is a fixed sentence that names the setting and never quotes its value. The [guard](../guard.md#guard-d3-actionable-refusals-and-private-decision-metadata) puts it in its refusal, and [Doctor](doctor.md#doc-d7-name-the-setting-never-its-value) in its finding. It only judges: loading settings still grants no permissions (`SET-D3`). `[Intent]` `[Tested: test_guard_cli_keeps_private_details_out_of_text_and_json]` `[Tested: test_doctor_names_invalid_settings_without_values]`
+- **Limits & failure modes:** It reports one problem at a time, so a second one shows up after the first is fixed. `SYNTAX` is set by the guard when the file can't be parsed.
 
 ## Subtle invariants & quirks
 
@@ -192,5 +202,5 @@ External callers import the public API (`SUPPORTED_SCHEMA_VERSION`, `LoadedSetti
 - `validate_setting_value()` branches for `kind="pattern"`, `kind="list_str"` (including duplicate detection), `min_value`/`max_value`, `single_line`, `schema_version < 1`, and custom `spec.validator` callbacks.
 - `safety.allow_external_writes` loosening rejection (`False -> True`), and mixed project errors (both non-safety validation problems and safety loosening raising `SettingsError` rather than `SafetyLooseningError`).
 - `patch_toml_preserving_comments()` refusal paths for multiline values, duplicate/ambiguous keys, unterminated multiline strings, array-of-tables headers, and key removals (`verified != desired_data`).
-- `toml_render.py` edge cases: non-ASCII keys under `toml_key()` (`str.isalnum()`), non-finite floats (`nan`/`inf`), unsupported value types, and standalone `diff_config_dicts()` `(removed)` output.
+- `toml/render.py` edge cases: non-ASCII keys under `toml_key()` (`str.isalnum()`), non-finite floats (`nan`/`inf`), unsupported value types, and standalone `diff_config_dicts()` `(removed)` output.
 - Shared `MessageCatalogue` override reset behavior when calling `SettingsStore.load()` multiple times on one store instance.

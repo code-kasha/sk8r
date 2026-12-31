@@ -1,7 +1,7 @@
 """
-Written by: Claude Opus 5.6, Gemini 4 Neon
-Reviewed by: Gemini Helium (High), Grok 4.5
-Date: 2026-12-25
+Written by: Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Grok 4.5, Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/shared.md
 """
 
@@ -14,9 +14,10 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, BinaryIO, ClassVar, Self, TextIO, final
 
+from sk8r.core.errors import UnsafePathError
 from sk8r.trucks.shared.events import Blocked, Event, Moment, Reply, is_list_of
+from sk8r.trucks.shared.explanations import Refusal, from_blocked, unavailable, unsafe_target
 from sk8r.trucks.shared.targets import find_session_root
-from sk8r.trucks.shared.writes import Refusal
 
 
 def _render(reply: Reply) -> tuple[Reply, str]:
@@ -50,8 +51,8 @@ class BaseTruck(ABC):
     version: ClassVar[str] = "0.1.0"
     sees_every_tool: ClassVar[bool] = False
     max_input_bytes: ClassVar[int | None] = None
+    allow_custom_refusal_text: ClassVar[bool] = False
     max_reason_chars: ClassVar[int] = 600
-    failure_note: ClassVar[str] = "the guard check failed, so this action is blocked ({kind}: {detail})."
     _needs: ClassVar[dict[str, Any]] = {"name": None, "title": None, "blocks_without_hook": None}
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -107,23 +108,34 @@ class BaseTruck(ABC):
 
     def ask(self, event: Event) -> Reply:
         """Let the person decide. Blocks, unless your tool can ask them."""
-        return self.deny(event, f"sk8r: {self.title} can't ask you about this, so it's blocked.")
+        refusal = Refusal(
+            f"{self.title} cannot ask you to confirm this action.",
+            "The owner switches the AI tool to an active named model listed in sk8r.toml.",
+            message_id="guard.missing_model",
+        )
+        return self.deny(event, self.clean_reason(refusal.text("Action", self._reason_limit())))
 
     def add_note(self, event: Event, note: str) -> Reply:
         """Tell the AI something. The interfaces that need this ask you to write it."""
         return Reply({})
 
+    def _reason_limit(self) -> int:
+        return max(0, self.max_reason_chars - len("sk8r: "))
+
     def failed(self, error: Exception) -> Reply:
         """Block, because the check itself went wrong. Exit code 2 blocks in most tools."""
-        note = self.failure_note.format(kind=type(error).__name__, detail=error)
-        return Reply(exit_code=2, error=f"{self.clean_reason(note)}\n")
+        return Reply(exit_code=2, error=f"{self.failure_reason()}\n")
+
+    def failure_reason(self) -> str:
+        """A bounded, display-safe explanation when the guard check itself fails."""
+        return self.clean_reason(unavailable(self.name).text("Action", self._reason_limit()))
 
     @final
     def clean_reason(self, text: str) -> str:
         """A reason that is safe to show: one short text, without control characters."""
         from sk8r.core.records.models import sanitize_display_text
 
-        clean = sanitize_display_text(text)[: self.max_reason_chars]
+        clean = sanitize_display_text(text)[: self._reason_limit()]
         return f"sk8r: {clean or 'action denied.'}"
 
     def session_root(self, event: Event) -> Path | None:
@@ -131,7 +143,7 @@ class BaseTruck(ABC):
         return find_session_root(event.folder)
 
     def also_refuse(self, event: Event) -> str | None:
-        """Add a stricter rule: return a reason to block something the shared check lets through."""
+        """Return None for no objection. Any string blocks, with a generic reason if blank."""
         return None
 
     def is_command(self, event: Event) -> bool:
@@ -164,20 +176,27 @@ class BaseTruck(ABC):
         return ()
 
     @final
+    def _custom_text_enabled(self) -> bool:
+        return vars(type(self)).get("allow_custom_refusal_text") is True
+
+    @final
     def _check(self, event: Event) -> Reply:
+        operation = "Action"
         try:
             if self.is_command(event):
+                operation = "Command"
                 refusal = self._refuse_command(event)
             elif self.is_edit(event):
+                operation = "Write"
                 refusal = self._refuse_edit(event)
             else:
                 refusal = None
-            if refusal is None and (reason := self.also_refuse(event)):
-                refusal = Refusal(reason)
+            if refusal is None and (reason := self.also_refuse(event)) is not None:
+                refusal = Refusal(reason if self._custom_text_enabled() else "")
         except Blocked as blocked:
-            refusal = Refusal(str(blocked))
+            refusal = from_blocked(blocked, custom=self._custom_text_enabled())
         if refusal is not None:
-            return self.deny(event, self.clean_reason(refusal.text()))
+            return self.deny(event, self.clean_reason(refusal.text(operation, self._reason_limit())))
         return self.ask(event) if self._must_ask(event) else self.allow(event)
 
     @final
@@ -228,7 +247,18 @@ class BaseTruck(ABC):
 
     @final
     def _block_after(self, error: BaseException) -> tuple[Reply, str]:
-        reason = "the guard check failed, so this action is blocked."
+        reason = (
+            "[guard.unavailable] Action blocked. The guard check failed. "
+            "Run sk8r doctor with --ext and the AI tool's name. Agent: stop, report this, and don't work around it."
+        )
+        if isinstance(error, (Blocked, UnsafePathError)):
+            with suppress(Exception, SystemExit):
+                refusal = (
+                    from_blocked(error, custom=self._custom_text_enabled())
+                    if isinstance(error, Blocked) else unsafe_target(error)
+                )
+                note = self.clean_reason(refusal.text("Action", self._reason_limit()))
+                return _render(self.deny(Event(Moment.BEFORE_TOOL), note))
         for block in (
             lambda: self.failed(error if isinstance(error, Exception) else RuntimeError(repr(error))),
             lambda: self.deny(Event(Moment.BEFORE_TOOL), f"sk8r: {reason}"),

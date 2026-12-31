@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: Gemini Helium (High), Claude Opus 5.6
-Date: 2026-12-25
+Written by: Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Claude Opus 5.6, Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-28
 Docs: src/sk8r/docs/code/trucks/opencode.md
 """
 
@@ -167,7 +167,7 @@ class OpenCodeCommandsTests(unittest.TestCase):
             self.assertEqual(ask_shell("unlink sk8r.toml", event="tool.execute.before"), "deny")
 
     def test_opencode_rule_watch_and_legacy_plugin_upgrade(self) -> None:
-        self.assertEqual(_ask({"event": "session.context", "cwd": str(self.repo), "session_id": "s1"}), (0, {}, ""))
+        self.assertEqual(_ask({"event": "session.context", "cwd": str(self.repo), "session_id": "s1"})[1]["context"], "The sk8r guard ran at chat startup.")
         self.assertEqual(_ask({"event": "tool.execute.after", "tool": "shell", "cwd": str(self.repo), "worktree": str(self.repo)}), (0, {}, ""))
         (self.repo / "sk8r.toml").write_text(_POLICY + "\n# changed\n", encoding="utf-8")
         code, reply, _ = _ask({"event": "tool.execute.after", "tool": "shell", "cwd": str(self.repo), "worktree": str(self.repo)})
@@ -180,6 +180,7 @@ class OpenCodeCommandsTests(unittest.TestCase):
         assert isinstance(plugin, HookFile)
         self.assertIn(plugin_from_0_5_0, plugin.previous_hashes)
         self.assertIn(plugin_from_0_6_0, plugin.previous_hashes)
+        self.assertIn("4d5c2414deb74e8b54de91d8d61d505931204cb3f8899d610bec47b255157c1d", plugin.previous_hashes)
         old_plugin = b"export default {}\n"
         known = replace(plugin, previous_hashes=(hashlib.sha256(old_plugin).hexdigest(),))
         older = mock.patch.object(OpenCodeTruck, "files", (known, skill))

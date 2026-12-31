@@ -6,7 +6,7 @@
 
 Verified against **OpenCode `v2.6.7`** on 2026-12-25 using only OpenCode's official documented [plugins](https://opencode.ai/docs/plugins), [server plugin hooks](https://opencode.ai/docs/build/plugins/server), [tools](https://opencode.ai/docs/tools), [skills](https://opencode.ai/docs/skills), and [configuration](https://opencode.ai/docs/config) surfaces, and checked against [opencode.ai/legal](https://opencode.ai/legal) (open-source local CLI; no private endpoints, no credential collection, no network calls).
 
-**Layout:** `config.py` (paths, constants, skill text), `plugin_js.py` (JS plugin template and fast pre-filter), `truck.py` (`OpenCodeTruck`, everything that differs from other tools), `doctor.py` (OpenCode settings that switch the plugin off), `hook.py` (starts the `sk8r-opencode-hook` program). The rest is shared by all trucks: [shared.md](shared.md).
+**Layout:** `config.py` (paths, constants), `plugin_js.py` (JS plugin template and fast pre-filter), `truck.py` (`OpenCodeTruck`, everything that differs from other tools), `doctor.py` (OpenCode settings that switch the plugin off), `hook.py` (starts the `sk8r-opencode-hook` program). The rest is shared by all trucks, also [the skill's text](shared.md#truck-d15-one-file-for-the-workflow-text-of-all-four-tools): [shared.md](shared.md).
 
 ## Minimal runnable example
 
@@ -117,3 +117,14 @@ print(connection.run_command("opencode-info", ()))
 | Q1 | `PLUGIN_CONTENT`, `OpenCodeTruck.model_names` | Active model is cached during `session.context` and forwarded to `tool.execute.before` | OpenCode v2.6.7 provides `event.model` (`{ providerID, id, variant }`) in `session.context`, not directly on `tool.execute.before` |
 | Q2 | `main` | Reads stdin as raw UTF-8 bytes | Prevents Windows code-page corruption of non-ASCII file paths |
 | Q3 | `SKILL_CONTENT`, `PLUGIN_CONTENT` | CRLF and LF copies both count as current | Git on Windows may check out committed `.js` and `.md` files with CRLF line endings |
+
+## Guard explanations
+
+An explicit denial becomes an Error with the sanitized reason, including legacy text, stripped of 7-bit/C1 ANSI,
+control, and bidi/zero-width characters (including `U+061C`) and bounded to 600 Unicode code points without splitting
+surrogate pairs. A blank, non-string, or control-only reason falls back to `guard.denied`.
+Launch failure, timeout and nonzero exit produce `guard.unavailable`. Malformed JSON and missing or unknown decisions produce `guard.invalid_reply`.
+Only `allow` passes. The previous generated plugin is recognized as outdated. Refresh it through project setup.
+[Tested: test_opencode_distinguishes_process_errors_and_bad_replies] [Tested: test_opencode_js_plugin_contract_under_node]
+
+See the [shared identifier contract](shared.md#truck-d14-explain-a-refusal-inside-the-clients-reason-field).

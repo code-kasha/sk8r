@@ -1,7 +1,7 @@
 """
-Written by: Claude Opus 5.6, Gemini 4 Neon
-Reviewed by: GPT-6.3 Astra, Gemini Helium (High), Gemini Helium (Medium), Claude Sonnet 5.6
-Date: 2026-12-25
+Written by: Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: GPT-6.3 Astra, Gemini Helium (High), Gemini Helium (Medium), Claude Sonnet 5.6, Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
 
@@ -105,11 +105,11 @@ class ClaudeTruckTests(unittest.TestCase):
         self.assert_allowed(_write(root / "src" / "new.py"))
         self.assert_allowed(_write(root / "src" / "new.py", f"{_MODEL}[1m]"))
         self.assert_allowed(_write(root / "a.ipynb", tool="NotebookEdit", key="notebook_path"))
-        self.assert_denied(_write(root / "a.py", "claude-haiku-5-5"), _MODEL)
+        self.assert_denied(_write(root / "a.py", "claude-haiku-5-5"), "Only the owner can add it")
         for suffix in ("-other", "[]", "[unknown]"):
-            self.assert_denied(_write(root / "a.py", f"{_MODEL}{suffix}"), "no active agreement")
+            self.assert_denied(_write(root / "a.py", f"{_MODEL}{suffix}"), "active teammate")
         for model in (None, "", 5):
-            self.assert_denied(_write(root / "a.py", model), "2.1.345")
+            self.assert_denied(_write(root / "a.py", model), "which model is running")
         for name in ("sk8r.toml", "AGENTS.md", ".env", "certs/dev.pem", ".git/config"):
             with self.subTest(name=name):
                 self.assert_denied(_write(root / name), "sk8r:")
@@ -124,7 +124,7 @@ class ClaudeTruckTests(unittest.TestCase):
         self.assert_denied(_write(root / "a.py", tool="Rename"), "could not identify")
         self.assert_denied(_write(root / "a.py", key="path"), "could not identify")
         os.link(root / "AGENTS.md", root / "notes.md")
-        self.assert_denied(_write(root / "notes.md"), "owner-managed AGENTS.md")
+        self.assert_denied(_write(root / "notes.md"), "Only the owner edits")
         if os.name == "nt":
             for name in (".env.", ".env ", "AGENTS.md::$DATA"):
                 self.assert_denied(_write(f"{root}\\{name}"), "ambiguous on Windows")
@@ -153,7 +153,7 @@ class ClaudeTruckTests(unittest.TestCase):
         outer = _policy_repo(self.base / "outer")
         inner = _policy_repo(outer / "inner", _POLICY.replace(_MODEL, "claude-sonnet-5-6"))
         self.assert_allowed(_write(outer / "a.py"), inner)
-        self.assert_denied(_write(inner / "a.py"), "claude-sonnet-5-6", outer)
+        self.assert_denied(_write(inner / "a.py"), "Only the owner can add it", outer)
         self.assert_allowed(_write(self.base / "scratch" / "plan.md"), outer)
 
         (inner / "src").mkdir()
@@ -186,7 +186,7 @@ class ClaudeTruckTests(unittest.TestCase):
             self.assertEqual(_run_hook(_write(root / "a.py"))[0], 2)
 
         start = {"hook_event_name": "SessionStart", "cwd": str(root)}
-        self.assertEqual(_run_hook(start), (0, {}, ""))
+        self.assertEqual(_run_hook(start)[1]["hookSpecificOutput"]["additionalContext"], "The sk8r guard ran at chat startup.")
         (root / "TODO.md").write_text(
             "# Plan\n\n## Pulse\n- In progress: Build the truck\n- Next: Review it\n", encoding="utf-8"
         )

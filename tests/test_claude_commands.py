@@ -154,7 +154,7 @@ class ClaudeCommandsTests(unittest.TestCase):
 
     def test_post_tool_use_and_session_start_notices(self) -> None:
         start = {"hook_event_name": "SessionStart", "cwd": str(self.repo)}
-        self.assertEqual(_run_hook(start, self.repo), (0, {}, ""))
+        self.assertEqual(_run_hook(start, self.repo)[1]["hookSpecificOutput"]["additionalContext"], "The sk8r guard ran at chat startup.")
 
         post = {
             "hook_event_name": "PostToolUse",

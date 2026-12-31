@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Carbon (High), Gemini Helium (High)
-Date: 2026-12-25
+Written by: Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
+Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Carbon (High), Gemini Helium (High), Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/antigravity.md
 """
 
@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from sk8r.core.errors import UnsafePathError
+from sk8r.trucks.shared.events import _PathDiagnostic
 
 _PATH_ARG_KEYS = (
     "Path",
@@ -28,7 +29,7 @@ def _absolute_folder(raw: object) -> Path | None:
         return None
     folder = Path(raw)
     if not folder.is_absolute():
-        raise UnsafePathError("Antigravity did not report an absolute folder.")
+        raise _PathDiagnostic("Antigravity did not report an absolute folder.", message_id="guard.unsafe_target", details={"recovery": "cwd"})
     return folder if folder.is_dir() else None
 
 
@@ -75,6 +76,9 @@ def extract_target_paths(tool_args: dict[str, Any]) -> tuple[str, ...]:
             continue
         value = tool_args[key]
         if not isinstance(value, str) or not value.strip():
-            raise UnsafePathError(f"Tool argument `{key}` must be a non-empty path string.")
+            raise _PathDiagnostic(
+                f"Tool argument `{key}` must be a non-empty path string.",
+                message_id="guard.unsafe_target",
+            )
         raw_values.append(value if Path(value).is_absolute() else value.replace("\\", "/"))
     return tuple(dict.fromkeys(raw_values))

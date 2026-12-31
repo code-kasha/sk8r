@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (Medium)
-Date: 2026-12-25
+Written by: Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
+Reviewed by: GPT-6.3 Astra, Claude Opus 5.5, Gemini Helium (Medium), Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/antigravity.md
 """
 
@@ -169,7 +169,7 @@ class AntigravityTruckTests(unittest.TestCase):
             )
             unlisted = _ask(_pre_tool(root, "unknown-model", {"Path": "src/app.py"}))
             self.assertEqual(unlisted["decision"], "deny")
-            self.assertIn("claude-opus-5-5", unlisted["reason"])
+            self.assertNotIn("claude-opus-5-5", unlisted["reason"])
 
             for blocked in ("sk8r.toml", "AGENTS.md", ".env", "certs/dev.pem"):
                 with self.subTest(blocked=blocked):

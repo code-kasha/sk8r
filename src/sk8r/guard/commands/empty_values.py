@@ -1,7 +1,7 @@
 """
-Written by: Claude Opus 5.6
-Reviewed by: Gemini Helium (High), Claude Sonnet 5.6
-Date: 2026-12-25
+Written by: Claude Opus 5.6, Gemini 4 Neon
+Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-29
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -34,4 +34,5 @@ def empty_value_decision(issue: GuardDecision, name: str, *, powershell: bool) -
         else f"Write `${{{name}:?}}` so that the command stops when it's empty, or name the folder."
     )
     reason = f"`${name}` may be empty here, and then the command would delete or move something else."
-    return replace(issue, reason=reason, next_step=step)
+    rule = "possibly_empty_variable_powershell" if powershell else "possibly_empty_variable_bash"
+    return replace(issue, reason=reason, next_step=step, rule=rule)

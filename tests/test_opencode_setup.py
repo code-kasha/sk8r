@@ -1,7 +1,7 @@
 """
-Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini Helium (Medium), GPT-6.3 Astra, Claude Opus 5.6
-Date: 2026-12-25
+Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
+Reviewed by: Gemini Helium (Medium), GPT-6.3 Astra, Claude Opus 5.6, Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-28
 Docs: src/sk8r/docs/code/trucks/opencode.md
 """
 
@@ -92,7 +92,7 @@ await assert.rejects(
     info: { options: { permission: "edit" } },
     input: { path: ".env", content: "SECRET=1" },
   }),
-  /sk8r:/,
+  /sk8r: \[guard\.never_create\]/,
 )
 
 writeFileSync(join(repoDir, "TODO.md"), "# Plan\n\n## Pulse\n- In progress: After compaction\n", "utf8")
@@ -253,7 +253,7 @@ class OpenCodeSetupTests(unittest.TestCase):
                     "  tool: { hook: async (n, fn) => { if (n === 'execute.before') before = fn } },"
                     "});"
                     "try { await before({ tool: 'write', input: { path: 'a.py' } }); process.exit(1) }"
-                    "catch (e) { if (!String(e.message).includes('could not run')) process.exit(2) }"
+                    "catch (e) { if (!String(e.message).includes('[guard.unavailable]')) process.exit(2) }"
                 ),
                 str(plugin_file),
                 str(root),

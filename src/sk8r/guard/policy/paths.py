@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: Gemini Carbon (High)
-Date: 2026-12-23
+Written by: Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: Gemini Carbon (High), Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-28
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -70,6 +70,8 @@ def evaluate_target_path(
     lead_label = format_leads(policy.leads)
     try:
         rel_target = validate_relative_path(target_path)
+        if os.name == "nt" and any(":" in part or part.endswith((" ", ".")) for part in rel_target.split("/")):
+            raise UnsafePathError("Use a Windows path without streams, trailing dots or trailing spaces.")
     except UnsafePathError as exc:
         return None, GuardDecision(
             allowed=False,
@@ -97,6 +99,7 @@ def evaluate_target_path(
             return rel_target, GuardDecision(
                 allowed=False,
                 code="forbidden_path",
+                rule="never_create",
                 reason=f"{rel_target} matches never_create pattern `{pattern}`.",
                 leads=policy.leads,
                 next_step=f"Leave {rel_target} untouched or ask the owner / {lead_label}.",

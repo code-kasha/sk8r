@@ -1,7 +1,7 @@
 """
-Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini Helium (High)
-Date: 2026-12-25
+Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/opencode.md
 """
 
@@ -113,6 +113,8 @@ function isSupplied(program, starts, roots) {
   }
 }
 
+class HookMissing extends Error {}
+
 function findHook(folders) {
   const home = finalPath(homedir())
   const starts = [process.cwd(), ...folders]
@@ -129,7 +131,7 @@ function findHook(folders) {
     } catch { continue }
     if (!isSupplied(program, starts, roots)) return program
   }
-  throw new Error(HOOK + " isn't on PATH outside this project")
+  throw new HookMissing()
 }
 
 function callHook(payload) {
@@ -140,7 +142,7 @@ function callHook(payload) {
       { encoding: "utf8", timeout: TIMEOUT, maxBuffer: 1024 * 1024, windowsHide: true },
       (error, stdout) => {
         if (error) return reject(error)
-        try { resolve(JSON.parse(stdout)) } catch (parseError) { reject(parseError) }
+        try { resolve(JSON.parse(stdout)) } catch { resolve(null) }
       },
     )
     child.stdin.on("error", () => {})
@@ -148,16 +150,31 @@ function callHook(payload) {
   })
 }
 
+function cleanReason(raw) {
+  if (typeof raw !== "string") return ""
+  const text = raw
+    .replace(/(?:\\x1b\\[|\\x9b)[\\x30-\\x3f]*[\\x20-\\x2f]*[@-~]|(?:\\x1b\\]|\\x9d)(?:[^\\x07\\x1b\\x9c]|\\x1b(?!\\\\))*(?:\\x07|\\x1b\\\\|\\x9c|$)|(?:\\x1b[PX^_]|[\\x90\\x98\\x9e\\x9f])(?:[^\\x1b\\x9c]|\\x1b(?!\\\\))*(?:\\x1b\\\\|\\x9c|$)/g, "")
+    .replace(/[\\u061c\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\ufeff]/g, "")
+    .replace(/\\r\\n|[\\r\\n\\t\\u2028\\u2029]/g, " ")
+    .replace(/[\\x00-\\x1f\\x7f-\\x9f]/g, "").trim()
+  return Array.from(text.slice(0, 1200)).slice(0, 600).join("")
+}
+
 async function checkBefore(payload, kind) {
   let result
   try {
     result = await callHook(payload)
   } catch (error) {
-    throw new Error("sk8r: the " + kind + " check could not run, so this " + kind + " is blocked (" + (error?.message ?? "unknown error") + ")")
+    const hint = error instanceof HookMissing ? HOOK + " isn't on PATH outside this project. " : ""
+    throw new Error("sk8r: [guard.unavailable] The " + kind + " check could not run, so this " + kind + " is blocked. " + hint + "Run sk8r --ext opencode doctor. Agent: stop, report this, and don't work around it.")
   }
-  if (!result || typeof result !== "object") throw new Error("sk8r: invalid hook response, so this " + kind + " is blocked.")
-  if (result.decision === "deny") throw new Error(typeof result.reason === "string" && result.reason ? result.reason : "sk8r: " + kind + " denied.")
-  if (result.decision !== "allow") throw new Error("sk8r: missing hook decision, so this " + kind + " is blocked.")
+  if (result?.decision === "deny") {
+    const reason = cleanReason(result.reason)
+    throw new Error(reason || "sk8r: [guard.denied] The " + kind + " was denied. Ask the owner to review it. Agent: stop, report this, and don't work around it.")
+  }
+  if (result?.decision !== "allow") {
+    throw new Error("sk8r: [guard.invalid_reply] Invalid hook response, so this " + kind + " is blocked. Check plugin and hook versions. Agent: stop, report this, and don't work around it.")
+  }
 }
 
 export default {
@@ -256,12 +273,7 @@ export default {
       const prev = pendingWatches.get(key) ?? Promise.resolve()
       const next = prev.then(async () => {
         try {
-          const result = await callHook({
-            event: "tool.execute.after",
-            tool: toolName || "shell",
-            cwd: ctx.location?.directory ?? "",
-            worktree: ctx.location?.project?.directory ?? null,
-          })
+          const result = await callHook({ event: "tool.execute.after", tool: toolName || "shell", cwd: ctx.location?.directory ?? "", worktree: ctx.location?.project?.directory ?? null })
           if (typeof result?.context === "string" && result.context) {
             const list = pendingNotes.get(key) ?? []
             list.push(result.context)
@@ -276,12 +288,7 @@ export default {
 """
 
 
-def render_plugin(
-    hook_command: str,
-    timeout_ms: int,
-    write_tools: tuple[str, ...],
-    shell_tools: tuple[str, ...],
-) -> bytes:
+def render_plugin(hook_command: str, timeout_ms: int, write_tools: tuple[str, ...], shell_tools: tuple[str, ...]) -> bytes:
     return (
         _PLUGIN_TEMPLATE.replace("__HOOK__", json.dumps(hook_command))
         .replace("__TIMEOUT__", str(timeout_ms))

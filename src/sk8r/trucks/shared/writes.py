@@ -1,7 +1,7 @@
 """
-Written by: Claude Opus 5.6, Gemini 4 Neon
-Reviewed by: Gemini Helium (High), Grok 4.5
-Date: 2026-12-25
+Written by: Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Grok 4.5, Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/shared.md
 """
 
@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sk8r.core.errors import UnsafePathError
+from sk8r.trucks.shared.explanations import Refusal, canonical_summary, from_decision, safe_target
 from sk8r.trucks.shared.protected_files import is_guard_file, is_same_file
 from sk8r.trucks.shared.targets import WriteTarget, assert_single_regular_file
 
@@ -24,17 +25,8 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class ModelClaim:
     names: tuple[str, ...]
-    missing_hint: tuple[str, str]
+    missing_hint: tuple[str, str] | None = None
     is_auto: bool = False
-
-
-@dataclass(frozen=True)
-class Refusal:
-    reason: str
-    next_step: str | None = None
-
-    def text(self) -> str:
-        return " ".join(part.strip() for part in (self.reason, self.next_step) if part and part.strip())
 
 
 def _is_teammate(policy: AgentPolicy, claim: ModelClaim) -> bool:
@@ -53,36 +45,41 @@ def _is_teammate(policy: AgentPolicy, claim: ModelClaim) -> bool:
 
 
 def _refuse_model(policy: AgentPolicy, claim: ModelClaim) -> Refusal | None:
-    if claim.is_auto:
+    if claim.is_auto is True:
         return None
     if not claim.names:
-        return Refusal(*claim.missing_hint)
+        return Refusal(canonical_summary("guard.missing_model"), message_id="guard.missing_model")
     if _is_teammate(policy, claim):
         return None
-    return Refusal(
-        f"{claim.names[0]} has no active agreement entry in sk8r.toml.",
-        f"Stop writing. Send a read-only proposal or draft to {sys.modules[__name__].format_leads(policy.leads)}.",
-    )
+    return Refusal(canonical_summary("guard.unlisted_model"), message_id="guard.unlisted_model")
 
 
 def _refuse_path(policy: AgentPolicy, target: WriteTarget, own_files: tuple[str, ...]) -> Refusal | None:
     _, issue = sys.modules[__name__].evaluate_target_path(policy, target.relative_path)
     if issue is not None:
-        return Refusal(issue.reason, issue.next_step)
+        return from_decision(issue)
     for protected in ("sk8r.toml", policy.agreement):
         same_name = target.relative_path.casefold() == protected.casefold()
         if same_name or is_same_file(target.path, target.root, protected):
-            return Refusal(f"{target.relative_path} is the owner-managed {protected}.")
+            return Refusal(canonical_summary("guard.protected_path"), message_id="guard.protected_path")
     if is_guard_file(target.root, target.relative_path, own_files):
-        return Refusal(
-            f"{target.relative_path} can switch off a sk8r guard, so agents cannot edit it.",
-            "Show the user the change and ask them to make it.",
-        )
+        return Refusal(canonical_summary("guard.protected_guard_file"), message_id="guard.protected_guard_file")
     try:
         assert_single_regular_file(target.path)
-    except UnsafePathError as exc:
-        return Refusal(str(exc), "Ask the user to replace it with a separate copy.")
+    except UnsafePathError:
+        return Refusal("Expected a regular file without hard links.", "Ask the owner to provide a separate copy.", message_id="guard.unsafe_target")
     return None
+
+
+def _display_target(policy: AgentPolicy | None, target: WriteTarget) -> str | None:
+    from sk8r.guard.policy.paths import matches_glob_pattern
+
+    name = safe_target(target.relative_path)
+    if not name or "/" not in name:
+        return name
+    if policy is None or any(matches_glob_pattern(target.relative_path, pattern) for pattern in policy.never_create):
+        return None
+    return name
 
 
 def refuse_writes(
@@ -96,20 +93,15 @@ def refuse_writes(
             policy, issue = load_policy(target.root)
             if policy is None:
                 assert issue is not None
-                return Refusal(issue.reason, issue.next_step)
+                return replace(from_decision(issue), target=_display_target(None, target))
             policies[target.root] = policy
         refusal = _refuse_model(policy, claim) or _refuse_path(policy, target, own_files)
         if refusal is not None:
-            return refusal
+            return replace(refusal, target=_display_target(policy, target))
     return None
 
 
 def __getattr__(name: str) -> Any:
-    if name == "format_leads":
-        from sk8r.guard.baseline import format_leads
-
-        globals()[name] = format_leads
-        return format_leads
     if name == "load_agent_policy":
         from sk8r.guard.policy.loader import load_agent_policy
 

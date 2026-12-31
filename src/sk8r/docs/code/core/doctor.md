@@ -75,7 +75,7 @@ External callers import the public API (`VALID_DOCTOR_GROUPS`, `VALID_HOOK_STATE
 | `check_hooks` | `hooks.py` | DOC-D3, Q3 |
 | `MAX_DOCTOR_PLAN_BYTES` | `checks.py` | DOC-D1 |
 | `check_git_repo` | `checks.py` | DOC-D1, DOC-D2 |
-| `check_settings_file` | `checks.py` | DOC-D1, DOC-D2 |
+| `check_settings_file` | `checks.py` | DOC-D1, DOC-D2, DOC-D7 |
 | `check_records_readonly` | `checks.py` | DOC-D1, Q2 |
 | `check_state_and_undo` | `state.py` | DOC-D1, DOC-D2 |
 | `Doctor` | `engine.py` | DOC-D1, DOC-D2, DOC-D5 |
@@ -124,6 +124,13 @@ External callers import the public API (`VALID_DOCTOR_GROUPS`, `VALID_HOOK_STATE
 - **Where:** `engine.py` (`Doctor.run`, `_finding_from_extension_result`).
 - **Problem:** Extensions and trucks contribute domain checks through `CoreConnection.checks()`, and a buggy check must not crash the core report.
 - **Chosen design:** In full mode, `Doctor.run()` surfaces `connection.failures()` as `extension.failure` (`broken`) findings and invokes each registered `CheckSpec.run(context)` inside `try / except Exception`, turning crashes and empty/missing `"status"` dicts into `broken` findings owned by the extension while remaining checks continue. A result may also carry `notes`: short lines about what the check can't see or doesn't cover. Doctor shows them even when nothing is broken, and they don't count as findings. `[Tested: test_setup_doctor_and_guide_say_what_the_class_leaves_out]` `[Intent]` `[Tested: test_undo_corruption_state_artifacts_and_extension_check_isolation]` `[Tested: test_doctor_edge_cases_symlinks_truncation_sanitization_and_failures]`
+
+### DOC-D7: Name the setting, never its value
+
+- **Where:** `checks.py` (`check_settings_file`, `_settings_summary`).
+- **Problem:** `config.invalid` repeated the full error text, which can hold lead names, private paths and patterns. Workspace status shows the finding's text too.
+- **Chosen design:** A finding lists the names of known settings that failed, or says to check file access, the UTF-8 and TOML syntax, or unknown settings. A local settings file is called `local sk8r.toml`, without its path. If `[agents]` or `[teammates]` exists, the policy is checked too, with the [repair text the guard uses](settings.md#set-d6-one-check-of-the-agent-policy-with-fixed-repair-text). `[Intent]` `[Tested: test_doctor_names_invalid_settings_without_values]`
+- **Limits & failure modes:** An unknown or misspelled name isn't repeated, because it could be private. The person looks for it in the file. Without `[agents]` and `[teammates]`, this check stays quiet, because a project without a guard doesn't need them. Once a tool's guard is set up, `sk8r --ext TOOL doctor` reports a missing policy as broken.
 
 ## Subtle invariants & quirks
 

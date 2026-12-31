@@ -24,6 +24,7 @@ from sk8r.core.records.pulse_format import (
     parse_task_statuses,
 )
 from sk8r.core.settings import LoadedSettings, SettingsStore
+from sk8r.core.settings.validate import _policy_repair, read_toml_file
 
 MAX_DOCTOR_PLAN_BYTES = 262144
 
@@ -58,6 +59,20 @@ def check_git_repo(project_root: Path) -> tuple[CoreGit | None, list[DoctorFindi
     return repo, findings
 
 
+def _settings_summary(error: SettingsError, settings: SettingsStore) -> str:
+    known = {"schema_version", "messages", "agents", "teammates"}
+    for spec in settings.specs():
+        known.update((spec.section, spec.full_key))
+    names = sorted(name for name in known if any(p.startswith(f"`{name}`:") for p in error.problems))
+    if names:
+        return "Check these settings in the configuration file: " + ", ".join(names) + "."
+    if error.message_id == "core.05c":
+        return "Check configuration file access."
+    if error.message_id in ("core.05d", "core.05e"):
+        return "Check UTF-8 encoding and TOML syntax."
+    return "Check the configuration for unknown or unsupported settings."
+
+
 def check_settings_file(
     project_root: Path,
     state_dir: Path,
@@ -70,9 +85,9 @@ def check_settings_file(
     project_cfg = project_root / "sk8r.toml"
     local_cfg = state_dir / "sk8r.toml"
     candidates = (
-        ((local_cfg, "local", str(local_cfg)), (project_cfg, "project", "sk8r.toml"))
+        ((local_cfg, "local", "local sk8r.toml"), (project_cfg, "project", "sk8r.toml"))
         if local_mode
-        else ((project_cfg, "project", "sk8r.toml"), (local_cfg, "local", str(local_cfg)))
+        else ((project_cfg, "project", "sk8r.toml"), (local_cfg, "local", "local sk8r.toml"))
     )
     cfg_path: Path | None = None
     cfg_label = "sk8r.toml"
@@ -110,21 +125,28 @@ def check_settings_file(
             )
         except SettingsError as exc:
             return None, mode, [
-                DoctorFinding("config.invalid", "broken", "Invalid user defaults", str(exc)),
+                DoctorFinding("config.invalid", "broken", "Invalid user defaults", _settings_summary(exc, settings)),
                 missing_finding,
             ]
         return loaded, mode, [missing_finding]
 
     try:
+        data = read_toml_file(cfg_path, isolated_settings.catalogue)
         loaded = isolated_settings.load(
             user_defaults_path=user_defaults_path,
             user_data=user_data,
-            project_config_path=cfg_path,
+            project_data=data,
         )
     except SettingsError as exc:
         return None, mode, [
-            DoctorFinding("config.invalid", "broken", "Invalid sk8r.toml", str(exc), path=cfg_label)
+            DoctorFinding("config.invalid", "broken", "Invalid sk8r.toml", _settings_summary(exc, settings), path=cfg_label)
         ]
+    if "agents" in data or "teammates" in data:
+        repair = _policy_repair(data)
+        if repair is not None:
+            return loaded, str(loaded.get("project", "mode")), [
+                DoctorFinding("config.invalid", "broken", "Invalid agent policy", repair.value, path=cfg_label)
+            ]
     return loaded, str(loaded.get("project", "mode")), []
 
 

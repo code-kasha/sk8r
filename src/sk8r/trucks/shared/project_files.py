@@ -1,7 +1,7 @@
 """
-Written by: Claude Opus 5.6, Gemini 4 Neon
-Reviewed by: Gemini Helium (High), Grok 4.5
-Date: 2026-12-25
+Written by: Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Grok 4.5, Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/shared.md
 """
 
@@ -25,6 +25,18 @@ from sk8r.trucks.shared.installed_files import (
 if TYPE_CHECKING:
     from sk8r.core.connection.models import Extension
     from sk8r.core.setup.models import PlannedAction, SetupContext
+
+
+def _legacy_template_notes(truck: BaseTruck) -> list[str]:
+    notes = []
+    for name, guidance in (
+        ("missing_model", "Remove this hint. Guard uses the catalogue when model identity is missing."),
+        ("failure_note", "Use `failure_reason()` for a safe failure message."),
+        ("unsafe_target", "For a custom denial, raise `Blocked(..., message_id='guard.unsafe_target')`."),
+    ):
+        if any(name in vars(base) for base in type(truck).__mro__):
+            notes.append(f"sk8r ignores the legacy `{name}` template. Remove it from the truck. {guidance}")
+    return notes
 
 
 class ProjectFiles(BaseTruck):
@@ -103,7 +115,10 @@ class ProjectFiles(BaseTruck):
                 self.files[0].path,
                 "Fix the file named in this message, then run Doctor again.",
             )
-        notes = [*missing_checks(self), *self.doctor_notes(root)] if is_installed else []
+        notes = _legacy_template_notes(self)
+        if is_installed:
+            notes.extend(missing_checks(self))
+            notes.extend(self.doctor_notes(root))
         return {**(result or {"status": "ok"}), **({"notes": notes} if notes else {})}
 
     def extension(self) -> Extension:
@@ -172,9 +187,11 @@ class ProjectFiles(BaseTruck):
         if problem := self._check_program(root) or self._check_agreement(root):
             return problem
         for file, state in states.items():
-            if file.is_guard and state == OUTDATED:
-                return self.tidy(f"The sk8r hooks for {self.title} are from an older version.", file.path)
-            if not file.is_guard and state in (MISSING, OUTDATED, CHANGED):
+            if state == OUTDATED:
+                if file.is_guard:
+                    return self.tidy(f"The sk8r hooks for {self.title} are from an older version.", file.path)
+                return self.tidy(f"The sk8r skill for {self.title} is from an older version.", file.path)
+            if not file.is_guard and state in (MISSING, CHANGED):
                 return self.tidy(f"The sk8r skill for {self.title} is missing or out of date.", file.path)
         return None
 

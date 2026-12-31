@@ -1,7 +1,7 @@
 """
-Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon, Claude Opus 5.6
-Reviewed by: Gemini Helium (High)
-Date: 2026-12-25
+Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/opencode.md
 """
 
@@ -18,15 +18,23 @@ from sk8r.trucks.opencode.config import (
     PLUGIN_CONTENT,
     PLUGIN_PATH,
     SHELL_TOOLS,
-    SKILL_CONTENT,
     SKILL_PATH,
     WRITE_TOOLS,
 )
 from sk8r.trucks.opencode.doctor import find_disabled_plugin
-from sk8r.trucks.shared.events import Blocked, Event, Moment, Reply, find_moment
-from sk8r.trucks.shared.installed_files import HookFile, SkillFile
+from sk8r.trucks.shared.events import (
+    Blocked,
+    Event,
+    Moment,
+    Reply,
+    _GuardDiagnostic,
+    _PathDiagnostic,
+    find_moment,
+)
+from sk8r.trucks.shared.installed_files import HookFile
 from sk8r.trucks.shared.patches import extract_patch_paths
 from sk8r.trucks.shared.standard import StandardTruck
+from sk8r.trucks.shared.workflow import workflow_skill_file
 
 _PATH_KEYS = ("path", "filePath", "file_path")
 _PATCH_KEYS = ("patchText", "patch", "command", "input")
@@ -99,15 +107,10 @@ class OpenCodeTruck(StandardTruck):
     blocks_without_hook = True
     sees_every_tool = True
     max_input_bytes = 1024 * 1024
-    failure_note = "the write check failed, so this write is blocked ({kind}: {detail})."
     edit_tools = WRITE_TOOLS
     command_tools = SHELL_TOOLS
     accepts_relative_paths = True
     stays_in_project = False
-    missing_model = (
-        "OpenCode did not report the active model.",
-        "Start a fresh session or confirm the sk8r OpenCode plugin is up to date.",
-    )
     setup_id = "plugin"
     files = (
         HookFile(
@@ -116,7 +119,7 @@ class OpenCodeTruck(StandardTruck):
             "Write the sk8r guard and session-context plugin",
             previous_hashes=LEGACY_PLUGIN_HASHES,
         ),
-        SkillFile(SKILL_PATH, SKILL_CONTENT),
+        workflow_skill_file("opencode", SKILL_PATH),
     )
     info: ClassVar[dict[str, object]] = {
         "hooks": [
@@ -183,7 +186,8 @@ class OpenCodeTruck(StandardTruck):
                 return _patch_paths(data)
             return _all_strs(data, _PATH_KEYS)
         except UnsafePathError as error:
-            raise Blocked(f"unsafe patch target. {error}") from error
+            diagnostic = _GuardDiagnostic if isinstance(error, _PathDiagnostic) else Blocked
+            raise diagnostic(f"unsafe patch target. {error}", message_id="guard.unsafe_target", details={"recovery": "patch"}) from error
 
     def model_names(self, event: Event) -> tuple[str, ...]:
         """`provider/model` first, then the model's own name."""

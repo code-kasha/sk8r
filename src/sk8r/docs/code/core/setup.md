@@ -6,7 +6,7 @@
 
 Library callers pass the setup mode directly. The [CLI](../cli.md) asks for a mode when it finds no existing configuration, so the caller chooses where `sk8r.toml` goes. Project mode creates or updates it in the worktree. Local mode keeps it in the state directory.
 
-After local setup, run `sk8r --local doctor` with the same `--state-dir` if you supplied one. Doctor checks the state directory’s `sk8r.toml` first in local mode and falls back to the project’s settings file if the local one is absent.
+After local setup, `sk8r doctor` follows it by itself. If you chose a `--state-dir`, pass the same one. Doctor checks the state directory’s `sk8r.toml` first in local mode and falls back to the project’s settings file if the local one is absent.
 
 Every setup run produces an immutable `SetupPlan` bound to a specific project root, state directory, and SHA-256 approval digest. Applying a plan requires explicit confirmation, checks every target for drift under the workspace write lock before writing, enforces `local`-mode isolation so project files stay untouched, and requires an explicit opt-in before writing to any path outside the project.
 
@@ -41,7 +41,7 @@ with TemporaryDirectory() as folder:
 
 ## Reading order & file guide
 
-Read the four implementation files in this order:
+Read the five implementation files in this order:
 
 1. `models.py` — Pure mode/guard constants (`VALID_MODES`, `VALID_GUARD_CHOICES`) and frozen dataclasses (`SetupContext`, `PlannedAction`, `SetupStep`, `SetupStepFailure`, `SetupPlan`, `SetupResult`). Safe to extend with preview/display helpers; contains no disk I/O.
 2. `validate.py` *(high-stakes safety boundary)* — `compute_plan_digest()`, `resolve_action_target()`, `classify_action()`, `verify_plan_binding()`, and `verify_no_drift()`.
@@ -49,7 +49,8 @@ Read the four implementation files in this order:
    - **Safe edit boundaries:** Adding new fields to `compute_plan_digest()` is safe; never relax `resolve_action_target()` symlink/local-mode gates or weaken `verify_no_drift()`.
    - **Verify:** `test_one_go_setup_drift_binding_local_mode_and_external_permission`.
 3. `core.py` — `render_initial_plan()` and `plan_core_setup_actions()`. Validates merged settings through `SettingsStore.load()` before proposing `sk8r.toml`, preserves comments/CRLF via `patch_toml_preserving_comments()`, and never overwrites existing `TODO.md` or `log.md` (`SETUP-D4`, `Q1`).
-4. `engine.py` *(high-stakes orchestration engine)* — `SetupEngine` (`register_step`, `plan_setup`, `apply_setup`, `_apply_action`).
+4. `local.py` — `has_saved_local_setup()` and `plan_local_switch_off()`. Finds a saved local setup and plans the step that switches it off (`SETUP-D7`).
+5. `engine.py` *(high-stakes orchestration engine)* — `SetupEngine` (`register_step`, `plan_setup`, `apply_setup`, `_apply_action`).
    - **Invariants:** Non-core step planner failures are isolated and reported while core errors fail fast (`SETUP-D5`); `apply_setup()` verifies plan binding first, requires `allow_external=True` for external writes, requires confirmation, and runs drift checks + writes under `writer.lock("write")` (`SETUP-D2`, `SETUP-D3`, `SETUP-D6`).
    - **Safe edit boundaries:** Registering new steps or adjusting user-facing status text is safe; never bypass confirmation, `allow_external`, or lock-held drift checks.
    - **Verify:** `test_one_go_setup_drift_binding_local_mode_and_external_permission`, `test_all_seven_extension_points_and_broken_extension_isolation`, `test_all_seven_core_parts_work_together_in_isolated_worktree`.
@@ -96,11 +97,11 @@ External callers import the public API (`VALID_GUARD_CHOICES`, `VALID_MODES`, `P
 
 ## Conscious decisions
 
-### SETUP-D1: Four-file split with `core.setup` registered as the first `SetupStep`
+### SETUP-D1: Split by job, with `core.setup` registered as the first `SetupStep`
 
-- **Where:** `models.py`, `validate.py`, `core.py`, `engine.py`, `__init__.py`.
+- **Where:** `models.py`, `validate.py`, `core.py`, `local.py`, `engine.py`, `__init__.py`.
 - **Problem:** Mixing data shapes, core `sk8r.toml`/`TODO.md`/`log.md` templates, and plan/apply orchestration in one module blurs boundaries between core file policies and generic step execution, and risks hitting the repository file-size limit.
-- **Chosen design:** Split into pure data models (`models.py`), plan binding and drift validation (`validate.py`), core file planning (`core.py`), and `SetupEngine` orchestration (`engine.py`). `SetupEngine.__init__()` registers `core.setup` as the first entry in `self._steps` so core setup flows through the same action classification, preview, digest, and drift-checking pipeline as extension steps. `__init__.py` re-exports the setup API alongside `patch_toml_preserving_comments` from `sk8r.core.settings.toml_patch`. `[Intent]`
+- **Chosen design:** Split into pure data models (`models.py`), plan binding and drift validation (`validate.py`), core file planning (`core.py`), the saved local setup (`local.py`), and `SetupEngine` orchestration (`engine.py`). `SetupEngine.__init__()` registers `core.setup` as the first entry in `self._steps` so core setup flows through the same action classification, preview, digest, and drift-checking pipeline as extension steps. `__init__.py` re-exports the setup API alongside `patch_toml_preserving_comments` from `sk8r.core.settings.toml.patch`. `[Intent]`
 - **Ruled out:** Hard-coding core file writes directly inside `SetupEngine.plan_setup()` / `apply_setup()`, which would duplicate snapshot, preview, and drift logic separately from registered `SetupStep`s.
 - **Limits & failure modes:** Because `core.setup` is special-cased inside `plan_setup()` to receive `user_defaults_path` and `user_data` (see Q2), extension steps cannot receive those overrides via `SetupContext`, and every step added with `register_step()` runs after `core.setup` in registration order.
 - **Reconsider if:** Extension steps ever need ordering constraints (dependencies/priorities) or direct access to `user_defaults_path` / `user_data`.

@@ -1,7 +1,7 @@
 """
-Written by: GPT-6.2 Sol, Claude Opus 5.6, Gemini 4 Neon
-Reviewed by: Gemini Helium (High), Grok 4.5, GPT-6.3 Astra
-Date: 2026-12-25
+Written by: GPT-6.2 Sol, Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Grok 4.5, GPT-6.3 Astra, Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/codex.md
 """
 
@@ -11,6 +11,7 @@ from typing import Any
 
 from sk8r.core.errors import SetupError
 from sk8r.trucks.shared.hook_settings import merge_hook_groups, own_groups, parse_json_file
+from sk8r.trucks.shared.workflow import render_workflow_skill
 
 HOOKS_PATH = ".codex/hooks.json"
 CONFIG_PATH = ".codex/config.toml"
@@ -18,23 +19,7 @@ SKILL_PATH = ".agents/skills/sk8r-codex/SKILL.md"
 HOOK_COMMAND = "sk8r-codex-hook"
 PATCH_MATCHER = "^apply_patch$"
 SHELL_MATCHER = "^Bash$"
-SKILL_CONTENT = b"""---
-name: sk8r-codex
-description: Use when picking up, recording or handing off work in a project configured with sk8r, or when a patch or command was denied by the sk8r guard.
----
-
-# sk8r workflow
-
-- Start with `sk8r status` and `sk8r handoff list`. Read the relevant handoff with
-  `sk8r handoff read <id>` and confirm its next action against the workspace.
-- Before editing, follow the repository agreement. If a patch or command is denied,
-  stop and take the guard's next step with the project owner or ask the user to run it.
-- If sk8r reports that project rule files changed after a command, tell the user right away.
-- Record the decision and next action with
-  `sk8r handoff write --from <actor> --summary "<summary>" --next "<step>"`.
-- Use `sk8r --ext codex doctor` to check setup, and `sk8r undo preview` for
-  writes recorded by sk8r.
-"""
+SKILL_CONTENT: bytes
 
 HOOK_TIMEOUT_SECONDS = 15
 _KNOWN_SESSION_MATCHERS = (
@@ -118,3 +103,9 @@ def hooks_state(existing: bytes | None) -> str:
     post_ok = all(_valid_group(g, (SHELL_MATCHER,), allow_async=True) for g in post)
     session_ok = session in _known_session_groups()
     return "outdated" if pre_ok and post_ok and session_ok else "changed"
+
+
+def __getattr__(name: str) -> bytes:
+    if name == "SKILL_CONTENT":
+        return render_workflow_skill("codex").encode("utf-8")
+    raise AttributeError(name)

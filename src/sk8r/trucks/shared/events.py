@@ -1,7 +1,7 @@
 """
-Written by: Claude Opus 5.6
-Reviewed by: Gemini Helium (High), Grok 4.5
-Date: 2026-12-25
+Written by: Claude Opus 5.6, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Grok 4.5, Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/shared.md
 """
 
@@ -12,7 +12,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-from sk8r.core.errors import Sk8rError
+from sk8r.core.errors import Sk8rError, UnsafePathError
 
 
 class Moment(Enum):
@@ -51,7 +51,15 @@ class Reply:
 
 
 class Blocked(Sk8rError):
-    """Raise this while reading an event to block the action with your own words."""
+    """Block the action. Custom text requires explicit truck opt-in."""
+
+
+class _PathDiagnostic(UnsafePathError):
+    """A fixed path explanation from a built-in check."""
+
+
+class _GuardDiagnostic(Blocked):
+    """A diagnostic composed by sk8r without input from the event."""
 
 
 def find_moment(moments: dict[str, Moment], name: object) -> Moment:

@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
-Reviewed by: Gemini Carbon (High)
-Date: 2026-12-23
+Written by: Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -19,6 +19,7 @@ from typing import Any
 
 from sk8r.cli import EXIT_ERROR, EXIT_OK, EXIT_USAGE, main
 from sk8r.guard import check_guard
+from sk8r.trucks.shared.explanations import from_decision
 
 _POLICY_TOML = """schema_version = 1
 
@@ -94,8 +95,22 @@ class GuardTests(unittest.TestCase):
             denied = check_guard(root, model="unknown-bot", target_path="src/app.py")
             self.assertFalse(denied.allowed)
             self.assertEqual(denied.code, "unlisted_model")
-            self.assertIn("claude-opus-5-5", denied.next_step)
-            self.assertIn("gpt-6.3-astra", denied.next_step)
+            self.assertIn("Only the owner", denied.next_step)
+            self.assertNotIn("gpt-6.3-astra", denied.next_step)
+
+    def test_staged_policy_edit_is_visible_even_when_worktree_matches_head(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            _make_committed_repo(root)
+            for name, code in (("sk8r.toml", "tampered_policy"), ("AGENTS.md", "tampered_agreement")):
+                path = root / name
+                original = path.read_bytes()
+                path.write_bytes(original + b"\n# staged\n")
+                _git(root, "add", name)
+                path.write_bytes(original)
+                _git(root, "diff", "--quiet", "HEAD", "--", name)
+                self.assertEqual(check_guard(root).code, code)
+                _git(root, "add", name)
 
     def test_guard_detects_missing_uncommitted_tampered_and_symlinked_policy(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -156,6 +171,74 @@ class GuardTests(unittest.TestCase):
             self.assertFalse(check_guard(scoped, model="gemini-4-neon", target_path="key.pem").allowed)
             self.assertTrue(check_guard(scoped, model="gemini-4-neon", target_path="certs/dev.pem").allowed)
 
+    def test_guard_cli_keeps_private_details_out_of_text_and_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            _make_committed_repo(root)
+            base = ["--project", str(root), "--state-dir", str(Path(tmp) / "state"), "guard", "check"]
+            for model, path, visible in (
+                ("gemini-4-neon", "src/ok.py", "src/ok.py"),
+                ("gemini-4-neon", ".env", ".env"),
+                ("gemini-4-neon", "private/key.pem", None),
+                ("unknown", "private/key.pem", None),
+                ("gemini-4-neon", "AGENTS.md", None),
+            ):
+                for flags in ([], ["--json"]):
+                    code, out, err = _run_cli([*base, "--model", model, "--path", path, *flags])
+                    self.assertEqual(code, EXIT_OK if path == "src/ok.py" else EXIT_ERROR)
+                    for marker in ("claude-opus-5-5", "gpt-6.3-astra", "private", "key.pem", "*.pem", "AGENTS.md"):
+                        self.assertNotIn(marker, out + err)
+                    if flags:
+                        data = _parse_json(out)
+                        self.assertEqual(data["leads"], [])
+                        self.assertIsNone(data["agreement_path"])
+                        self.assertEqual(data["target_path"], visible)
+                    elif path == ".env":
+                        self.assertIn("File: .env", out)
+            invalid = Path(tmp) / "invalid"
+            _make_committed_repo(invalid, policy=_POLICY_TOML.replace("**/*.pem", "../PRIVATE_PATTERN"))
+            refusal = from_decision(check_guard(invalid)).text()
+            self.assertIn("agents.never_create", refusal)
+            self.assertNotIn("PRIVATE_PATTERN", refusal)
+            base[1] = str(invalid)
+            for flags in ([], ["--json"]):
+                code, out, err = _run_cli([*base, *flags])
+                self.assertEqual(code, EXIT_ERROR)
+                self.assertIn("invalid_policy", out)
+                self.assertIn("agents.never_create", out)
+                self.assertNotIn("PRIVATE_PATTERN", out + err)
+
+    @unittest.skipUnless(os.name == "nt", "Windows streams")
+    def test_guard_cli_refuses_stream_aliases(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            _make_committed_repo(root)
+            for path in (".env::$DATA", "AGENTS.md:stream", "dir/file:stream", "sk8r.toml::$DATA"):
+                code, out, _ = _run_cli(["--project", str(root), "guard", "check", "--path", path, "--json"])
+                self.assertEqual(code, EXIT_ERROR)
+                self.assertFalse(_parse_json(out)["allowed"])
+                self.assertNotIn(path, out)
+
+    def test_doctor_names_invalid_settings_without_values(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            _make_committed_repo(root)
+            base = ["--project", str(root), "--state-dir", str(Path(tmp) / "state"), "doctor", "--quick"]
+            for old, new, key in (
+                ("**/*.pem", "../PRIVATE_pattern", "agents.never_create"),
+                ("AGENTS.md", "../PRIVATE_path", "agents.agreement"),
+                ('"claude-opus-5-5"', '"PRIVATE_lead"', "agents.leads"),
+                ('name = "demo"', 'name = "PRIVATE value"', "project.name"),
+                ('name = "demo"', 'plan = "../PRIVATE_plan"', "project.plan"),
+            ):
+                (root / "sk8r.toml").write_text(_POLICY_TOML.replace(old, new, 1), encoding="utf-8")
+                for flags in ([], ["--json"]):
+                    code, out, err = _run_cli([*base, *flags])
+                    self.assertEqual(code, EXIT_ERROR, out)
+                    self.assertIn(key, out)
+                    self.assertNotIn("PRIVATE", out + err)
+                    self.assertNotIn("gpt-6.3-astra", out + err)
+
     def test_cli_guard_check_and_explicit_setup_mode(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repo"
@@ -178,7 +261,7 @@ class GuardTests(unittest.TestCase):
             denied = _parse_json(out)
             self.assertFalse(denied["allowed"])
             self.assertEqual(denied["code"], "unlisted_model")
-            self.assertEqual(denied["leads"], ["claude-opus-5-5", "gpt-6.3-astra"])
+            self.assertEqual(denied["leads"], [])
 
             fresh = Path(tmp) / "fresh"
             fresh.mkdir()

@@ -1,7 +1,7 @@
 """
-Written by: Claude Opus 5.6
-Reviewed by: Gemini Helium (High)
-Date: 2026-12-25
+Written by: Claude Opus 5.6, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/shared.md
 """
 
@@ -17,7 +17,9 @@ from pathlib import Path
 from typing import Any, ClassVar
 from unittest import mock
 
-from sk8r.trucks import EditGuard, Event, HookFile, Moment, ProjectFiles, Reply
+from sk8r.core.errors import UnsafePathError
+from sk8r.core.project import Project
+from sk8r.trucks import Blocked, EditGuard, Event, HookFile, Moment, ProjectFiles, Reply
 from sk8r.trucks.antigravity import AntigravityTruck
 from sk8r.trucks.claude import ClaudeTruck
 
@@ -63,6 +65,18 @@ class _Truck(EditGuard, ProjectFiles):
         return Reply({"answer": "deny", "reason": reason})
 
 
+class _LegacyMixin:
+    missing_model = ("PRIVATE_MODEL", "PRIVATE_HINT")
+    failure_note = "PRIVATE_TEMPLATE {kind}: {detail}"
+
+
+class _LegacyTruck(_LegacyMixin, _Truck):
+    unsafe_target = "PRIVATE_TEMPLATE {reason}"
+
+    def doctor_notes(self, root: Path) -> tuple[str, ...]:
+        return ("Keep the existing note.",)
+
+
 def _run(truck: EditGuard, payload: dict[str, Any], errors: io.TextIOBase | None = None) -> tuple[int, Any]:
     out = io.StringIO()
     stderr: Any = io.StringIO() if errors is None else errors
@@ -101,6 +115,94 @@ class TruckMistakeTests(unittest.TestCase):
                     with self.subTest(base=base.__name__, name=name, value=value):
                         self.assertRaisesRegex(TypeError, f"`{name}`.*comma", type("Mistake", (base,), {name: value}))
 
+    def test_only_none_means_no_objection_from_also_refuse(self) -> None:
+        with mock.patch.object(_Truck, "also_refuse", return_value=None) as rule:
+            self.assertEqual(_run(_Truck(), self.payload), (0, {"answer": "allow"}))
+            fallback = "The guard denied this action."
+            custom = "Migration requires approval."
+            for text, expected in (("", fallback), ("   ", fallback), ("\x1b[31m\u061c", fallback), (custom, fallback)):
+                with self.subTest(text=text):
+                    rule.return_value = text
+                    code, reply = _run(_Truck(), self.payload)
+                    self.assertEqual((code, reply["answer"]), (0, "deny"))
+                    self.assertIn("[guard.denied]", reply["reason"])
+                    self.assertIn(expected, reply["reason"])
+
+    def test_custom_refusal_text_requires_concrete_truck_opt_in(self) -> None:
+        class Trusted(_Truck):
+            allow_custom_refusal_text = True
+
+        class Derived(Trusted):
+            pass
+
+        for truck, visible in ((_Truck(), False), (Trusted(), True), (Derived(), False)):
+            for method in ("read_event", "also_refuse"):
+                error = Blocked("PRIVATE_TEXT", message_id="guard.unsafe_target", details={"target": "PRIVATE.txt"})
+                with self.subTest(truck=truck.name, method=method), mock.patch.object(type(truck), method, side_effect=error):
+                    reply = _run(truck, self.payload)[1]
+                    self.assertEqual(reply["answer"], "deny")
+                    self.assertIn("[guard.unsafe_target]", reply["reason"])
+                    self.assertEqual("PRIVATE_TEXT" in reply["reason"], visible)
+                    self.assertEqual("PRIVATE.txt" in reply["reason"], visible)
+            with mock.patch.object(type(truck), "also_refuse", return_value="PRIVATE_TEXT"):
+                reply = _run(truck, self.payload)[1]
+                self.assertEqual(reply["answer"], "deny")
+                self.assertEqual("PRIVATE_TEXT" in reply["reason"], visible)
+
+    def test_catalogue_failure_keeps_agent_guidance(self) -> None:
+        with (
+            mock.patch("sk8r.trucks.shared.explanations._guard_summaries", side_effect=RuntimeError("PRIVATE")),
+            mock.patch.object(_Truck, "read_event", side_effect=Blocked("PRIVATE")),
+        ):
+            reply = _run(_Truck(), self.payload)[1]
+        self.assertEqual(reply["answer"], "deny")
+        self.assertIn("[guard.unavailable]", reply["reason"])
+        self.assertIn("Agent: stop, report this, and don't work around it.", reply["reason"])
+        self.assertNotIn("PRIVATE", reply["reason"])
+
+    def test_path_error_identifier_does_not_authorize_private_text(self) -> None:
+        for method in ("read_event", "edited_files"):
+            error = UnsafePathError("PRIVATE_TEXT", message_id="guard.unsafe_target")
+            with mock.patch.object(_Truck, method, side_effect=error):
+                reply = _run(_Truck(), self.payload)[1]
+                self.assertIn("[guard.unsafe_target]", reply["reason"])
+                self.assertNotIn("PRIVATE_TEXT", reply["reason"])
+
+    def test_legacy_templates_never_render_in_hook_replies(self) -> None:
+        truck = _LegacyTruck()
+        self.assertEqual(_run(truck, self.payload), (0, {"answer": "allow"}))
+        with mock.patch.object(_LegacyTruck, "edited_files", side_effect=OSError("PRIVATE_PATH")):
+            code, reply = _run(truck, self.payload)
+            self.assertEqual((code, reply["answer"]), (0, "deny"))
+            self.assertIn("[guard.unsafe_target]", reply["reason"])
+            self.assertNotIn("PRIVATE", reply["reason"])
+        errors = io.StringIO()
+        with mock.patch.object(_LegacyTruck, "read_event", side_effect=ValueError("PRIVATE_DETAIL")):
+            self.assertEqual(_run(truck, self.payload, errors), (2, {}))
+        self.assertIn("[guard.unavailable]", errors.getvalue())
+        self.assertNotIn("PRIVATE", errors.getvalue())
+
+    def test_doctor_reports_legacy_templates_without_changing_setup_status(self) -> None:
+        project = Project(self.root, user_data={})
+        self.assertTrue(project.connection.register(_LegacyTruck().extension()))
+        hook = self.root / ".example/hooks.json"
+        hook.parent.mkdir()
+        for content, group in ((None, "tidy"), (b"{}\n", None), (b"changed", "broken")):
+            if content is not None:
+                hook.write_bytes(content)
+            with self.subTest(group=group), mock.patch.object(_LegacyTruck, "_check_program", return_value=None):
+                report = project.doctor.run()
+                groups = [f.group for f in report.findings if f.code == "example.setup"]
+                self.assertEqual(groups, [group] if group else [])
+                notes = " ".join(n.text for n in report.notes if n.code == "example.setup")
+                self.assertEqual(notes.count("missing_model"), 1)
+                self.assertIn("failure_note", notes)
+                self.assertIn("failure_reason()", notes)
+                self.assertIn("unsafe_target", notes)
+                self.assertIn("Blocked(", notes)
+                self.assertNotIn("PRIVATE", notes)
+                self.assertEqual("Keep the existing note." in notes, content is not None)
+
     def test_settings_cannot_change_after_the_truck_is_made(self) -> None:
         for name in ("is_edit", "main", "edit_tools", "sees_every_tool"):
             with self.subTest(name=name), self.assertRaisesRegex(TypeError, "in the class"):
@@ -111,7 +213,8 @@ class TruckMistakeTests(unittest.TestCase):
             with mock.patch.object(type(truck), "read_event", side_effect=ValueError("日本語")):
                 raw = io.BytesIO()
                 self.assertEqual(_run(truck, {}, io.TextIOWrapper(raw, encoding="cp1252", write_through=True))[0], 2)
-                self.assertIn(b"\\u65e5", raw.getvalue())
+                self.assertNotIn(b"\\u65e5", raw.getvalue())
+                self.assertIn(b"[guard.unavailable]", raw.getvalue())
                 closed = io.StringIO()
                 closed.close()
                 self.assertEqual(_run(truck, {}, closed)[0], 2)

@@ -137,7 +137,7 @@ with TemporaryDirectory() as folder:
 - **Where:** `registry.py`, `protocol.py` (`reject_unknown_keys`, `read_opt_*`), `tools/*.py`.
 - **Problem:** Allowing callers to pass project paths, file paths, extension names, or shell commands through MCP arguments would let prompt-injected tool calls escape the launched project or trigger code execution.
 - **Chosen design:** Expose exactly six read-only tools (`sk8r_context`, `sk8r_plan`, `sk8r_log`, `sk8r_handoffs`, `sk8r_docs`, `sk8r_doctor`), each declaring `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`, and `additionalProperties: false`. Reject unknown argument keys and wrong primitive types (including `bool` passed where `int` is required) with JSON-RPC `-32602` Invalid params, and refuse `--ext` in `sk8r mcp serve`. `[Intent]` `[Tested: test_mcp_subprocess_lifecycle_tools_list_and_clean_stdout]` `[Tested: test_mcp_subprocess_malformed_inputs_and_lifecycle_guards]` `[Tested: test_mcp_cli_rejects_extensions_missing_project_and_captures_stray_stdout]`
-- **Ruled out:** Accepting `project` or `path` arguments on MCP tools, allowing `--ext` during `sk8r mcp serve`, or exposing write/commit/setup tools in this read-only milestone.
+- **Ruled out:** Accepting `project` or `path` arguments on MCP tools, allowing `--ext` during `sk8r mcp serve`, or exposing write/commit/setup tools in this read-only server.
 
 ### MCP-D3: Launch-time project pinning, saved local-mode continuity, and zero disk mutations
 
@@ -171,6 +171,6 @@ with TemporaryDirectory() as folder:
 
 **Honest limitations:**
 
-- Transport is stdio only (no Streamable HTTP / SSE server in this milestone).
+- Transport is stdio only (no Streamable HTTP or SSE server).
 - Tools are strictly read-only; no write tools (`pulse set`, `log append`, `handoff write/close`, `setup apply`, `commit`, `undo`), resources, prompts, or client auto-registration are included.
 - `sk8r_log` actor filtering scans within `MAX_LOG_READ_BYTES` (64 KiB) from the tail of `log.md`, so matches older than the 64 KiB window are reported via `has_more = true` rather than scanned unboundedly.

@@ -1,7 +1,7 @@
 """
-Written by: Claude Opus 5.6, Gemini 4 Neon
-Reviewed by: Gemini Helium (High)
-Date: 2026-12-25
+Written by: Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: Gemini Helium (High), Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
 
@@ -16,7 +16,6 @@ from sk8r.trucks.claude.config import (
     LOCAL_SETTINGS_PATH,
     SETTINGS_PATH,
     SHELL_TOOL_MATCHER,
-    SKILL_CONTENT,
     SKILL_PATH,
     WRITE_TOOL_MATCHER,
     guard_state,
@@ -24,8 +23,9 @@ from sk8r.trucks.claude.config import (
     parse_settings,
 )
 from sk8r.trucks.shared.events import Event, Moment, Reply, find_moment
-from sk8r.trucks.shared.installed_files import SettingsFile, SkillFile, read_installed
+from sk8r.trucks.shared.installed_files import SettingsFile, read_installed
 from sk8r.trucks.shared.standard import StandardTruck
+from sk8r.trucks.shared.workflow import workflow_skill_file
 
 _LONG_CONTEXT_SUFFIX = "[1m]"
 _MOMENTS = {
@@ -51,14 +51,10 @@ class ClaudeTruck(StandardTruck):
     edit_tools = tuple(WRITE_TOOL_MATCHER.split("|"))
     command_tools = tuple(SHELL_TOOL_MATCHER.split("|"))
     stays_in_project = False
-    missing_model = (
-        "Claude Code did not report the active model.",
-        "Ask the user to update to Claude Code 2.1.345 or later.",
-    )
     setup_id = "hooks"
     files = (
         SettingsFile(SETTINGS_PATH, merge_settings, guard_state),
-        SkillFile(SKILL_PATH, SKILL_CONTENT),
+        workflow_skill_file("claude", SKILL_PATH),
     )
     info: ClassVar[dict[str, object]] = {
         "events": list(_MOMENTS),

@@ -1,7 +1,7 @@
 """
-Written by: Claude Opus 5.6, Gemini 4 Neon
-Reviewed by: GPT-6.3 Astra, Gemini Helium (High), Claude Sonnet 5.6
-Date: 2026-12-24
+Written by: Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra
+Reviewed by: GPT-6.3 Astra, Gemini Helium (High), Claude Sonnet 5.6, Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
+Date: 2026-12-30
 Docs: src/sk8r/docs/code/trucks/claude.md
 """
 
@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from sk8r.trucks.shared.hook_settings import merge_hook_groups, own_groups, parse_json_file
+from sk8r.trucks.shared.workflow import render_workflow_skill
 
 SETTINGS_PATH = ".claude/settings.json"
 LOCAL_SETTINGS_PATH = ".claude/settings.local.json"
@@ -125,23 +126,7 @@ _LEGACY_0_6_POWERSHELL_FILTERS = (
     "PowerShell(cmd *)",
 )
 HOOK_TIMEOUT_SECONDS = 15
-SKILL_CONTENT = b"""---
-name: sk8r
-description: Use when picking up, recording or handing off work in a project configured with sk8r, or when a file edit or command was denied by the sk8r guard.
----
-
-# sk8r workflow
-
-- Start with `sk8r status` and `sk8r handoff list`. Read the relevant handoff with
-  `sk8r handoff read <id>` and confirm its next action against the workspace.
-- If the guard denies an edit or command, stop. Send a read-only proposal to the project lead
-  named in the message, or ask the user to run the command. Do not bypass the guard.
-- If sk8r reports that project rule files changed after a command, tell the user right away.
-- Record the decision and next action with
-  `sk8r handoff write --from <actor> --summary "<summary>" --next "<step>"`.
-- Use `sk8r --ext claude doctor` to check setup, and `sk8r undo preview` for
-  writes recorded by sk8r.
-"""
+SKILL_CONTENT: bytes
 
 def _base_handler() -> dict[str, Any]:
     return {
@@ -220,3 +205,9 @@ def guard_state(settings: bytes | None) -> str:
 
 def merge_settings(existing: bytes | None) -> bytes:
     return merge_hook_groups(existing, expected_groups(), HOOK_COMMAND, SETTINGS_PATH)
+
+
+def __getattr__(name: str) -> bytes:
+    if name == "SKILL_CONTENT":
+        return render_workflow_skill("claude").encode("utf-8")
+    raise AttributeError(name)

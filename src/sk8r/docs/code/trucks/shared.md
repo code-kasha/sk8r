@@ -6,7 +6,7 @@
 
 Around that check sits the blueprint: classes to build a truck from. You fill in how your AI tool talks, and sk8r does the rest. Import them from `sk8r.trucks`.
 
-**The names may change until sk8r 2.0.0.**
+**The names may still change in a later release.** The release notes will say so.
 
 | Class | You fill in | You get |
 | --- | --- | --- |
@@ -14,11 +14,11 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 | `EditGuard` | `edit_tools`, `edited_files()`, `model_names()` | The file-edit check |
 | `CommandGuard` | `command_tools`, `command_text()` | The delete and move check |
 | `RuleWatch` | `add_note()` | A notice when a command changes the project's rules |
-| `SessionNotes` | `add_note()` | The Pulse and open handoffs in a new chat |
+| `SessionNotes` | `add_note()` | A note in every new chat that the guard ran, with the Pulse and open handoffs |
 | `ProjectFiles` | `files` | Setup, updates, repair and Doctor |
 | `StandardTruck` | All of the above | Everything put together |
 
-**Layout:** `targets.py` (which project and path a write belongs to), `patches.py` (file paths in a patch), `protected_files.py` (the guard files of every tool), `writes.py` (the decision), `session_summary.py` (the note at the start of a chat), `coverage.py` (what sk8r tells the person about the guard).
+**Layout:** `targets.py` (which project and path a write belongs to), `patches.py` (file paths in a patch), `protected_files.py` (the guard files of every tool), `writes.py` (the decision), `session_summary.py` (the note at the start of a chat), `coverage.py` (what sk8r tells the person about the guard), `workflow.toml` and `workflow.py` (the workflow skill for every tool).
 
 **Blueprint:** `events.py` (what a truck reads and answers), `base.py`, one file for each interface (`edit_guard.py`, `command_guard.py`, `rule_watch.py`, `session_notes.py`, `project_files.py`), `installed_files.py` (the files setup writes), `hook_settings.py` (adding hooks to a person's JSON settings), `standard.py`.
 
@@ -32,7 +32,14 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 | `assert_single_regular_file` | `targets.py` | TRUCK-D3 |
 | `extract_patch_paths` | `patches.py` | TRUCK-D4 |
 | `ModelClaim` | `writes.py` | TRUCK-D5 |
-| `Refusal` | `writes.py` | TRUCK-D5 |
+| `Refusal` | `explanations.py` | TRUCK-D14 |
+| `canonical_summary` | `explanations.py` | TRUCK-D14 |
+| `safe_target` | `explanations.py` | TRUCK-D14 |
+| `from_decision` | `explanations.py` | TRUCK-D14 |
+| `from_blocked` | `explanations.py` | TRUCK-D14 |
+| `unsafe_target` | `explanations.py` | TRUCK-D14 |
+| `unavailable` | `explanations.py` | TRUCK-D14 |
+| `BaseTruck.failure_reason` | `base.py` | TRUCK-D14 |
 | `refuse_writes` | `writes.py` | TRUCK-D3, TRUCK-D5 |
 | `GUARD_FILES` | `protected_files.py` | TRUCK-D5 |
 | `is_same_file` | `protected_files.py` | TRUCK-D3 |
@@ -40,6 +47,12 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 | `is_guard_file` | `protected_files.py` | TRUCK-D5 |
 | `session_summary` | `session_summary.py` | TRUCK-D6 |
 | `wrap_up_config` | `session_summary.py` | TRUCK-D6 |
+| `WorkflowConfig` | `workflow.py` | TRUCK-D15 |
+| `parse_workflow_config` | `workflow.py` | TRUCK-D15 |
+| `load_workflow_config` | `workflow.py` | TRUCK-D15 |
+| `render_workflow_skill` | `workflow.py` | TRUCK-D15 |
+| `workflow_previous_hashes` | `workflow.py` | TRUCK-D15 |
+| `workflow_skill_file` | `workflow.py` | TRUCK-D15 |
 | `Moment` | `events.py` | TRUCK-D8 |
 | `Event` | `events.py` | TRUCK-D8 |
 | `Reply` | `events.py` | TRUCK-D8 |
@@ -132,8 +145,8 @@ Around that check sits the blueprint: classes to build a truck from. You fill in
 
 ### TRUCK-D5: One decision, with each tool's model names
 
-- **Where:** `writes.py` (`ModelClaim`, `Refusal`, `refuse_writes`).
-- **Chosen design:** For each target: a valid committed agreement, then an active teammate, then the path, then guard files and links. `agents.md` counts as `AGENTS.md` on every system, because the two collide when the project is checked out on Windows or macOS. Each project's agreement is loaded once per call. The list of guard files is explained in GUARD-D7 in [guard.md](../guard.md). A truck describes its model in a `ModelClaim`: the names to try, what to say when the name is missing, and `is_auto` when the tool chooses the model (Antigravity, which then asks the user). `[Tested: test_every_truck_gives_the_same_basic_answers]` `[Tested: test_every_truck_refuses_another_project_and_unknown_events]`
+- **Where:** `writes.py` (`ModelClaim`, `refuse_writes`).
+- **Chosen design:** For each target: a valid committed agreement, then an active teammate, then the path, then guard files and links. `agents.md` counts as `AGENTS.md` on every system, because the two collide when the project is checked out on Windows or macOS. Each project's agreement is loaded once per call. The list of guard files is explained in GUARD-D7 in [guard.md](../guard.md). A truck describes its model in a `ModelClaim`: the names to try, an ignored legacy hint, and `is_auto` when the tool chooses the model (Antigravity, which then asks the user). `[Tested: test_every_truck_gives_the_same_basic_answers]` `[Tested: test_every_truck_refuses_another_project_and_unknown_events]`
 - **Adding a truck:** Add its hook to `_TRUCKS` in `tests/test_truck_standard.py`. It has to give the same answers as the others.
 
 ### TRUCK-D6: One read-only session summary
@@ -157,7 +170,8 @@ rule produces a warning. The summary mentions T3 only when
 `T3CODE_THREAD_ID` is present. Reading the rule on startup or compaction
 never writes a handoff or settles a thread.
 
-- **Where:** `session_summary.py` (`session_summary`).
+- **Where:** `session_summary.py` (`session_summary`), `session_notes.py` (`SessionNotes`).
+- **The first line:** With a truck that has a guard, and a `sk8r.toml` in the project, every new chat starts with `The sk8r guard ran at chat startup.`, also when the plan is empty or the agreement is missing. If it's missing, the hook didn't run. It says only what the hook can know: it ran once. It doesn't promise that every later edit is checked. `[Tested: test_startup_note_confirms_invocation_without_promising_agreement]`
 - **Chosen design:** The current Pulse and the number of open handoffs, shortened and cleaned. It reads the project's normal state folder and writes nothing. When something can't be read, that part is left out. Each truck puts the text in its tool's own format. `[Tested: test_antigravity_session_start_injects_readonly_pulse_and_handoff_summary]` `[Tested: test_claude_hook_failures_block_writes_but_not_sessions]`
 
 ### TRUCK-D7: Setup says what the guard does, and asks the person to try it first
@@ -176,7 +190,11 @@ never writes a handoff or settles a thread.
 
 ### TRUCK-D9: A truck can change how a tool talks, not the decision
 
-- **Where:** `base.py` (`BaseTruck.__init_subclass__`), `edit_guard.py`, `command_guard.py`.
+- **Where:** `base.py` (`BaseTruck.__init_subclass__`, `BaseTruck._check`, `BaseTruck.also_refuse`), `edit_guard.py`, `command_guard.py`.
+- **Custom refusals.** Only `None` means the truck has no objection. Any string blocks the action.
+  If the message is empty after display filtering, use the default `guard.denied` explanation.
+  An empty explanation must never cancel a refusal. A truck cannot overturn a shared refusal.
+  `[Tested: test_only_none_means_no_objection_from_also_refuse]`
 - **Chosen design:** The parts that decide are `@final`. Type checkers report a class that replaces one, and Python refuses to create it, also when the replacement comes from a second parent class. To be stricter, a truck returns a reason from `also_refuse()`, which runs after the shared check. The optional settings start strict. A forgotten comma, as in `("write")`, is an error when the truck is made, and blocks the edit when a method returns it. Settings can't change on a finished truck. `[Tested: test_a_forgotten_comma_in_an_answer_blocks_the_edit]` `[Tested: test_a_forgotten_comma_in_a_setting_is_refused_with_an_example]` `[Tested: test_settings_cannot_change_after_the_truck_is_made]` A truck's own files count as guard files in its own session, even when sk8r doesn't know the tool. `[Tested: test_a_truck_cannot_replace_the_shared_check]` `[Tested: test_a_new_truck_gets_the_whole_check]`
 - **Limits & failure modes:** This stops accidents, not intent. Code that changes the class itself afterwards isn't caught. A truck that reports the wrong file in `edited_files()` gets an answer about the wrong file, so add every truck to the shared tests. Other trucks protect a tool's files only when they are in `GUARD_FILES`.
 
@@ -189,6 +207,11 @@ never writes a handoff or settles a thread.
 ### TRUCK-D11: One setup and one Doctor check for every truck
 
 - **Where:** `installed_files.py`, `project_files.py`.
+- **Legacy templates.** `ProjectFiles.check_setup()` checks the class and its bases for
+  `missing_model`, `failure_note` and `unsafe_target` by name. Doctor gives one migration note per
+  attribute without reading its value, even before project hooks are installed.
+  These notes preserve the setup status and appear alongside the truck's own notes.
+  [Tested: test_doctor_reports_legacy_templates_without_changing_setup_status]
 - **Chosen design:** A `HookFile` or `SkillFile` belongs to sk8r and is written whole. A `SettingsFile` belongs to the person, and sk8r merges its part. Windows line endings count as current. `HookFile.previous_hashes` lets Doctor call an untouched earlier hook file out of date (`"from an older version"`) instead of broken, so setup updates it cleanly. Doctor reports a missing hook file as tidy (not installed), and a changed one as broken. It then runs the hook program with `--check` and checks the committed agreement. An old or missing skill is tidy, because the guard works without it. `find_problem()` is the place for settings that switch hooks off, and `doctor_notes()` for what sk8r can't see. `[Tested: test_setup_doctor_and_guide_say_what_the_class_leaves_out]` `[Tested: test_command_shells_unclear_cwd_and_previous_hook_hash]`
 
 ### TRUCK-D12: Add hooks to a person's settings without disturbing them
@@ -203,3 +226,73 @@ never writes a handoff or settles a thread.
 - **Decision (Akash, 2026-12-25):** If sk8r can read the input, it runs the full check. If it can't, it blocks. A byte-order mark, an invisible marker that some programs put at the start of text, doesn't change the content, so every truck reads past it. `[Tested: test_every_truck_fully_checks_input_with_a_byte_order_mark]`
 - **Why:** Up to 0.5.0, the OpenCode truck refused such input, as a side effect of how it read text. The other trucks already read it. The rule for changes is that no edit may skip a check it had before.
 - **Ruled out:** Refusing the mark only in OpenCode, a special case that makes nothing safer. Refusing it everywhere, which could block good edits if a tool ever adds the mark.
+
+### TRUCK-D14: Explain a refusal inside the client's reason field
+
+A hook reason starts with `sk8r: [guard.<identifier>]`. Read the bracketed identifier, since the wording can change.
+The shared `Refusal` keeps its positional reason and next step. Its keyword fields carry the message ID,
+category, rule, safe target and agent guidance. Existing `from sk8r.trucks.shared.writes import Refusal`
+imports still work (internal `format_leads` lives in `sk8r.guard.baseline`).
+
+| Category | Stable identifiers after `guard.` | Recovery |
+| --- | --- | --- |
+| Policy denial | `never_create`, `protected_path`, `protected_guard_file`, `unlisted_model`, `missing_model`, `unsafe_target` | Leave the file alone. Check the identity or path, or offer the owner a proposal. |
+| Policy denial | `missing_policy`, `missing_agreement`, `tampered_policy`, `tampered_agreement`, `invalid_policy`, `no_git_baseline` | Ask the owner to check the policy and its commit. |
+| Policy denial | `protected_command_target`, `unclear_command_target`, `denied` | Stop and review the proposed action with the owner. |
+| Guard unavailable | `unavailable` | Check installation and run the truck's Doctor. |
+| Invalid reply | `invalid_reply` | Check the OpenCode plugin and hook versions. |
+
+Built-in trucks read canonical `guard.*` default summaries from `messages.toml` (never user overrides) and render
+trusted descriptions and short verified project-relative file names. `safe_target()` NFC-normalizes names and allows
+single interior ASCII spaces (such as `release notes.txt`) while rejecting leading/trailing/double spaces, non-ASCII
+whitespace, control or bidi characters, backticks, brackets, traversal, and drive prefixes. Built-in trucks omit
+ambiguous names, raw shell targets, tool content, arbitrary exception details and subprocess output. Shortening
+keeps the identifier, recovery step, and agent guidance intact within `max_reason_chars` (500 for Codex, 600 for
+the other trucks), including in `_block_after()` and `failure_reason()`.
+
+Older trucks can still declare `failure_note` and `unsafe_target` directly or through a mixin.
+Rejecting the class could prevent the hook from starting. The shared hook ignores both
+templates and uses its safe failure and path explanations. Doctor provides
+[migration guidance](../../using/new-truck.md#upgrade-an-existing-truck).
+Revisit removal of this compatibility behavior at a future major release.
+[Tested: test_legacy_templates_never_render_in_hook_replies]
+
+EG1 and EG2 (30 December 2026). Hooks separate the owner's recovery step from
+the agent's instruction to stop, report and avoid workarounds. A never_create
+refusal shows only a verified root filename. Nested names and patterns stay
+private even when a model refusal comes first. Without a verified policy,
+all nested targets are hidden. The old positional `ModelClaim.missing_hint`
+is ignored so existing callers cannot accidentally select automatic mode. Agreement aliases do not reveal the configured filename. Unknown and
+inactive models get the same guidance without roster details. Check the index
+and working tree separately for policy drift because one can mask the other.
+Built-in path diagnostics select recovery for patches, missing working folders
+or ambiguous paths. Emergency Python and OpenCode messages work without the
+catalogue. [Tested: test_private_targets_and_model_names_stay_out_of_chat]
+[Tested: test_catalogue_failure_keeps_agent_guidance]
+
+EG3 (30 December 2026). The shared renderer defaults to catalogue text for
+`also_refuse()` and `Blocked`. It omits truck-supplied targets because a valid
+filename can be private. Only a literal `allow_custom_refusal_text = True` on the
+concrete class enables custom text and targets. A subclass can introduce new
+data sources, so it must opt in independently. Internal Guard diagnostics keep
+their fixed guidance. Unavailable and invalid replies always use fixed text.
+[Tested: test_custom_refusal_text_requires_concrete_truck_opt_in]
+
+Authors who opt in must supply display-safe text in `Blocked` and `also_refuse`. An optional
+`Blocked.details["target"]` must already be verified project-relative. Only the OpenCode plugin decodes a child
+reply. An unreadable incoming hook request is a failed check. A missing executable cannot produce a Python explanation.
+
+[Tested: test_only_verified_fields_reach_the_reason] [Tested: test_catalogue_parity_and_override_isolation]
+[Tested: test_shortening_and_block_after_preserve_guidance] [Tested: test_safe_target_allows_verified_spaces_and_nfd]
+[Tested: test_every_truck_gives_the_same_basic_answers] [Tested: test_private_command_is_not_echoed]
+[Tested: test_every_truck_blocks_an_edit_when_its_check_crashes]
+
+### TRUCK-D15: One file for the workflow text of all four tools
+
+- **Where:** `workflow.toml` (the text), `workflow.py` (`load_workflow_config`, `render_workflow_skill`, `workflow_skill_file`), `installed_files.py` (`SkillFile`).
+- **Problem:** The same instructions stood in four Python files. Changing one command took four edits, and a forgotten one would have given one AI tool different advice.
+- **Chosen design:** `workflow.toml` holds the commands, the guidance and two layouts, and names what differs for each tool. `render_workflow_skill()` builds the skill from it. It's checked strictly: unknown keys, missing commands and unknown placeholders are errors. The file comes from the installed package, never from the project, so a project can't change what sk8r tells the AI. `[Tested: test_single_config_change_flows_to_all_four_clients]` `[Tested: test_trust_boundary_immutability_and_strict_validation]` `[Tested: test_zip_and_wheel_packaging_include_and_load_workflow_config]`
+- **The guard doesn't depend on it.** A `SkillFile` reads its text only when setup or Doctor asks for it. With a missing or damaged `workflow.toml`, all four hooks still check edits and commands. If a hook needed the file to start, Codex and Antigravity would let everything through without it. `[Tested: test_guard_runs_without_valid_skill_configuration]`
+- **To change the text:** Edit `workflow.toml`. If the current text was in a release, first add the SHA-256 of each rendered skill, with LF line endings, to that tool's `legacy_hashes`. Doctor then calls an untouched copy "from an older version". Without the hash, setup still replaces it, but Doctor can't tell it from an edited one. `[Tested: test_pinned_legacy_hashes_cover_crlf_and_local_edits]`
+- **Ruled out:** Working out earlier texts from a list of changes: one forgotten or misplaced entry, and older copies were no longer recognised. Letting projects change the text: a repository could then give instructions in sk8r's name.
+- **Limits:** The two layouts have their own wording for starting, handing off and recovering, so such a change may need two edits in the same file.
