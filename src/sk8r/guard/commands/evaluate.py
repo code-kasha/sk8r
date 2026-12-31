@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon, Claude Opus 5.6
+Written by: Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6, GPT-6.3 Astra, GPT-6.2 Sol, DeepSeek V4.1 Flash
-Date: 2026-12-25
+Date: 2026-12-31
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -23,6 +23,7 @@ from sk8r.guard.commands import (
     git_handler,
     handlers,
     ps_handlers,
+    sk8r_text,
     statements,
     wrappers,
 )
@@ -57,9 +58,7 @@ def _dispatch(
         not powershell and name in collect.BASH_ASSIGN_BUILTINS
     ):
         return None
-    if (not powershell and name in ("eval", "trap")) or (
-        powershell and name in ("iex", "invoke-expression")
-    ):
+    if name in (("iex", "invoke-expression") if powershell else ("eval", "trap")):
         script = wrappers.extract_inline_script(name, args, powershell=powershell)
         if script is None:
             if powershell and piped:
@@ -293,6 +292,7 @@ def check_command(
         resolved = cwd_path.resolve(strict=False) if cwd_known else None
         env = expand.initial_env(resolved, ctx.project_root, powershell=norm_shell == "powershell")
         state = handlers.CommandState(norm_shell, ctx, [resolved], env, exported=dict.fromkeys(env, True))
+        command = sk8r_text.mask_literal_text(command, resolved, ctx.project_root)
         issue = _eval_script(command, state, cmd_mode)
     except (OSError, ValueError, TypeError, RuntimeError, RecursionError):
         return unclear_decision("Could not safely read this command.")

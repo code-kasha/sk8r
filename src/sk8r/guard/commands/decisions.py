@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6, Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
-Date: 2026-12-29
+Date: 2026-12-31
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -24,6 +24,15 @@ def unclear_decision(
     return GuardDecision(
         False, "unclear_command_target", reason,
         next_step=step, target_path=target or None,
+    )
+
+
+def text_refusal(word: str) -> GuardDecision:
+    return GuardDecision(
+        False, "unclear_command_target", f"The word `{word}` in this command's text looks like a command.",
+        next_step="Run a delete or move as its own command with a clear path. "
+        "If this is only text, rephrase it or ask the owner to run the command.",
+        rule=f"command_word:{word}",
     )
 
 

@@ -8,7 +8,7 @@ The read-only, zero-dependency engine is available through `sk8r guard check` an
 
 Passing `--model` checks membership. Passing `--path` checks the supplied project-relative path against policy. Callers checking a proposed agent write should supply both. The guard evaluates the path text. The code performing the write still needs to resolve the destination safely and enforce its own filesystem checks.
 
-**Layout:** Package (`guard/`) split into data shapes (`models.py`), Git baseline verification (`baseline.py`), the `policy/` subpackage (`policy/loader.py`, `policy/paths.py`, `policy/evaluate.py`), the client-independent command guard (`commands/tokens.py`, `commands/token_helpers.py`, `commands/cmd_parse.py`, `commands/statements.py`, `commands/context.py`, `commands/expand.py`, `commands/collect.py`, `commands/blocks.py`, `commands/child_env.py`, `commands/empty_values.py`, `commands/script_values.py`, `commands/resolve.py`, `commands/decisions.py`, `commands/nested.py`, `commands/targets.py`, `commands/handlers.py`, `commands/wrappers.py`, `commands/safe_text.py`, `commands/find_handler.py`, `commands/git_handler.py`, `commands/git_pathspec.py`, `commands/git_glob.py`, `commands/git_env.py`, `commands/git_exec.py`, `commands/ps_handlers.py`, `commands/risk.py`, `commands/evaluate.py`), rule-file watch (`watch.py`), and curated re-exports (`__init__.py`).
+**Layout:** Package (`guard/`) split into data shapes (`models.py`), Git baseline verification (`baseline.py`), the `policy/` subpackage (`policy/loader.py`, `policy/paths.py`, `policy/evaluate.py`), the client-independent command guard (`commands/tokens.py`, `commands/token_helpers.py`, `commands/cmd_parse.py`, `commands/statements.py`, `commands/context.py`, `commands/expand.py`, `commands/collect.py`, `commands/blocks.py`, `commands/child_env.py`, `commands/empty_values.py`, `commands/script_values.py`, `commands/resolve.py`, `commands/decisions.py`, `commands/nested.py`, `commands/targets.py`, `commands/handlers.py`, `commands/wrappers.py`, `commands/safe_text.py`, `commands/sk8r_text.py`, `commands/find_handler.py`, `commands/git_handler.py`, `commands/git_pathspec.py`, `commands/git_glob.py`, `commands/git_env.py`, `commands/git_exec.py`, `commands/ps_handlers.py`, `commands/risk.py`, `commands/evaluate.py`), rule-file watch (`watch.py`), and curated re-exports (`__init__.py`).
 
 ## Minimal runnable example
 
@@ -173,6 +173,9 @@ print(decision.allowed, decision.code, decision.reason)
 | `extract_subshell_script` | `commands/wrappers.py` | GUARD-D5 |
 | `check_process_input` | `commands/wrappers.py` | GUARD-D5 |
 | `unwrap_command` | `commands/wrappers.py` | GUARD-D5 |
+| `text_refusal` | `commands/decisions.py` | GUARD-D5 |
+| `mask_literal_text` | `commands/sk8r_text.py` | GUARD-D5 |
+| `COMMAND_WORDS` | `commands/wrappers.py` | GUARD-D5 |
 | `check_unknown_command` | `commands/wrappers.py` | GUARD-D5 |
 | `filter_safe_text_args` | `commands/safe_text.py` | GUARD-D5 |
 | `GH_COMMANDS` | `commands/safe_text.py` | GUARD-D5 |
@@ -245,6 +248,22 @@ print(decision.allowed, decision.code, decision.reason)
 - **Limits & failure modes:** An agreement file with a line break in its name has no baseline, because the names go to Git one per line.
 
 ### GUARD-D5: Client-independent delete/move command guard without Git subprocesses
+
+`commands/sk8r_text.py` recognizes one direct, literal `sk8r` command in a known project folder.
+It replaces only the following text values in the copy passed to the shell parser. The actual command stays unchanged.
+
+| Command | Text |
+| --- | --- |
+| `commit` | `-m`, `--message` |
+| `handoff write` | `--summary`, `--next`, `--notes` |
+| `pulse set` | `--in-progress`, `--next` |
+| `log append` | The message |
+
+Paths, identities and other options still go through the ordinary check. The exception requires the first executable
+on PATH to agree with the project-excluding program lookup. Explicit paths, local shadows, wrappers, extension
+commands, variables, substitutions, redirects and command chains get the original check. The grammar deliberately
+covers simple ASCII words and quoted prose only. Shell aliases and functions are invisible to PATH lookup.
+For ambiguous text the hook names only a recognized command word from the built-in list.
 
 - **Where:** `commands/` (`tokens.py`, `token_helpers.py`, `statements.py`, `context.py`, `expand.py`, `collect.py`, `resolve.py`, `targets.py`, `handlers.py`, `wrappers.py`, `find_handler.py`, `ps_handlers.py`, `evaluate.py`).
 - **Problem:** File-edit checks do not stop `rm`, `mv`, `Remove-Item`, `Move-Item`, `Rename-Item`, or `find -delete` from deleting or moving the project folder, its Git history, the home folder, owner-managed files, or another sk8r project. Trying to simulate shell control flow (branches, loops, functions, `set -e`, `|| exit 1`, `pushd`/`popd`) leads to subtle bypasses whenever a shell behaves differently from the simulator.

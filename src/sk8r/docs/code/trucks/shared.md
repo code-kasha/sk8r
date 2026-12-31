@@ -229,6 +229,9 @@ never writes a handoff or settles a thread.
 
 ### TRUCK-D14: Explain a refusal inside the client's reason field
 
+For ambiguous command text, rebuild the reason from the fixed command vocabulary. Never copy the
+program, argument, path or raw decision into the message.
+
 A hook reason starts with `sk8r: [guard.<identifier>]`. Read the bracketed identifier, since the wording can change.
 The shared `Refusal` keeps its positional reason and next step. Its keyword fields carry the message ID,
 category, rule, safe target and agent guidance. Existing `from sk8r.trucks.shared.writes import Refusal`

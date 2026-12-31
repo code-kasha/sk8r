@@ -1,17 +1,20 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, GPT-6.3 Astra
 Reviewed by: Gemini Helium (High)
-Date: 2026-12-26
+Date: 2026-12-31
 Docs: src/sk8r/docs/code/guard.md
 """
 
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from sk8r.guard.commands import check_command
+from sk8r.trucks.shared.explanations import from_decision
 
 
 class GuardSafeTextCommandsTests(unittest.TestCase):
@@ -25,6 +28,60 @@ class GuardSafeTextCommandsTests(unittest.TestCase):
 
     def _allowed(self, command: str, *, shell: str = "bash") -> bool:
         return check_command(command, shell=shell, cwd=self.repo, project_root=self.repo).allowed
+
+    def test_only_literal_sk8r_record_text_is_exempt(self) -> None:
+        tools = self.repo.parent / "tools"
+        tools.mkdir()
+        program = tools / ("sk8r.exe" if os.name == "nt" else "sk8r")
+        program.touch(mode=0o755)
+        text = '"Move rm the walk"'
+        examples = [
+            f"sk8r commit -m {text} --path TODO.md --yes",
+            """sk8r handoff write --from deepseek --summary "Pulse: T1 'Plan the walk' in progress, """
+            """next is T2 'Check the weather'. Walk moved to Sunday because Saturday is stormy """
+            """(committed as 8acf6f6 'Move the walk'). Only untracked after.md and notes.md remain." """
+            """--next "Check the weather. Don't book." """.rstrip(),
+            'sk8r commit -m "feat(walk): move it; tidy up & plan"',
+            f"sk8r commit --message {text} --dry-run",
+            f"sk8r handoff write --from a --summary {text} --next {text} --notes {text} --ref TODO.md",
+            f"sk8r pulse set --in-progress {text} --next {text}",
+            f"sk8r log append --actor codex {text}",
+        ]
+        with patch.dict(os.environ, PATH=str(tools)):
+            for shell in ("powershell", "cmd", "bash"):
+                for command in examples:
+                    self.assertTrue(self._allowed(command, shell=shell), (shell, command))
+                for prefix in ("./", "other/", "sk8r ext run ", "unknown ", "env "):
+                    self.assertFalse(self._allowed(prefix + examples[0], shell=shell), (shell, prefix))
+                for suffix in (" | cat", " && echo ok", " > out", " --path rm", " --path $x"):
+                    self.assertFalse(self._allowed(examples[0] + suffix, shell=shell), (shell, suffix))
+            for suffix in ("; echo ok", " --path $(rm sk8r.toml)", " --path $env:HOME"):
+                self.assertFalse(self._allowed(examples[0] + suffix, shell="powershell"))
+            self.assertFalse(self._allowed('sk8r commit -m "Move $(rm sk8r.toml)"', shell="powershell"))
+            shadow = self.repo / "bin"
+            shadow.mkdir()
+            (shadow / program.name).touch(mode=0o755)
+            with patch.dict(os.environ, PATH=os.pathsep.join(map(str, (shadow, tools)))):
+                self.assertFalse(self._allowed(examples[0], shell="powershell"))
+            if os.name == "nt":
+                with patch.dict(os.environ, PATHEXT=".EXE;.JS"):
+                    (self.repo / "sk8r.js").touch()
+                    self.assertFalse(self._allowed(examples[0], shell="cmd"))
+                    (self.repo / "sk8r.js").unlink()
+            (self.repo / program.name).touch(mode=0o755)
+            self.assertFalse(self._allowed(examples[0], shell="powershell"))
+
+    def test_only_fixed_command_words_reach_the_hook(self) -> None:
+        for word in (
+            "move", "del", "rm", "rd", "erase", "mv", "ren", "rename", "ri", "mi", "rni",
+            "remove-item", "move-item", "rename-item", "unlink", "shred", "rmdir",
+        ):
+            command = f'private-tool "{word.upper()} private-name"'
+            decision = check_command(command, shell="powershell", cwd=self.repo)
+            self.assertEqual(decision.code, "unclear_command_target")
+            reply = from_decision(decision).text()
+            self.assertIn(f"The word `{word}`", reply)
+            self.assertNotIn("private", reply)
 
     def test_safe_sed_awk_pytest_gh_and_printf_pass_while_exec_forms_stay_stopped(self) -> None:
         bash_allowed = [

@@ -169,6 +169,15 @@ class Refusal:
 def from_decision(decision: GuardDecision) -> Refusal:
     summaries = _guard_summaries()
     rule = decision.rule or decision.code
+    if decision.code == "unclear_command_target" and rule.startswith("command_word:"):
+        from sk8r.guard.commands.decisions import text_refusal
+        from sk8r.guard.commands.wrappers import COMMAND_WORDS
+
+        word = rule.removeprefix("command_word:")
+        if word in COMMAND_WORDS:
+            safe = text_refusal(word)
+            return Refusal(safe.reason, safe.next_step, message_id="guard.unclear_command_target")
+        rule = decision.code
     if rule in _EMPTY_VAR_STEPS:
         mid = f"guard.{decision.code}"
         if mid not in summaries:

@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6, Gemini Helium (High), Claude Sonnet 5.6
-Date: 2026-12-27
+Date: 2026-12-31
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -11,7 +11,7 @@ import re
 from collections.abc import Callable
 
 from sk8r.guard.commands import git_handler, handlers, ps_handlers, safe_text
-from sk8r.guard.commands.targets import unclear_decision
+from sk8r.guard.commands.decisions import text_refusal, unclear_decision
 from sk8r.guard.commands.token_helpers import norm_ps_dash
 from sk8r.guard.commands.tokens import UNKNOWN, Token, tokenize
 from sk8r.guard.models import GuardDecision
@@ -61,7 +61,7 @@ _PS_TEXT_CMDS = frozenset({
 _BASH_ARG_DELETE_NAMES = handlers.BASH_DELETE | handlers.BASH_MOVE | frozenset({
     "remove-item", "move-item", "rename-item",
 })
-_PS_ARG_DELETE_NAMES = (
+COMMAND_WORDS = (
     _BASH_ARG_DELETE_NAMES | ps_handlers.PS_DELETE | ps_handlers.PS_MOVE
     | ps_handlers.PS_RENAME | handlers.CMD_DELETE | handlers.CMD_MOVE
 )
@@ -73,7 +73,7 @@ def _quoted_delete_re(names: frozenset[str]) -> re.Pattern[str]:
 
 
 _BASH_QUOTED_DELETE_RE = _quoted_delete_re(_BASH_ARG_DELETE_NAMES)
-_PS_QUOTED_DELETE_RE = _quoted_delete_re(_PS_ARG_DELETE_NAMES)
+_PS_QUOTED_DELETE_RE = _quoted_delete_re(COMMAND_WORDS)
 _FIND_DESTRUCTIVE_RE = re.compile(r"(?i)(?:^|[\s;&|(`\"'\\/])find\s+.*(?:-delete|-exec)")
 
 
@@ -282,17 +282,18 @@ def check_unknown_command(name: str, args: list[str], *, powershell: bool) -> Gu
     if name.lower() in safe_text.GH_COMMANDS and args[0].lower() == "alias" and "-" in args:
         return unclear_decision("The nickname that `gh alias` reads from another command is not clear.")
     filtered = safe_text.filter_safe_text_args(name, args, powershell=powershell)
-    check_args = args if filtered is None else filtered
-    del_names = _PS_ARG_DELETE_NAMES if powershell else _BASH_ARG_DELETE_NAMES
+    del_names = COMMAND_WORDS if powershell else _BASH_ARG_DELETE_NAMES
     pattern = _PS_QUOTED_DELETE_RE if powershell else _BASH_QUOTED_DELETE_RE
-    for arg in check_args:
-        if handlers.cmd_name(arg, powershell=powershell).lower() in del_names or (
-            any(ch in arg for ch in " \t\n;&|()")
-            and (pattern.search(arg) or _FIND_DESTRUCTIVE_RE.search(arg))
-        ):
-            return unclear_decision(
-                f"The command `{name}` has a delete or move command in its arguments and is not clear.",
-                step="Run the delete or move as its own command with a clear path. If the text only mentions one, "
-                "ask the user to run the command.",
-            )
+    for arg in args if filtered is None else filtered:
+        word = handlers.cmd_name(arg, powershell=powershell).lower()
+        if word not in del_names:
+            if not any(ch in arg for ch in " \t\n;&|()"):
+                continue
+            if match := pattern.search(arg):
+                word = match[1].lower()
+            elif not _FIND_DESTRUCTIVE_RE.search(arg):
+                continue
+            else:
+                return unclear_decision("The arguments may contain a destructive find command.")
+        return text_refusal(word)
     return None
