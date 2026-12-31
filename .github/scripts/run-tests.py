@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: pending
+Reviewed by: Claude Opus 5.6
 Date: 2026-12-31
 Docs: src/sk8r/docs/agents.md
 """

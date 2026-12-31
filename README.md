@@ -113,7 +113,7 @@ You rarely type these yourself. Your AI does.
 
 **For developers:** the core knows nothing about AI tools. Each tool is connected by its own adapter, a
 [truck](https://github.com/code-kasha/sk8r/blob/main/src/sk8r/docs/using/new-truck.md), and you can write one for yours. Other tools can read the plan, the log and the handoffs
-through a read-only [MCP server](https://github.com/code-kasha/sk8r/blob/main/src/sk8r/docs/using/mcp.md). More than 370 tests run on Linux, Windows and macOS.
+through a read-only [MCP server](https://github.com/code-kasha/sk8r/blob/main/src/sk8r/docs/using/mcp.md). 371 tests run on Linux, Windows and macOS.
 [How it's built](https://github.com/code-kasha/sk8r/blob/main/src/sk8r/docs/INDEX.md) explains the decisions behind the code, module by module.
 
 ## Your workspace. Your crew. Your responsibility.
@@ -171,7 +171,7 @@ I decide what gets built, and I own what ships. These models wrote it with me:
 
 | Model | Named as an author in |
 | --- | --- |
-| Gemini 4 Neon | 229 of 281 Python files |
+| Gemini 4 Neon | 233 of 285 Python files |
 | Claude Opus 5.6 | 148 |
 | GPT-6.3 Astra | 87, and drew the pictures |
 | GPT-6.2 Sol | 10 |

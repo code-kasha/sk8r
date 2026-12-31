@@ -39,10 +39,11 @@ local history commands. An invitation never implies a project task or a handoff.
 | `src/sk8r/context/`, `guard/`, `handoff/`, `mcp/`, `workspace/` | Project context briefings, agreement checks, session handoffs, read-only MCP server, status across projects |
 | `src/sk8r/trucks/`, `crewmate/` | One adapter for each AI client, the T3 workflow, and the map of consultations between models |
 
-For development, run the checks from the repository root with `PYTHONPATH` set to `src`:
+For development, run the checks from the repository root with `PYTHONPATH` set to `src`. The first one runs the test files in
+parallel. Name a file to run only that one, such as `tests/test_guard.py`:
 
 ```sh
-python -B -m unittest discover -s tests
+python -B .github/scripts/run-tests.py
 ruff check src tests
 pyright
 ```
