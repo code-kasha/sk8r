@@ -1,7 +1,7 @@
 """
 Written by: DeepSeek V4.1 Flash (via OpenCode), Gemini 4 Neon, Claude Opus 5.6, GPT-6.3 Astra
 Reviewed by: Gemini Helium (High), Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
-Date: 2026-12-30
+Date: 2026-12-31
 Docs: src/sk8r/docs/code/trucks/opencode.md
 """
 
@@ -185,6 +185,9 @@ export default {
     const pendingWatches = new Map()
     const pendingNotes = new Map()
     const hasShellHook = typeof ctx.shell?.hook === "function"
+    await ctx.session.hook("experimental.step", (event) => {
+      if (event?.first && event.sessionID) pendingNotes.delete(event.sessionID)
+    })
     await ctx.session.hook("context", async (event) => {
       if (event?.sessionID && event?.model) models.set(event.sessionID, event.model)
       if (!Array.isArray(event?.system)) return
@@ -205,13 +208,10 @@ export default {
         await watch
         if (pendingWatches.get(key) === watch) pendingWatches.delete(key)
       }
-      const notes = pendingNotes.get(key)
-      if (notes && notes.length) {
-        pendingNotes.delete(key)
-        for (const note of notes) event.system.push({ type: "text", text: note })
-      }
+      for (const text of pendingNotes.get(key) ?? []) event.system.push({ type: "text", text })
     })
     await ctx.session.hook("compaction", async (event) => {
+      await pendingWatches.get(event?.sessionID)
       if (event?.sessionID) summaries.delete(event.sessionID)
     })
     if (hasShellHook) {
@@ -269,16 +269,15 @@ export default {
       const toolName = typeof event?.tool === "string" ? event.tool.toLowerCase() : ""
       const permission = event?.info?.options?.permission ?? null
       if (!SHELL_TOOLS.has(toolName) && permission !== "shell") return
-      const key = event?.sessionID || ""
+      const key = event?.sessionID
+      if (!key) return
+      const notes = pendingNotes.get(key) ?? new Set()
+      pendingNotes.set(key, notes)
       const prev = pendingWatches.get(key) ?? Promise.resolve()
       const next = prev.then(async () => {
         try {
           const result = await callHook({ event: "tool.execute.after", tool: toolName || "shell", cwd: ctx.location?.directory ?? "", worktree: ctx.location?.project?.directory ?? null })
-          if (typeof result?.context === "string" && result.context) {
-            const list = pendingNotes.get(key) ?? []
-            list.push(result.context)
-            pendingNotes.set(key, list)
-          }
+          if (typeof result?.context === "string" && result.context) notes.add(result.context)
         } catch {}
       })
       pendingWatches.set(key, next)

@@ -1,7 +1,7 @@
 """
 Written by: Gemini 4 Neon, GPT-6.3 Astra
 Reviewed by: Gemini Helium (High), Claude Opus 5.6, Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
-Date: 2026-12-28
+Date: 2026-12-31
 Docs: src/sk8r/docs/code/trucks/opencode.md
 """
 
@@ -80,12 +80,22 @@ const completedEvent = { sessionID: "s1", tool: "shell", status: "completed", re
 await onAfter(completedEvent)
 assert.deepEqual(completedEvent.result, { content: "done" })
 
-const sys2 = []
-await onContext({ sessionID: "s1", model, system: sys2 })
-assert.ok(sys2.some((item) => item.text.includes("AGENTS.md") && item.text.includes("Tell the user")))
-const sys3 = []
-await onContext({ sessionID: "s1", model, system: sys3 })
-assert.ok(!sys3.some((item) => item.text.includes("project rule files changed")))
+async function notices(sessionID) {
+  const system = []
+  await onContext({ sessionID, model, system })
+  return system.filter(item => item.text.includes("project rule files changed"))
+}
+assert.match((await notices("s1"))[0].text, /AGENTS.md.*Tell the user/)
+await onAfter(completedEvent)
+await sessionHooks.get("experimental.step")({sessionID: "s1", first: false})
+assert.equal((await notices("s1")).length, 1)
+assert.equal((await notices("s2")).length, 0)
+writeFileSync(join(repoDir, "sk8r.toml"), "# Changed again\n", "utf8")
+await onAfter(completedEvent)
+await sessionHooks.get("compaction")({sessionID: "s1"})
+assert.equal((await notices("s1")).length, 2)
+await sessionHooks.get("experimental.step")({sessionID: "s1", first: true})
+assert.equal((await notices("s1")).length, 0)
 
 const fallbackToolHooks = new Map()
 await plugin.setup({
@@ -132,12 +142,10 @@ class OpenCodeCommandsTests(unittest.TestCase):
     def test_opencode_hook_checks_shell_commands_reported_shell_and_workdir(self) -> None:
         def ask_shell(command: str, *, shell: str = "", cwd: Path | str | None = None, event: str = "shell.create.before", workdir: Any = ..., tool: str = "shell", permission: str | None = None) -> str:
             payload: dict[str, Any] = {
-                "event": event,
-                "tool": tool,
+                "event": event, "tool": tool,
                 "input": {"command": command, **({} if workdir is ... else {"workdir": workdir})},
                 "cwd": str(self.repo if cwd is None else cwd),
-                "worktree": str(self.repo),
-                "shell": shell,
+                "worktree": str(self.repo), "shell": shell,
                 **({} if permission is None else {"permission": permission}),
             }
             code, reply, _ = _ask(payload)
@@ -183,9 +191,7 @@ class OpenCodeCommandsTests(unittest.TestCase):
         self.assertIn("4d5c2414deb74e8b54de91d8d61d505931204cb3f8899d610bec47b255157c1d", plugin.previous_hashes)
         old_plugin = b"export default {}\n"
         known = replace(plugin, previous_hashes=(hashlib.sha256(old_plugin).hexdigest(),))
-        older = mock.patch.object(OpenCodeTruck, "files", (known, skill))
-        older.start()
-        self.addCleanup(older.stop)
+        self.enterContext(mock.patch.object(OpenCodeTruck, "files", (known, skill)))
 
         _git(self.repo, "checkout", "--", "sk8r.toml")
         project = Project(self.repo, user_data={})
@@ -226,10 +232,9 @@ class OpenCodeCommandsTests(unittest.TestCase):
             "python -B -m unittest discover -s tests", "uvx ruff check src tests", "uvx pyright src tests",
             "npm test", "Get-ChildItem -Recurse -Name src",
         ]
-        plugin_src = PLUGIN_CONTENT.decode("utf-8")
         runner = (
             'import { readFileSync } from "node:fs"\n'
-            + plugin_src.replace("export default", "const _plugin =")
+            + PLUGIN_CONTENT.decode("utf-8").replace("export default", "const _plugin =")
             + "\nconst cmds = JSON.parse(readFileSync(0, 'utf8'));\n"
             + "process.stdout.write(JSON.stringify(cmds.map((c) => needsCommandCheck(c))));\n"
         )
@@ -243,10 +248,9 @@ class OpenCodeCommandsTests(unittest.TestCase):
             cmd_ok = check_command(cmd, shell="cmd", cwd=self.repo, project_root=self.repo).allowed
             if not bash_ok or not ps_ok or not cmd_ok:
                 self.assertTrue(sent_to_hook, f"JS filter skipped a refused command: {cmd!r}")
-        for harmless in (
-            "git status", "git diff --stat", "git worktree list", "git submodule status",
-            "git rebase main", "rg foo src", "uvx ruff check src tests", "npm test",
-        ):
+        harmless_commands = ("git status", "git diff --stat", "git worktree list", "git submodule status",
+                             "git rebase main", "rg foo src", "uvx ruff check src tests", "npm test")
+        for harmless in harmless_commands:
             self.assertFalse(checked[commands.index(harmless)], f"Expected fast skip for {harmless!r}")
 
     @unittest.skipUnless(_NODE, "Node.js is not available on PATH")
