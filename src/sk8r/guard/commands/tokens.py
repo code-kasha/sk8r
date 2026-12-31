@@ -1,7 +1,7 @@
 """
-Written by: Claude Opus 5.6, Gemini 4 Neon
+Written by: Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6
-Date: 2026-12-25
+Date: 2026-12-31
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -28,6 +28,7 @@ _BRACE_ASSIGN = re.compile(r"\{([A-Za-z_]\w*):?=[^}]*\}")
 _PS_SCOPE = re.compile(r"^(?:global|script|local|private|variable):")
 _PS_TYPE_CAST = re.compile(r"\[[A-Za-z_][\w.\[\],]*\]")
 _STARTS_VALUE = (":", "=", "+", "!", "]", ",")
+_PS_STATUS = re.compile(r"[ \t]*(!?)\$\?[ \t]*(?=\))")
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ class Token:
     quoted: bool = False
     has_brace: bool = False
     unquoted_var: bool = False
+    ps_status: bool = False
 
 
 class _TokenReader:
@@ -54,9 +56,7 @@ class _TokenReader:
         self.documents: list[tuple[str, bool, bool]] = []
         self.document_mark: bool | None = None
 
-    def _add(
-        self, text: str, *, quoted: bool = False, brace: bool = False, unquoted_var: bool = False
-    ) -> None:
+    def _add(self, text: str, *, quoted: bool = False, brace: bool = False, unquoted_var: bool = False) -> None:
         if self.word_parts is None:
             self.word_parts = []
         self.word_parts.append(text)
@@ -75,19 +75,15 @@ class _TokenReader:
             self.documents.append((word, self.document_mark, self.word_quoted))
             self.document_mark = None
         else:
-            self.tokens.append(
-                Token(
-                    word, nested=tuple(self.nested), quoted=self.word_quoted,
-                    has_brace=self.word_has_brace, unquoted_var=self.word_unquoted_var,
-                )
-            )
+            self.tokens.append(Token(
+                word, nested=tuple(self.nested), quoted=self.word_quoted,
+                has_brace=self.word_has_brace, unquoted_var=self.word_unquoted_var,
+            ))
         self.word_parts, self.word_len, self.nested = None, 0, []
         self.word_quoted = self.word_has_brace = self.word_unquoted_var = False
 
     def _group(self, close: str, opening: str = "") -> str:
-        body, self.at = th.read_group(
-            self.text, self.at, close, opening=opening, escape=self.escape, powershell=self.powershell
-        )
+        body, self.at = th.read_group(self.text, self.at, close, opening=opening, escape=self.escape, powershell=self.powershell)
         return body
 
     def _arithmetic(self, at: int) -> str | None:
@@ -188,9 +184,11 @@ class _TokenReader:
         self._finish()
         if not self.powershell and operator in ("<<", "<<-"):
             self.document_mark = operator == "<<-"
-            self.tokens.append(Token("<<", operator=True))
-        else:
-            self.tokens.append(Token(operator, operator=True))
+            operator = "<<"
+        self.tokens.append(Token(operator, operator=True))
+        if self.powershell and operator == "(" and (status := _PS_STATUS.match(self.text, self.at)):
+            self.tokens.append(Token(status[1] + UNKNOWN, ps_status=True))
+            self.at = status.end()
 
     def _powershell_part(self) -> bool:
         text, char = self.text, self.text[self.at]

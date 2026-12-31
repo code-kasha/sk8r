@@ -1,7 +1,7 @@
 """
-Written by: Claude Opus 5.6
+Written by: Claude Opus 5.6, GPT-6.3 Astra
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6
-Date: 2026-12-24
+Date: 2026-12-31
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -119,6 +119,31 @@ class GuardCommandsCertaintyTests(unittest.TestCase):
 
     def _allowed(self, command: str, shell: str) -> bool:
         return check_command(command, shell=shell, cwd=self.root, project_root=self.root).allowed
+
+    def test_powershell_status_is_only_a_boolean_in_a_condition(self) -> None:
+        for command in (
+            "npm test; if ($?) { npm run build }",
+            'sk8r log append "a"; if ($?) { sk8r pulse set --clear-next }',
+            "if(!$?){ Write-Host failed } elseif ( $? ) { git status } else { exit 1 }",
+            "$uv = (Get-Command uv).Source; if ($?) { & $uv --version }",
+        ):
+            self.assertTrue(self._allowed(command, "powershell"), command)
+        for command in (
+            "npm test; if ($?) { Remove-Item sk8r.toml }",
+            "if ($?) { Remove-Item -Recurse -Force .git }",
+            "if (!$?) { git status } else { Remove-Item AGENTS.md }",
+            "if ($?) { git status } elseif (!$?) { Remove-Item .git }",
+        ):
+            decision = check_command(command, shell="powershell", cwd=self.root, project_root=self.root)
+            self.assertEqual(decision.code, "protected_command_target", command)
+        for command in (
+            '$c = "rm"; & $c sk8r.toml',
+            '$c = "Remove-Item"; if ($?) { & $c sk8r.toml }',
+            "if ($(rm sk8r.toml)) { git status }",
+            "if ($?) { git status } else { iex $? }", "if ($!) { git status }",
+            "iex $?", "Remove-Item $?", "Remove-Item ($?)",
+        ):
+            self.assertFalse(self._allowed(command, "powershell"), command)
 
     def test_folder_or_value_that_can_still_change_is_not_certain(self) -> None:
         for expected, table in ((False, _STOP), (True, _ALLOW)):

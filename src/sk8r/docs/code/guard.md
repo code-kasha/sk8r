@@ -249,6 +249,13 @@ print(decision.allowed, decision.code, decision.reason)
 
 ### GUARD-D5: Client-independent delete/move command guard without Git subprocesses
 
+PowerShell 5.1 scripts often use `if ($?) { ... }` after a command. The lexer marks a parenthesized
+`$?` or `!$?` separately from other unknown values. Only a complete `if` or `elseif` condition before
+a brace gets the Boolean treatment. The guard never guesses the previous command's outcome. It checks
+every branch, including `else`, and still checks nested commands. Calls through `&` follow the same
+rules inside and outside a branch. A known delete command still has its targets checked.
+`[Tested: test_powershell_status_is_only_a_boolean_in_a_condition]`
+
 `commands/sk8r_text.py` recognizes one direct, literal `sk8r` command in a known project folder.
 It replaces only the following text values in the copy passed to the shell parser. The actual command stays unchanged.
 

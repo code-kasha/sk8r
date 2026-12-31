@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, GPT-6.3 Astra
 Reviewed by: Gemini Helium (High), Claude Sonnet 5.6, Claude Opus 5.6, GPT-6.3 Astra, GPT-6.2 Sol, DeepSeek V4.1 Flash
-Date: 2026-12-24
+Date: 2026-12-31
 Docs: src/sk8r/docs/code/guard.md
 """
 
@@ -102,7 +102,13 @@ def iter_statements(tokens: list[Token], *, powershell: bool, cmd_mode: bool = F
         ):
             end = find_matching_paren(tokens, idx + 1)
             inner = tokens[idx + 2 : end]
-            if head == "foreach":
+            if (
+                head in ("if", "elseif") and not tokens[idx].quoted
+                and len(inner) == 1 and inner[0].ps_status
+                and end + 1 < len(tokens) and tokens[end + 1].operator and tokens[end + 1].text == "{"
+            ):
+                items.append(Statement("ps_cond", [], had_prefix=True))
+            elif head == "foreach":
                 in_idx = next(
                     (i for i, t in enumerate(inner) if not t.operator and t.text.lower() == "in"), -1
                 )

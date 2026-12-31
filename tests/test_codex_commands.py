@@ -1,7 +1,7 @@
 """
-Written by: Gemini 4 Neon
+Written by: Gemini 4 Neon, GPT-6.3 Astra
 Reviewed by: Gemini Helium (High), GPT-6.3 Astra, Claude Opus 5.6, GPT-6.2 Sol, Claude Sonnet 5.6, DeepSeek V4.1 Flash
-Date: 2026-12-25
+Date: 2026-12-31
 Docs: src/sk8r/docs/code/trucks/codex.md
 """
 
@@ -130,6 +130,8 @@ class CodexCommandsTests(unittest.TestCase):
 
     def test_codex_windows_dual_shell_allows_harmless_powershell_and_stops_bash_deletes(self) -> None:
         harmless_ps = (
+            "npm test; if ($?) { npm run build }",
+            "if (!$?) { Write-Host failed }",
             "foreach ($x in 1..3) { Write-Host $x }",
             'if ($LASTEXITCODE -ne 0) { Write-Error "fail" }',
             "Get-ChildItem | ForEach-Object { $($_.Name) }",
