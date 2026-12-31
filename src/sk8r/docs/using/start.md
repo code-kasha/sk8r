@@ -1,7 +1,10 @@
 # Guide someone from download to ready
 
-For the AI agent. You are the guide, and the person makes the choices. Set aside up to two hours. Every step ends
-at a safe place to stop, so spread it over days if they like.
+For the AI agent. Use this page when a person asks you to set up sk8r, for example: "This is the repository. I want to
+implement this in my workspace. Help me do it."
+
+You are the guide, and the person makes the choices. Plan about an hour. Someone experienced may need 20 minutes.
+Every step ends at a safe place to stop.
 
 At the end, the person has a protected project, a next step that survives a new chat, and knows what sk8r can't do.
 
@@ -9,33 +12,48 @@ At the end, the person has a protected project, a next step that survives a new 
 
 - **One step at a time.** Say what will happen and why, do it, then look at the result together.
 - **Wait for a clear yes** before you install, apply setup, commit, or touch a real project.
-- **Practice first.** Steps 2 to 7 happen in an empty practice project.
+- **Practice first.** Steps 2 to 8 happen in an empty practice project.
 - **The rules are theirs.** Suggest the agreement, explain each line, and let them change it.
 - **Show the limits.** Let them see something get past the guard. That lesson is worth as much as the protection.
 - **Don't guess.** If a result differs from this page, stop, read the message, and use [If something stops you](#if-something-stops-you).
 - **Use their words.** Skip terms they don't need. Offer the reason when they ask, with a link to the page that has it.
+- **Say what they can take along.** After a step, name in one sentence what holds for any AI agent: read the plan before you
+  say yes (step 2), write your rules down (3), know what gets past them (5), what's only in the chat gets lost (6), know how
+  to take something back (7), and end what you started (8).
 
-Start by asking which AI tool they use (Claude Code, Codex, Antigravity or OpenCode) and what they'd like to build.
-For a first project, suggest a frontier model they already have access to in that tool.
-Stay with the same model while they practise setup, review a change and pick up the task in a fresh chat.
-They can try other models later if they want to.
-Find out the rest yourself: `git --version`, `uv --version`, `sk8r --version`.
+## Find out what they have
+
+Look first, without changing anything: the current folder, whether it's a Git repository, an existing `AGENTS.md`, and
+`git --version`, `uv --version` and `sk8r --version`. Then ask only what you couldn't see, one question at a time:
+which AI tool they use (Claude Code, Codex, Antigravity or OpenCode), and what "workspace" means to them.
+
+| They have | Do this |
+| --- | --- |
+| Nothing yet, or one project | Follow the steps. Practise first, then use the real project |
+| A folder with several projects | Start with one of them. Each project gets its own setup and rules. Later, the [workspace view](workspace.md) shows them together |
+| A project they share, where they review, commit and push by hand | After step 1, offer [notes on this computer only](#keep-the-notes-on-this-computer) |
+| Only an AI chat in the browser | These steps need an agent on their computer, but they can use the idea by hand: end a chat with a note of the [goal, decisions, limits and next step](handoff.md#leave-enough-context-to-resume), and paste it into the next one |
+
+For a first project, suggest a frontier model they already have access to in their tool, and stay with it until they've
+picked up a task in a fresh chat.
 
 ## 1. Install
 
 They need [Git](https://git-scm.com/downloads) and [uv](https://docs.astral.sh/uv/getting-started/installation/).
-Replace `TAG` with the release you were started from, or the newest one on the
-[releases page](https://github.com/code-kasha/sk8r/releases).
+
+If `sk8r --version` already shows a version below 2, ask before you replace it.
 
 ```sh
-uv tool install git+https://github.com/code-kasha/sk8r@TAG
+uv tool install "sk8r>=2"
+sk8r --version
 sk8r docs read using/start.md
 ```
 
-- **The last command has to show this page.** If it doesn't, the release is too old for this guide. In 0.7.0 and older, undo takes back everything at once, so don't continue with it.
+- **Keep `>=2`.** Then uv installs this sk8r, or stops with a message.
+- **Check both answers before setup.** The version starts with 2, and the docs command shows this guide.
+- **If not, stop before step 2.** Check which executable the terminal uses with `Get-Command sk8r` in PowerShell or
+  `command -v sk8r` in a Unix shell.
 - **Install it, don't only use `uvx`.** The guard is a small program that the AI tool starts by name, so it has to stay on the `PATH`.
-- **Name the address.** `uv tool install sk8r` brings an older version.
-- **They already have an older version?** This removes its `sk8r` command and hook programs, so projects set up with it lose them. Ask first. To go back, run `uv tool uninstall sk8r`, then install the version you had before.
 - **Command not found?** Run `uv tool update-shell`, then restart the terminal and the AI tool.
 
 ## 2. Make a practice project
@@ -53,6 +71,10 @@ After their yes, apply exactly that plan, with its `plan_digest`:
 ```sh
 sk8r setup apply --mode project --name sk8r-practice --yes --expect-digest PLAN_DIGEST
 ```
+
+If working with an agent is new to them, point out what just happened: you ran the commands and created the files, after
+their yes. In a browser chat, they would usually have copied each step over themselves. An agent's mistakes also land in
+their files, so the rules come next.
 
 ## 3. Write the agreement, before the guard
 
@@ -77,9 +99,11 @@ model = "YOUR-MODEL-ID"
 | `never_create` | Files no AI may write |
 | `model` | The exact model ID, as the AI tool reports it. Add one `[teammates.NAME]` table for each model they use |
 
-For OpenCode, write `provider/model`. If you aren't sure of your ID, use your best guess: in step 5, the refusal names the right one.
+Check the exact model ID in their AI tool (for example `/model`, `opencode models`, or the tool's model selector). For OpenCode, write `provider/model`.
 
-Then write `AGENTS.md` together. Three honest lines are enough, such as "Ask before deleting anything." If the file
+Then write `AGENTS.md` together. Three honest lines are enough, such as "Ask before deleting anything." Suggest this one
+too, because the AI reads it even when sk8r can't start: "If a chat starts without a note from sk8r, tell me that the guard
+may not be running, and run Doctor before you edit." If the file
 exists, keep it and only suggest additions. Let them read both files, then commit and check:
 
 ```sh
@@ -100,14 +124,25 @@ sk8r --ext TOOL setup plan --mode project --json
 sk8r --ext TOOL setup apply --mode project --yes --expect-digest PLAN_DIGEST
 ```
 
-Commit the files the plan listed, then run `sk8r --ext TOOL doctor`. It should report `0 broken`.
+Commit the files the plan listed, with one `--path` for each, then check. Doctor should report `0 broken`:
+
+```sh
+sk8r commit -m "Add the sk8r guard" --path FILE --path FILE --yes
+sk8r --ext TOOL doctor
+```
 
 Two things need the person:
 
 - **Open a new chat in the project's main folder.** Don't count on the guard in a chat that was already open.
 - **Codex:** review and trust the hooks with `/hooks`. Until then, nothing is checked.
 
-**If the guard can't start:** Claude Code and OpenCode block edits. Codex and Antigravity let them through.
+**If the guard can't start:** Claude Code and OpenCode block edits. Codex and Antigravity let them through, which is
+easy to miss. Tell the person now, so they don't assume that every tool works the same.
+[Why the tools differ](choices.md#the-ai-tools-choices).
+
+**Every new chat starts with a note for the AI:** `The sk8r guard ran at chat startup.` The next step and open handoffs follow, if
+there are any. If the note is missing, the guard didn't start: tell the person, and run Doctor before you edit. The note only says
+that the guard ran once. Step 5 shows whether it checks edits.
 
 ## 5. See it work, and see it miss
 
@@ -123,6 +158,7 @@ In the new chat, let the person ask for these, one by one:
 Now the person runs `git restore sk8r.toml` themselves, and edits work again.
 
 Say it plainly: sk8r checks edits, and the usual delete and move commands. A script or an unusual command can get past it.
+For questions about one of these, see [what the guard stops, and whose choice the rest is](choices.md).
 **It's a helmet, not a wall. Keep a backup outside the project.**
 
 ## 6. Close the chat, and lose nothing
@@ -167,12 +203,32 @@ preview together. For files the AI edited, use Git: `git restore FILE` drops the
 that aren't staged. If the file is staged too, `git restore --staged --worktree FILE` goes back to the last commit. Look at
 `git diff HEAD -- FILE` first, because Git keeps no copy of what you drop. See [recovery](recovery.md).
 
-## 8. Before anything is shared
+## 8. End it
+
+A project is finished when **the person** says so, not when the task list is empty.
+
+1. **They call it.** Everything they started and decided is done, or left out on purpose. `sk8r log read` shows the decisions.
+2. **Everyone reviews it.** Every AI that worked on it gets asked, each in a fresh chat: what's missing, what's wrong, what
+   would you do differently? Don't show one the answer of another. With a single AI, use a fresh chat. For practice, one is enough.
+3. **They compare** what they expected with what they got, and decide what still gets done. Say plainly what was left out.
+4. **Close the chapter.** Record the result, say in the plan that it's finished, and close every open handoff:
+
+```sh
+sk8r log append --actor claude "Finished: the walk is planned for Sunday. Reviewed in a fresh chat. Left out: booking."
+sk8r pulse set --clear-in-progress --next "Finished. Ask before starting something new."
+sk8r handoff list --status open
+sk8r handoff close HANDOFF_ID --status done
+sk8r commit -m "Finish the walk" --path TODO.md --path log.md --yes
+```
+
+A new idea that turns up now is the start of the next chapter. It doesn't keep this one open.
+
+## 9. Before anything is shared
 
 Run `sk8r doctor`. Explain that `sk8r.toml`, `TODO.md` and `log.md` are shared once committed, while handoffs stay
 private unless they choose otherwise. Passwords belong in none of them. See [privacy](privacy.md).
 
-## 9. Move to the real project
+## 10. Move to the real project
 
 Ask if they want to, or would rather stay with the practice project first. **The experiments of steps 5 and 7 stay in
 practice.** In the real project, do this:
@@ -184,15 +240,29 @@ practice.** In the real project, do this:
 5. Write and commit the agreement as in step 3, then switch on the guard as in step 4.
 6. In a new chat, ask for one ordinary edit, which should be saved. Then run `sk8r --ext TOOL doctor`.
 
-For notes that stay on one computer, use [local setup](privacy.md#keep-your-notes-private). It doesn't install the guard.
+### Keep the notes on this computer
+
+[Local setup](privacy.md#keep-your-notes-private) leaves the project's files and existing agent instructions as they are,
+and needs no commit. It doesn't install the guard, and it can't stop an agent from running Git.
+
+```sh
+sk8r setup plan --mode local
+sk8r setup apply --mode local --yes
+sk8r pulse set --next "Review the changes"
+```
+
+Apply it only after their yes. Run the project's own checks before you report. The next chat resumes with `sk8r context`.
 
 ## They're ready when
 
 - `sk8r --ext TOOL doctor` reports `0 broken` in their project.
 - They've seen one refusal and one thing that got through, and can say why.
 - A new chat answered "where were we?" without the old one.
+- They ended the practice project themselves, after a review.
 - They know that only they change `sk8r.toml` and `AGENTS.md`, how to do it, and that the change counts once committed.
 - They have a backup outside the project.
+
+Is their system or AI tool still open in [this list](contribute.md)? Tell them once that their experience can help.
 
 After an update of sk8r or the AI tool, run Doctor, and repeat step 5 in the practice project. sk8r doesn't notice such an update by itself.
 
@@ -201,11 +271,11 @@ After an update of sk8r or the AI tool, run Doctor, and repeat step 5 in the pra
 | Message | What to do |
 | --- | --- |
 | `isn't inside a Git repository` | Open the right folder, or `git init` there |
-| `has no project Git baseline` | Commit `sk8r.toml` and the agreement |
-| `missing valid [agents] and [teammates] tables` | Do step 3. If the guard is already on, **the person** adds the tables in their own editor |
-| `has uncommitted or staged changes` | The person checks `git diff`, then commits or restores that file |
-| `... has no active agreement entry` | The message starts with the model's real ID. The person adds it and commits |
-| `is owner-managed` or `can switch off a sk8r guard` | That's the guard working. Show the person the change, and let them make it |
+| `no_git_baseline`: "isn't committed yet" | The person commits `sk8r.toml` and the agreement |
+| `invalid_policy`: "has a setting sk8r can't use" | The next step in the message names what to fix, such as `Define the [agents] table.` Compare it with step 3. If the guard is already on, **the person** corrects and commits it in their own editor |
+| `tampered_policy` or `tampered_agreement`: "doesn't match a regular committed file" | The owner checks `git diff --cached` for staged changes and `git diff` for unstaged changes, then commits or restores that file |
+| `[guard.unlisted_model]` | Check the active model ID in the AI tool; the person adds it to `sk8r.toml` and commits |
+| `[guard.protected_path]` or `[guard.protected_guard_file]` | That's the guard working. Show the person the change, and let them make it |
 
 **Never work around a refusal.** Explain it, and let the person decide.
 

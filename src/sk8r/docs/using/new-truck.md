@@ -2,7 +2,7 @@
 
 A truck connects one AI tool to sk8r. You describe how your tool talks. sk8r brings the checks, setup and Doctor.
 
-**The names on this page may change until sk8r 2.0.0.**
+**The names on this page may still change in a later release.** The release notes will say so.
 
 ## Before you start
 
@@ -25,7 +25,7 @@ Your tool needs a way to run a program before it edits a file, usually called a 
 | `EditGuard` | `edit_tools`, `edited_files()`, `model_names()` | Checks on file edits |
 | `CommandGuard` | `command_tools`, `command_text()` | Checks on delete and move commands |
 | `RuleWatch` | `add_note()` | A notice when a command changes the project's rules |
-| `SessionNotes` | `add_note()` | The Pulse and open handoffs in a new chat |
+| `SessionNotes` | `add_note()` | A note in every new chat that the guard ran, with the Pulse and open handoffs |
 | `ProjectFiles` | `files` | Setup, updates, repair and Doctor |
 
 For example, `class MyTruck(EditGuard, ProjectFiles)` only checks edits. That's allowed. Setup, Doctor and the guide then say what it doesn't check.
@@ -40,7 +40,7 @@ from pathlib import Path
 from sk8r.trucks import Event, HookFile, Moment, Reply, SkillFile, StandardTruck, find_moment
 
 HOOKS = b'{"before_tool": "sk8r-example-hook"}\n'
-SKILL = b"Start with `sk8r status`. If the guard denies an edit, stop and ask.\n"
+SKILL = b"Start with `sk8r context`. If the guard denies an edit, stop and ask.\n"
 MOMENTS = {
     "before_tool": Moment.BEFORE_TOOL,
     "after_tool": Moment.AFTER_TOOL,
@@ -119,12 +119,20 @@ Install the package next to sk8r. After that, `sk8r --ext example setup plan --m
 **Easy mistakes**
 
 - **One item needs a comma:** `("write",)` is a list with one item, and `("write")` is only text. sk8r blocks or refuses the second one.
-- **`failed()` replaces an error code:** if your tool lets edits through on an error code, return `Reply(...)` with your denial and leave `exit_code` at 0.
+- If your tool lets edits through on an error code, implement `failed()` to return a denial using `self.failure_reason()` and leave `exit_code` at 0. Keep raw exception text out of the reply.
 - **`sees_every_tool = True` skips tools you didn't list:** a new or renamed edit tool goes unchecked until you add it to `edit_tools`. Set `edits_files` on the `Event` if the tool tells you that a call edits files.
 - **`stays_in_project = False` skips files outside every sk8r project:** your tool's own permissions decide there. All four trucks work this way. Check first that your tool really asks the person there.
 - **Files with hard links are refused** in every truck.
 
-**Want a stricter rule?** Return a reason from `also_refuse()`:
+**Want a stricter rule?** Return `None` from `also_refuse()` when your truck has no
+objection. Any string blocks the action. By default sk8r shows catalogue wording
+for both `also_refuse()` and `Blocked` and hides a truck-supplied target.
+To show your own text, set `allow_custom_refusal_text = True` on the concrete
+truck class. Subclasses must opt in again. This also enables display of the
+optional verified project-relative target in `Blocked.details`. Control filtering
+cannot remove ordinary private text. Use a short fixed reason without secrets or
+raw payloads. If only whitespace or control characters remain, or the string
+is empty, sk8r shows the default `guard.denied` explanation.
 
 ```python
 def also_refuse(self, event):
@@ -132,6 +140,23 @@ def also_refuse(self, event):
 ```
 
 You can't replace the check itself. Python refuses a class that tries, which prevents accidents. It can't stop code that changes sk8r's classes on purpose.
+
+## Upgrade an existing truck
+
+Run `sk8r --ext example doctor` with your truck's extension name. If Doctor
+mentions `missing_model`, `failure_note` or `unsafe_target`, the truck still loads. sk8r ignores
+these templates because they can expose private details from exceptions.
+Remove the attributes from the truck or the mixin that defines them.
+
+| Old customization | How to migrate |
+| --- | --- |
+| `missing_model` | Remove the hint. Guard uses fixed catalogue guidance for missing model identity. |
+| `failure_note` | Use the default failure message. If your tool needs a custom `failed()` reply, use `self.failure_reason()` for its text. |
+| `unsafe_target` | Use the shared path checks. For a tool-specific problem, import `Blocked` from `sk8r.trucks` and raise `Blocked("Cannot verify this file.", message_id="guard.unsafe_target")`. |
+| `return ""` in `also_refuse()` | Use `return None` wherever you meant to leave the decision to the shared checks. |
+
+If your own methods format these templates, update those methods too. Run
+Doctor again and check that the migration notes have disappeared.
 
 ## Test it before you trust it
 

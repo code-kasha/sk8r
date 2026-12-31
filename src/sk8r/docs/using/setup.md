@@ -88,19 +88,17 @@ The command reports an allow or deny decision and any next step. Supply both fla
 both model membership and the target path. See the [guard reference](../code/guard.md) for the
 rules and limits of this read-only check.
 
+In scripts, use `allowed`, `code` and the exit code: 0 for allow, 1 for deny. The output hides lead names, matched
+patterns and nested protected paths, so in JSON `leads` is always empty and `agreement_path` is always null.
+
 ## Before sharing a repository
 
 See [Keep private files out of a shared repository](privacy.md) for what is shared and how to check it.
 
-The planned local workflow keeps existing instructions and hooks intact. If a name is taken, choose
-an unused one. Check that any local notes in the working tree are excluded through Git's local exclude
-list before relying on that protection. The current core setup does not configure those exclusions.
-Other working copies may share the list.
+Setup doesn't exclude notes of your own that you keep in the project folder. Add them to `.git/info/exclude` yourself.
 
 Excluding a file does not remove it from a commit. Check staged files before committing and outgoing commits
 before pushing. A note added in one commit and removed in the next is still in the first commit.
-For manual pushes, run the check yourself unless you approved the optional hook. Point each new chat at
-your local notes. A teammate's fresh copy won't contain them.
 
 ## Change a setting for one project
 
@@ -122,8 +120,5 @@ running repo-configured tools (see the [Git module doc](../code/core/git.md)).
 The core can inspect local Git state and make a path-scoped local commit. Pushing, fetching, merging,
 deleting branches, and rewriting history are rejected by core Git; sending changes to a remote is
 always a separate action.
-
-*Planned workflow:* For a folder owned by another account, any future one-time ownership exception
-workflow would require reviewing the exact folder and command before granting it.
 
 Next, [record a decision](records.md).

@@ -37,7 +37,8 @@ Doctor reports private files by name. It doesn't read their contents, so a passw
 | `private.history` | A private file was removed, but earlier commits still have it. |
 | `private.history_unchecked` | Doctor couldn't read the earlier commits, often because there are too many to read in time. |
 
-`sk8r commit` refuses to commit a file that looks private. You can still commit its removal. To share
+`sk8r commit` refuses to commit a file that looks private. You can still commit its deletion. If you keep the
+file and only stop tracking it, commit that with Git. To share
 such a file on purpose, check its contents and commit it with Git directly.
 
 sk8r can't stop `git add -A` followed by `git commit` from including your own `.env`. Add such files
@@ -70,7 +71,7 @@ and Doctor reports the private files that Git would pick up.
 1. **Replace exposed secrets first.** If you pushed the commit, treat every password, key and token in it
    as known to others. Create new ones and cancel the old ones. Cleaning up Git doesn't undo a leak.
 2. **Stop tracking the file.** `git rm --cached -- path/to/file` keeps your copy on disk. Add the path to
-   `.gitignore`, then commit the removal.
+   `.gitignore`, then commit the removal with `git commit`.
 3. **Decide whether to rewrite history.** The file is still in earlier commits, and in other branches and tags.
    Rewriting changes every later commit, so agree on it with everyone who has a copy.
    - If you never pushed the commit, rewriting it only affects your copy.

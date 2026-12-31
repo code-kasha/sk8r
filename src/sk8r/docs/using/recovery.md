@@ -82,7 +82,6 @@ using `UndoError.details`. The CLI describes the outcome in the error message.
 
 ## If your project contains photos or documents
 
-For a non-code project, the plan and records can live in Git while the actual files stay outside it.
-Before AI edits or deletes those files, the design calls for a separate checkpoint folder with a list
-of checksums. You can open the copies without sk8r. For moves or renames alone, a reversible list can suffice.
-These checkpoints serve a different purpose from saving a chat's progress.
+The plan and records can live in Git while the actual files stay outside it. Then neither Git nor `sk8r undo` can bring
+those files back after an AI changes or deletes them. Copy them to another folder first, and open one of the copies to
+check it.

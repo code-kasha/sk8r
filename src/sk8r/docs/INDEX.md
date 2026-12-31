@@ -7,8 +7,19 @@ These companion docs ship inside the `sk8r.docs` Python package (`src/sk8r/docs/
 **AI agents:** start with [`agents.md`](agents.md), the short version.
 This repository keeps its shared plan in `TODO.md` at the root so the default
 Pulse reader can find it. Keep supporting review notes under `.sk8r/notes/`.
-See the [licensing decision](licensing.md) for the MIT and Apache-2.0 release boundary.
+See the [licensing decision](licensing.md) for why sk8r uses Apache-2.0.
 Use the [paired release checklist](releasing.md) to keep the code and public docs aligned.
+
+## Ask when context is unclear
+
+**Design principle** — People rely on AI for help. AI relies on people for
+precise context. When either side is unsure, ask. The AI should first check
+the available project records, explain what it knows, and ask the smallest
+question that would resolve the ambiguity.
+
+If two models share a display name, ask which provider and model ID the person
+means. Keep the roster private. The answer clarifies the person's intent.
+Guard still checks the active model and the requested action against project rules.
 
 ## Offline discovery (wheel or checkout)
 
@@ -38,10 +49,10 @@ For local consultations see the [T3 workflow](code/trucks/t3.md) and
 | --- | --- | --- | --- | --- |
 | CLI entry point | `src/sk8r/cli/` | [`code/cli.md`](code/cli.md) | `CLI-D#` | Ready |
 | Read-only project context briefing | `src/sk8r/context/` | [`code/context.md`](code/context.md) | `CTX-D#` | Ready |
+| Read-only MCP stdio server | `src/sk8r/mcp/` | [`code/mcp.md`](code/mcp.md) | `MCP-D#` | Ready |
 | Agreement & write guard | `src/sk8r/guard/` | [`code/guard.md`](code/guard.md) | `GUARD-D#` | Ready |
 | Session handoffs & storage | `src/sk8r/handoff/` | [`code/handoff.md`](code/handoff.md) | `HANDOFF-D#` | Ready |
 | Read-only workspace status | `src/sk8r/workspace/` | [`code/workspace.md`](code/workspace.md) | `WS-D#` | Ready |
-| Read-only MCP stdio server | `src/sk8r/mcp/` | [`code/mcp.md`](code/mcp.md) | `MCP-D#` | Ready |
 
 ## Client trucks (Bucket 2)
 
@@ -52,6 +63,8 @@ For local consultations see the [T3 workflow](code/trucks/t3.md) and
 | Claude Code (`claude`) | `src/sk8r/trucks/claude/` | [`code/trucks/claude.md`](code/trucks/claude.md) | `CLAUDE-D#` | Ready |
 | Codex (`codex`) | `src/sk8r/trucks/codex/` | [`code/trucks/codex.md`](code/trucks/codex.md) | `CODEX-D#` | Ready |
 | OpenCode (`opencode`) | `src/sk8r/trucks/opencode/` | [`code/trucks/opencode.md`](code/trucks/opencode.md) | `OPENCODE-D#` | Ready |
+| T3 sessions and consultations | `src/sk8r/trucks/t3/` | [`code/trucks/t3.md`](code/trucks/t3.md) | `T3-D#`, `CREW-D#` | Ready |
+| Crewmate conversation map | `src/sk8r/crewmate/` | [`code/crewmate.md`](code/crewmate.md) | `MAP-D#` | Ready |
 
 ## Core modules (shipped today)
 
@@ -83,11 +96,14 @@ These walkthroughs cover the library and CLI workflows, and setting up each AI-c
 | [`using/records.md`](using/records.md) | Carry a decision into the next chat via Pulse and `log.md` |
 | [`using/handoff.md`](using/handoff.md) | Leave a next action and references, then pick up or close the handoff |
 | [`using/context.md`](using/context.md) | Get a compact read-only project briefing with `sk8r context` |
-| [`using/workspace.md`](using/workspace.md) | Check Git state and open handoff counts across projects |
-| [`using/recovery.md`](using/recovery.md) | Save changes, handle conflicts, and undo safely |
-| [`using/antigravity.md`](using/antigravity.md) | Preview and install the Antigravity plugin, then check its files |
 | [`using/mcp.md`](using/mcp.md) | Run the read-only MCP stdio server (`sk8r mcp serve`) and inspect its six tools |
+| [`using/workspace.md`](using/workspace.md) | Check Git state, next steps and open handoff counts across projects |
+| [`using/recovery.md`](using/recovery.md) | Save changes, handle conflicts, and undo safely |
+| [`using/questions.md`](using/questions.md) | **A question?** Go straight to the part that answers it |
+| [`using/choices.md`](using/choices.md) | See what the guard stops in every tool, what it doesn't, and whose choice that is |
+| [`using/antigravity.md`](using/antigravity.md) | Preview and install the Antigravity plugin, then check its files |
 | [`using/claude.md`](using/claude.md) | Preview and install the Claude Code hooks and workflow skill |
 | [`using/codex.md`](using/codex.md) | Preview and install the Codex hooks and workflow skill |
 | [`using/opencode.md`](using/opencode.md) | Preview and install the OpenCode plugin and workflow skill |
 | [`using/new-truck.md`](using/new-truck.md) | Write a truck for another AI tool, with a complete example |
+| [`using/contribute.md`](using/contribute.md) | See which systems and AI tools are tried, try an open one, and share what you find |

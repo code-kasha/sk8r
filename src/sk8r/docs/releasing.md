@@ -5,8 +5,21 @@ Use this checklist for each code and public docs release until sk8r 2.0 has a de
 1. Agree on the release scope and pair the code and docs changes with links to the tracking issues. Record the candidate commit in each repository.
 2. In the code repository, update the package version and homepage. Run the core suite, doc sync, type checks, and wheel build. Check that the wheel includes the packaged docs and license.
 3. In the public docs repository, rerun every runnable example against that exact code candidate. Use temporary project and state directories. Record the code SHA, platform, Python version, and results, and label any interactive walkthrough that still needs a live run.
-4. Update both short homepages together. Show the current 2.0 foundation version. Pin public links to the code tag, including its packaged docs index and any linked decision records. Publish or resolve the code tag before publishing docs that link to it.
+4. Update both short homepages together. Show the current version. Pin public links to the code tag, including its packaged docs index and any linked decision records. Publish or resolve the code tag before publishing docs that link to it.
 5. Review the pair together. After publication, check that the tag resolves to the reviewed code commit, the public docs point to the same release, and links resolve. Record both published SHAs in the release issue.
+
+## v0.8.0rc2 (local candidate)
+
+- **Install it with uv:** `uv tool install "sk8r>=2"`. It goes out as plain `2.0.0`, because uv skips versions such as `2.0.0rc1` unless someone asks for them. See the [start guide](using/start.md#1-install).
+- **Antigravity users** can rerun [project setup](using/antigravity.md) to upgrade a versionless plugin manifest. Review local edits first.
+- **OpenCode users** should rerun setup to refresh the plugin. Review local edits before replacing a changed plugin. See the [OpenCode guide](using/opencode.md).
+- **Guard** gives a stable identifier, a recovery step and separate instructions for the agent. Protected nested names and model rosters stay out of hook refusals. Command checks now follow nested arguments to `xargs`.
+- **Truck authors** should [check migration guidance](using/new-truck.md#upgrade-an-existing-truck). Only `None` means no objection. Custom refusal text requires explicit opt-in.
+- **Workspace status** shows next steps and local handoff counts, including older Pulse formats. [Review the report before sharing it](using/workspace.md).
+- **Resuming work** now includes [project context](using/context.md), a [read-only MCP server](using/mcp.md) and [T3 consultations](code/trucks/t3.md). Tracked handoffs are hidden unless explicitly shared.
+- **Undo** takes back one change by default and keeps a copy. If verification fails, follow the [recovery guide](using/recovery.md).
+
+- **CLI compatibility change.** `sk8r guard check` hides lead names, nested protected paths and patterns in text and JSON. In JSON, `leads` is now always empty and `agreement_path` always null. A denied `target_path` is null, except for a root-level filename such as `.env`. Scripts should use `allowed`, `code` and the exit code. See [the guide](using/setup.md#check-the-project-agreement).
 
 ## Verified baseline
 

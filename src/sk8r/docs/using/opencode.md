@@ -49,9 +49,9 @@ Local setup (`--mode local`) writes no OpenCode project files.
 
 ## Choices and boundaries
 
-- **Git commands (sk8r's choice):** sk8r stops `git rm` (including `--cached`), `git mv`, and `git worktree remove` when they hit protected files, guard files, the project, its Git history, or another sk8r project, and checks commands inside `git submodule foreach` and `git rebase -x` / `--exec`. By choice, sk8r leaves `git reset --hard`, `git clean`, `git checkout -- .`, `git restore`, `git switch -f`, `git stash drop`, `git branch -D`, and `git push --force` to you: sk8r protects the rules and the project, while unsaved work and branch history are yours to manage.
-- **Saved Git settings and nicknames (sk8r's choice):** sk8r reads the command, not your saved Git settings. If you've pointed Git at another folder, sk8r doesn't know. sk8r doesn't look up nicknames (aliases) in Git or `gh` either. If you saved one that deletes things, you decided what it does. What the command itself shows is checked: `git rm`, `git mv` and the other checked Git commands are stopped when Git settings in the same command could move the target folder, and so is saving a nickname with a delete or move command in it, with `git config alias.<name>` or `gh alias`.
-- **Scripts and unusual commands (sk8r's choice):** sk8r reads commands statically and does not inspect scripts, interpreter calls that delete files directly (such as Python's `shutil.rmtree`), unusual tools (such as `robocopy /MIR`, `rsync --delete`, or `[IO.File]::Delete(...)`), MCP tools outside the `edit` permission umbrella, or direct non-edit writers (`generate_image`, `generate_video`, or `Bun.write` under `full_codemode`).
+Only what is special to this tool. The rest is the same in every tool: [what the guard stops, and whose choice the rest is](choices.md).
+
+- **Tools that write without an edit tool:** `generate_image`, `generate_video`, `Bun.write` under `full_codemode`, and MCP tools without the `edit` permission aren't checked.
 - **OpenCode v2 only (sk8r's choice):** OpenCode v1 is not supported; OpenCode v2's default `{ id, setup }` plugin loader is required.
 - **Files outside sk8r projects (sk8r's choice + OpenCode's default):** A file in another sk8r project follows that project's agreement. Files outside every sk8r project are left to OpenCode, and **by default OpenCode edits them without asking**. To be asked, add this rule to `permissions` in your `opencode.json`: `{ "action": "external_directory", "resource": "*", "effect": "ask" }`. [OpenCode permissions](https://opencode.ai/docs/permissions)
 - **Custom shell tools and global config (OpenCode's behavior):** When OpenCode provides the `shell.create.before` hook (as in OpenCode v2.6.7), the plugin relies on that hook instead of checking custom shell-permission tools separately (a custom tool that runs through OpenCode's shell is still checked; one that spawns a process directly is not). Global OpenCode settings and plugins under `~/.config/opencode/` are outside the repository guard.
@@ -62,3 +62,5 @@ Local setup (`--mode local`) writes no OpenCode project files.
 Delete `.opencode/plugins/sk8r.js` and `.opencode/skills/sk8r/`.
 
 See the [OpenCode truck reference](../code/trucks/opencode.md) for the design decisions.
+
+For `guard.invalid_reply`, check that the plugin and the hook have the same version.

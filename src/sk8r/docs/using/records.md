@@ -27,6 +27,8 @@ The **log** keeps the reason for the change. Here's sample wording you can adapt
 - [ ] T2: Check Sunday train times
 ```
 
+Bold labels work too, such as `**Next:**`.
+
 **Log** — Add this decision to the log (by default, `log.md`).
 
 > Moved the trip from Saturday to Sunday because the museum is closed on Saturday.
@@ -53,10 +55,8 @@ log entry is available there. Don't copy private chat history into shared record
 
 ## When two answers disagree
 
-*Planned workflow · `RecordsStore` covers the Pulse and append-only log only.*
-
-Keep the question linked to the decision that answered it. A result based on Saturday's plan needs another
-look after the change to Sunday. If sk8r cannot tell which answer applies, settle that question before using
-the result. Unrelated work can continue.
+sk8r doesn't notice when two records contradict each other. A result based on Saturday's plan needs another look after
+the change to Sunday. If it isn't clear which answer applies, ask the person before using the result, and log the answer.
+Unrelated work can continue.
 
 See also [how to recover an earlier file](recovery.md).
