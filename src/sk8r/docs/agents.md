@@ -44,7 +44,7 @@ parallel. Name a file to run only that one, such as `tests/test_guard.py`:
 
 ```sh
 python -B .github/scripts/run-tests.py
-ruff check src tests
+ruff check src tests .github/scripts
 pyright
 ```
 

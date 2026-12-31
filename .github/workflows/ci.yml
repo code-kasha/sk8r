@@ -93,7 +93,7 @@ jobs:
       - name: Install check tools
         run: python -m pip install --upgrade pip ruff pyright build
       - name: Lint with ruff
-        run: ruff check src tests
+        run: ruff check src tests .github/scripts
       - name: Typecheck with pyright
         run: pyright
       - name: Build wheel and verify package data
