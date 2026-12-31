@@ -1,6 +1,6 @@
 """
 Written by: Gemini 4 Neon
-Reviewed by: Claude Opus 5.6
+Reviewed by: Claude Opus 5.6, GPT-6.3 Astra
 Date: 2026-12-31
 Docs: src/sk8r/docs/agents.md
 """
@@ -30,7 +30,7 @@ def _init_worker(repo_root: str, src_dir: str, tests_dir: str) -> None:
     parts = [p for p in existing.split(os.pathsep) if p] if existing else []
     if src_dir not in parts:
         os.environ["PYTHONPATH"] = os.pathsep.join([src_dir, *parts])
-    for entry in (tests_dir, repo_root, src_dir):
+    for entry in (repo_root, src_dir, tests_dir):
         if entry not in sys.path:
             sys.path.insert(0, entry)
     os.chdir(repo_root)
@@ -40,9 +40,13 @@ def _run_module(module_name: str) -> tuple[str, bool, int, int, int, int, float,
     started = time.perf_counter()
     stream = io.StringIO()
     loader = unittest.TestLoader()
-    suite = loader.loadTestsFromName(module_name)
-    runner = unittest.TextTestRunner(stream=stream, verbosity=1)
-    result = runner.run(suite)
+    try:
+        suite = loader.loadTestsFromName(module_name)
+        runner = unittest.TextTestRunner(stream=stream, verbosity=1)
+        result = runner.run(suite)
+    except SystemExit as exc:
+        elapsed = time.perf_counter() - started
+        return (module_name, False, 0, 0, 1, 0, elapsed, f"SystemExit({exc.code!r}) while running {module_name}\n")
     elapsed = time.perf_counter() - started
     ok = result.wasSuccessful() and result.testsRun > 0
     return (
@@ -57,33 +61,54 @@ def _run_module(module_name: str) -> tuple[str, bool, int, int, int, int, float,
     )
 
 
-def _discover_modules(filters: list[str]) -> list[str]:
+def _resolve_filter(item: str, tests_root: Path) -> str:
+    raw = Path(item)
+    is_path = raw.suffix == ".py" or "/" in item or "\\" in item or raw.exists() or (REPO_ROOT / raw).exists()
+    if is_path:
+        candidates = [raw.resolve()]
+        if not raw.is_absolute():
+            candidates.append((REPO_ROOT / raw).resolve())
+        for candidate in candidates:
+            if candidate.suffix == ".py" and candidate.is_relative_to(tests_root):
+                rel = candidate.relative_to(tests_root)
+                return ".".join(rel.with_suffix("").parts)
+        raise ValueError(
+            f"Test path must be a .py file inside {tests_root}: {item} "
+            f"(run from {REPO_ROOT} or pass a path under tests/)"
+        )
+    return item
+
+
+def _discover_modules(filters: list[str], tests_dir: Path) -> list[str]:
+    tests_root = tests_dir.resolve()
     if filters:
-        modules: list[str] = []
-        for item in filters:
-            candidate = Path(item)
-            if candidate.suffix == ".py":
-                rel = candidate.resolve().relative_to(TESTS_DIR.resolve())
-                modules.append(".".join(rel.with_suffix("").parts))
-            else:
-                modules.append(item)
-        return modules
+        return [_resolve_filter(item, tests_root) for item in filters]
     paths = sorted(
-        TESTS_DIR.rglob("test*.py"),
+        tests_root.rglob("test*.py"),
         key=lambda p: p.stat().st_size,
         reverse=True,
     )
-    return [".".join(p.relative_to(TESTS_DIR).with_suffix("").parts) for p in paths]
+    return [".".join(p.relative_to(tests_root).with_suffix("").parts) for p in paths]
+
+
+def _plural(count: int, noun: str) -> str:
+    return f"{count} {noun}{'' if count == 1 else 's'}"
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run sk8r unittest modules in parallel.")
     parser.add_argument("-j", "--jobs", type=int, default=min(os.cpu_count() or 1, 8))
     parser.add_argument("-v", "--verbose", action="store_true")
+    parser.add_argument("--tests-dir", type=Path, default=TESTS_DIR)
     parser.add_argument("modules", nargs="*")
     args = parser.parse_args(argv)
 
-    modules = _discover_modules(args.modules)
+    tests_dir = args.tests_dir.resolve()
+    try:
+        modules = _discover_modules(args.modules, tests_dir)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
     if not modules:
         print("No test modules found.", file=sys.stderr)
         return 1
@@ -92,6 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     started = time.perf_counter()
     total_tests = total_fail = total_err = total_skip = 0
     failed_outputs: list[tuple[str, str]] = []
+    reported_ok: set[str] = set()
     timings: list[tuple[float, str]] = []
 
     ctx = multiprocessing.get_context("spawn")
@@ -99,16 +125,16 @@ def main(argv: list[str] | None = None) -> int:
         max_workers=workers,
         mp_context=ctx,
         initializer=_init_worker,
-        initargs=(str(REPO_ROOT), str(SRC_DIR), str(TESTS_DIR)),
+        initargs=(str(REPO_ROOT), str(SRC_DIR), str(tests_dir)),
     ) as pool:
         future_map = {pool.submit(_run_module, name): name for name in modules}
         for future in as_completed(future_map):
             name = future_map[future]
             try:
                 mod, ok, ran, fail, err, skip, elapsed, output = future.result()
-            except (BrokenProcessPool, OSError, RuntimeError) as exc:
+            except (BrokenProcessPool, SystemExit, OSError, RuntimeError) as exc:
                 total_err += 1
-                failed_outputs.append((name, f"Worker crashed for {name}: {exc!r}\n"))
+                failed_outputs.append((name, f"Worker failed for {name}: {exc!r}\n"))
                 continue
             total_tests += ran
             total_fail += fail
@@ -118,23 +144,31 @@ def main(argv: list[str] | None = None) -> int:
             if not ok:
                 msg = output if output.strip() else f"{mod}: ran {ran} tests without success\n"
                 failed_outputs.append((mod, msg))
-            elif args.verbose:
-                print(f"ok  {elapsed:5.2f}s  {mod} ({ran} tests)")
+            else:
+                reported_ok.add(mod)
+                if args.verbose:
+                    print(f"ok  {elapsed:5.2f}s  {mod} ({_plural(ran, 'test')})")
+
+    failed_names = {mod for mod, _ in failed_outputs}
+    for mod in sorted(set(modules) - reported_ok - failed_names):
+        total_err += 1
+        failed_outputs.append((mod, f"{mod}: did not report a result\n"))
 
     wall = time.perf_counter() - started
     for mod, output in sorted(failed_outputs):
         print(f"\n=== FAIL: {mod} ===", file=sys.stderr)
         print(output.rstrip(), file=sys.stderr)
 
-    status = "OK" if not failed_outputs else f"FAILED (failures={total_fail}, errors={total_err})"
+    passed = not failed_outputs and reported_ok == set(modules)
+    status = "OK" if passed else f"FAILED (failures={total_fail}, errors={total_err})"
     print(
-        f"Ran {total_tests} tests ({total_skip} skipped) across {len(modules)} files "
-        f"in {wall:.2f}s using {workers} workers - {status}"
+        f"Ran {_plural(total_tests, 'test')} ({total_skip} skipped) across {_plural(len(modules), 'file')} "
+        f"in {wall:.2f}s using {_plural(workers, 'worker')} - {status}"
     )
     if args.verbose and timings:
         slowest = ", ".join(f"{mod} {dur:.2f}s" for dur, mod in sorted(timings, reverse=True)[:5])
         print(f"Slowest: {slowest}")
-    return 0 if not failed_outputs else 1
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":

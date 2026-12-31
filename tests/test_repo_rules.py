@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import ast
 import io
+import subprocess
+import sys
+import tempfile
 import tokenize
 import unittest
 from pathlib import Path
@@ -133,6 +136,69 @@ class RepoRulesTests(unittest.TestCase):
                                 imported == prefix or imported.startswith(f"{prefix}."),
                                 f"{rel} imports forbidden sibling package `{imported}`",
                             )
+
+    def test_parallel_runner_fails_closed_on_broken_test_files(self) -> None:
+        runner = REPO_ROOT / ".github" / "scripts" / "run-tests.py"
+        cases = (
+            ("system_exit_zero", "raise SystemExit(0)\n", False),
+            ("os_exit_zero", "import os\nos._exit(0)\n", False),
+            ("syntax_error", "def broken(\n", False),
+            ("empty_file", "", False),
+            (
+                "failing_test",
+                "import unittest\nclass T(unittest.TestCase):\n    def test_x(self):\n        self.fail('boom')\n",
+                False,
+            ),
+            (
+                "passing_test",
+                "import unittest\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.assertTrue(True)\n",
+                True,
+            ),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            for label, code, expect_ok in cases:
+                with self.subTest(case=label):
+                    case_dir = Path(tmp) / label
+                    case_dir.mkdir()
+                    (case_dir / "test_case.py").write_text(code, encoding="utf-8")
+                    proc = subprocess.run(
+                        [sys.executable, "-B", str(runner), "--tests-dir", str(case_dir)],
+                        cwd=REPO_ROOT,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertEqual(proc.returncode == 0, expect_ok, proc.stdout + proc.stderr)
+                    if expect_ok:
+                        self.assertIn("1 test", proc.stdout)
+                        self.assertIn("1 file", proc.stdout)
+                        self.assertIn("1 worker", proc.stdout)
+            bad = subprocess.run(
+                [sys.executable, "-B", str(runner), "pyproject.toml"],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertNotIn("Traceback", bad.stderr)
+            outside = subprocess.run(
+                [sys.executable, "-B", str(runner), "src/sk8r/__init__.py"],
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(outside.returncode, 0)
+            self.assertNotIn("Traceback", outside.stderr)
+            from_other_cwd = subprocess.run(
+                [sys.executable, "-B", str(runner), "tests/test_programs.py"],
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(from_other_cwd.returncode, 0, from_other_cwd.stdout + from_other_cwd.stderr)
 
 
 if __name__ == "__main__":
