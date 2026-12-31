@@ -1,6 +1,6 @@
 # Try sk8r with your system and AI tool
 
-sk8r is cross-platform: it's plain Python with no other packages, made to run wherever Python 3.11 or newer and Git run.
+sk8r is cross-platform: it's plain Python with no other packages, made to run wherever Python 3.12 or newer and Git run.
 Nobody can try every system and AI tool alone, though. If yours is marked **open** below, one afternoon of your normal
 work answers a question for everyone. You don't need to write code.
 
@@ -12,8 +12,8 @@ Give this page to your AI agent: "Read this and help me with one of the open ite
 | --- | --- |
 | Windows | Used daily, and in the automatic tests |
 | Linux | In the automatic tests (Ubuntu) |
-| macOS | **Open:** no result yet from a real Mac |
-| Anything else with Python 3.11+ and Git, such as WSL, other Linux systems or BSD | **Open:** no result yet |
+| macOS | In the automatic tests. **Open:** no result yet from someone's own Mac |
+| Anything else with Python 3.12+ and Git, such as WSL, other Linux systems or BSD | **Open:** no result yet |
 
 ## AI tools
 

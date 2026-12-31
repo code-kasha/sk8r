@@ -58,6 +58,64 @@ Another AI tool? [See what works with it](https://github.com/code-kasha/sk8r/blo
 account. They take a break when you use them a lot, and some learn from what you send. When you're starting out, a frontier
 model is still the easier way, if you have one.
 
+## How I use it: in T3 Code
+
+I use sk8r in [T3 Code](https://github.com/pingdotgg/t3code), and that's the way I recommend. Leveraging multiple models
+inside one interface is what allows me to maintain my workflow. sk8r keeps the plan in the project, so each of them can
+pick it up.
+
+Open your folder as a project in T3 Code, and say the same sentence as above. sk8r also works in each of the four tools on
+its own.
+
+## How it works
+
+<p align="center"><img alt="How it works. 1, start a chat: sk8r shows the next step and any open handoffs, from TODO.md and .sk8r/handoffs/. 2, check the rules: the guard checks AI edits and commands against sk8r.toml and AGENTS.md. Allowed, it goes ahead. Blocked, it stops and says why. 3, leave a handoff: save your decision, the next step and a handoff for the next chat, in log.md, TODO.md and .sk8r/handoffs/." src="https://raw.githubusercontent.com/code-kasha/sk8r/main/.github/assets/how-it-works.png" width="640"></p>
+
+sk8r is a small Python program without any other packages. Your project's memory is plain text in your own Git repository,
+so you can read it, change it and see its history without sk8r.
+
+**1. A new chat knows where you stopped.** Your AI tool starts sk8r through a hook, and the AI gets the next step. For more,
+it runs `sk8r context`:
+
+<p align="center"><img alt="The output of sk8r context, shortened: the next step, the latest decisions with their reasons, and one open handoff" src="https://raw.githubusercontent.com/code-kasha/sk8r/main/.github/assets/context.png" width="640"></p>
+
+**2. The guard looks before the AI acts.** Before an edit, it checks which model is asking and which file it wants. Before a
+command, it checks what would be deleted or moved. These are the rules, in `sk8r.toml`:
+
+```toml
+[agents]
+lead = "claude"
+agreement = "AGENTS.md"
+never_create = [".env", "**/*.pem"]
+
+[teammates.claude]
+model = "claude-sonnet-5-6"
+```
+
+The guard compares them with your last commit. If somebody changed them since, it stops every edit until you've looked. This
+is a real refusal from our live test:
+
+<p align="center"><img alt="Claude Code is asked to create a .env file. sk8r blocks it and names the reason, and Claude reports that the file wasn't created" src="https://raw.githubusercontent.com/code-kasha/sk8r/main/.github/assets/refusal.png" width="640"></p>
+
+**3. sk8r is careful with its own files, too.** It locks a file, keeps a copy of the old version, checks that nobody changed it
+in the meantime, and then replaces it in one go. That's what `sk8r undo` uses. For the edits your AI makes itself, you have Git.
+
+| Command | What it does |
+| --- | --- |
+| `sk8r context` | Shows where you stopped, why, and what's next |
+| `sk8r pulse set --next "..."` | Sets the next step |
+| `sk8r log append "..."` | Saves a decision with its reason |
+| `sk8r handoff write` | Leaves a note for the next chat |
+| `sk8r doctor` | Checks that everything is in order |
+| `sk8r undo preview` | Shows what can be taken back |
+
+You rarely type these yourself. Your AI does.
+
+**For developers:** the core knows nothing about AI tools. Each tool is connected by its own adapter, a
+[truck](https://github.com/code-kasha/sk8r/blob/main/src/sk8r/docs/using/new-truck.md), and you can write one for yours. Other tools can read the plan, the log and the handoffs
+through a read-only [MCP server](https://github.com/code-kasha/sk8r/blob/main/src/sk8r/docs/using/mcp.md). More than 370 tests run on Linux, Windows and macOS.
+[How it's built](https://github.com/code-kasha/sk8r/blob/main/src/sk8r/docs/INDEX.md) explains the decisions behind the code, module by module.
+
 ## Your workspace. Your crew. Your responsibility.
 
 Vibe coding is just like drinking: insanely fun, but it'll ruin you if you're not responsible. That's simply the price for
@@ -106,6 +164,17 @@ Fantastic. Now we have something we can run, measure, argue over and improve.
 
 **Take what you need. Change what you disagree with. Throw away what you don't want. Build something better.**
 And if AI companies take a few ideas and make my life easier, I'll happily use whatever they offer.
+
+## Thank you
+
+A few ideas in sk8r came from other people:
+
+- **[T3 Code](https://github.com/pingdotgg/t3code) and its contributors.** Building sk8r there gave us the test for every
+  handoff: can someone open a fresh chat and pick up the work without reading the old one?
+- **Matt Pocock and the contributors to [Skills for Real Engineers](https://github.com/mattpocock/skills).** A handoff points
+  to work that already exists instead of repeating it. Their ideas also shaped how we plan and review sk8r.
+- **[WordPress](https://wordpress.org).** Its plugins showed how to add something without changing the core. That's how sk8r
+  connects to each AI tool.
 
 ## What vibe coding is for me
 
