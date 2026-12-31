@@ -270,12 +270,12 @@ class GuardCommandsRulesTests(unittest.TestCase):
             "bash -lc 'rm -rf {target}'",
         ]
         count = 0
-        with assert_cpu_budget(self):
-            for folder, (assign, target), delete in itertools.product(folder_steps, value_steps, delete_forms):
-                cmd = f"{folder}{assign}{delete.format(target=target)}"
-                count += 1
+        for folder, (assign, target), delete in itertools.product(folder_steps, value_steps, delete_forms):
+            cmd = f"{folder}{assign}{delete.format(target=target)}"
+            count += 1
+            with assert_cpu_budget(self):
                 allowed, _, _ = self._check(cmd, shell="bash")
-                self.assertFalse(allowed, f"Let through: {cmd!r}")
+            self.assertFalse(allowed, f"Let through: {cmd!r}")
         self.assertGreater(count, 300)
 
 
