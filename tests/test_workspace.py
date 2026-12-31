@@ -260,7 +260,13 @@ class WorkspaceStatusTests(unittest.TestCase):
             ws = Path(tmp) / "ws"
             (ws / ".workspace").mkdir(parents=True)
             (ws / ".workspace" / "workspace.toml").write_text(
-                'schema_version = 1\n[workspace]\nid = "demo"\nname = "Demo"\n[projects.escape]\nname = "escape"\npath = "../outside"\n',
+                "schema_version = 1\n"
+                "[workspace]\n"
+                'id = "demo"\n'
+                'name = "Demo"\n'
+                "[projects.escape]\n"
+                'name = "escape"\n'
+                'path = "../outside"\n',
                 encoding="utf-8",
             )
             with self.assertRaises(WorkspaceError):

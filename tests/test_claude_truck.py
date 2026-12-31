@@ -33,7 +33,20 @@ from sk8r.trucks.claude.hook import main as hook_main
 from tests.support import copy_repo, git_run
 
 _MODEL = "claude-opus-5-6"
-_POLICY = f'schema_version = 1\n[project]\nname = "demo"\nkind = "code"\n[agents]\nlead = "{_MODEL}"\nagreement = "AGENTS.md"\nnever_create = [".env", "**/*.pem"]\n[teammates.{_MODEL}]\nmodel = "{_MODEL}"\n'
+_POLICY = f"""schema_version = 1
+
+[project]
+name = "demo"
+kind = "code"
+
+[agents]
+lead = "{_MODEL}"
+agreement = "AGENTS.md"
+never_create = [".env", "**/*.pem"]
+
+[teammates.{_MODEL}]
+model = "{_MODEL}"
+"""
 
 
 def _git(cwd: Path, *args: str) -> None:

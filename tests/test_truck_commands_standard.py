@@ -25,7 +25,19 @@ from sk8r.trucks.opencode.hook import main as opencode_main
 from sk8r.trucks.shared.protected_files import GUARD_FILES
 from tests.support import copy_repo
 
-_POLICY = 'schema_version = 1\n[project]\nname = "demo"\nkind = "code"\n[agents]\nlead = "lead"\nagreement = "AGENTS.md"\n[teammates.lead]\nmodel = "test-model"\n'
+_POLICY = """schema_version = 1
+
+[project]
+name = "demo"
+kind = "code"
+
+[agents]
+lead = "lead"
+agreement = "AGENTS.md"
+
+[teammates.lead]
+model = "test-model"
+"""
 
 
 def _project(root: Path) -> Path:

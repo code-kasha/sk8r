@@ -26,7 +26,19 @@ from tests.support import copy_repo
 
 _NODE = shutil.which("node") or ""
 _MODEL_SLUG = "opencode/deepseek-v4.1-flash-free"
-_POLICY = f'schema_version = 1\n[project]\nname = "demo"\nkind = "code"\n[agents]\nlead = "{_MODEL_SLUG}"\nagreement = "AGENTS.md"\n[teammates.deepseek]\nmodel = "{_MODEL_SLUG}"\n'
+_POLICY = f"""schema_version = 1
+
+[project]
+name = "demo"
+kind = "code"
+
+[agents]
+lead = "{_MODEL_SLUG}"
+agreement = "AGENTS.md"
+
+[teammates.deepseek]
+model = "{_MODEL_SLUG}"
+"""
 
 _NODE_COMMAND_HARNESS = r"""
 import assert from "node:assert/strict"

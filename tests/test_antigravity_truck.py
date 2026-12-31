@@ -25,12 +25,27 @@ from sk8r.trucks.antigravity.config import PLUGIN_HOOKS_REL, PLUGIN_MANIFEST_REL
 from sk8r.trucks.antigravity.hook import main as hook_main
 from tests.support import copy_repo, git_run
 
-_POLICY_TOML = (
-    'schema_version = 1\n[project]\nname = "demo"\nkind = "code"\n'
-    '[agents]\nlead = "claude-opus-5-5"\nagreement = "AGENTS.md"\nnever_create = [".env", "**/*.pem"]\n'
-    '[teammates.claude-opus-5-5]\ndisplay_name = "Claude Opus 5.5"\nmodel = "claude-opus-5-5"\nrole = "Lead"\n'
-    '[teammates.gemini-4-neon]\ndisplay_name = "Gemini 4 Neon"\nmodel = "gemini-4-neon"\nrole = "Implementation"\n'
-)
+_POLICY_TOML = """schema_version = 1
+
+[project]
+name = "demo"
+kind = "code"
+
+[agents]
+lead = "claude-opus-5-5"
+agreement = "AGENTS.md"
+never_create = [".env", "**/*.pem"]
+
+[teammates.claude-opus-5-5]
+display_name = "Claude Opus 5.5"
+model = "claude-opus-5-5"
+role = "Lead"
+
+[teammates.gemini-4-neon]
+display_name = "Gemini 4 Neon"
+model = "gemini-4-neon"
+role = "Implementation"
+"""
 
 
 def _git(cwd: Path, *args: str) -> None:

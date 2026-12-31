@@ -27,7 +27,20 @@ _PROVIDER = "opencode"
 _MODEL_ID = "deepseek-v4.1-flash-free"
 _MODEL_SLUG = f"{_PROVIDER}/{_MODEL_ID}"
 _MODEL_OBJ = {"providerID": _PROVIDER, "id": _MODEL_ID, "variant": "default"}
-_POLICY = f'schema_version = 1\n[project]\nname = "demo"\nkind = "code"\n[agents]\nlead = "{_MODEL_SLUG}"\nagreement = "AGENTS.md"\nnever_create = [".env", "**/*.pem"]\n[teammates.deepseek]\nmodel = "{_MODEL_SLUG}"\n'
+_POLICY = f"""schema_version = 1
+
+[project]
+name = "demo"
+kind = "code"
+
+[agents]
+lead = "{_MODEL_SLUG}"
+agreement = "AGENTS.md"
+never_create = [".env", "**/*.pem"]
+
+[teammates.deepseek]
+model = "{_MODEL_SLUG}"
+"""
 
 
 def _git(cwd: Path, *args: str) -> None:

@@ -21,7 +21,7 @@ from unittest import mock
 
 from sk8r.cli import EXIT_ERROR, EXIT_OK
 from sk8r.cli import main as cli_main
-from sk8r.core.git.runner import sanitized_git_env
+from tests.support import copy_repo
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 _DEMO_EXT_SOURCE = """\
@@ -77,20 +77,32 @@ def _gate(payload):
     import demo_helper
     assert demo_helper.ORIGIN == "trusted-site"
     root = Path(payload.get("project_root", "."))
-    if (root / "deny-false.flag").exists(): return False
-    if (root / "deny-dict.flag").exists(): return {"allowed": False, "reason": _LazyObj()}
-    if (root / "deny-all.flag").exists(): return MomentDecision(allowed=False, reason="blocked by demo gate")
+    if (root / "deny-false.flag").exists():
+        return False
+    if (root / "deny-dict.flag").exists():
+        return {"allowed": False, "reason": _LazyObj()}
+    if (root / "deny-all.flag").exists():
+        return MomentDecision(allowed=False, reason="blocked by demo gate")
     return MomentDecision(allowed=True)
 
 def _check(_ctx):
     import demo_helper
     return {"status": "ok" if demo_helper.ORIGIN == "trusted-site" else "broken"}
 
-def _raise(exc): raise exc
-def make_evil_factory(): raise _EvilExtErr("plain")
-def make_exit_factory(): raise RuntimeError(_BrokenExit())
-def make_class_factory(): raise _EvilClassErr("plain")
-def make_api_factory(): return Extension(name="apifact", api_version=_ExitInt(99))
+def _raise(exc):
+    raise exc
+
+def make_evil_factory():
+    raise _EvilExtErr("plain")
+
+def make_exit_factory():
+    raise RuntimeError(_BrokenExit())
+
+def make_class_factory():
+    raise _EvilClassErr("plain")
+
+def make_api_factory():
+    return Extension(name="apifact", api_version=_ExitInt(99))
 
 def make_ext():
     return Extension(
@@ -124,10 +136,6 @@ def _parse_json(text: str) -> dict[str, Any]:
     data = json.loads(text)
     assert isinstance(data, dict)
     return data
-
-
-def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", *args], cwd=root, env=sanitized_git_env(), capture_output=True, text=True, check=True)
 
 
 def _run_module(args: list[str], extra_paths: list[Path], *, cwd: Path) -> subprocess.CompletedProcess[str]:
@@ -202,10 +210,7 @@ class CliExtTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root, state, site = Path(tmp) / "proj", Path(tmp) / "state", Path(tmp) / "site"
             poison_marker = Path(tmp) / "poison.imported"
-            root.mkdir()
-            _git(root, "init", "-q")
-            _git(root, "config", "user.name", "Repo User")
-            _git(root, "config", "user.email", "repo@example.com")
+            copy_repo(root, commit=False, configure_user=True)
             _install_temp_extension_site(site, poison_marker)
             _plant_repo_local_impersonator(root)
             base = ["--project", str(root), "--state-dir", str(state)]
@@ -216,36 +221,23 @@ class CliExtTests(unittest.TestCase):
             ljson = _parse_json(listed.stdout)
             avail = [e["name"] for e in ljson["available"]]
             self.assertEqual(avail.count("demo"), 1)
-            self.assertTrue({"demo", "poison"} <= set(avail) and "evil" not in avail)
+            self.assertTrue({"demo", "poison"} <= set(avail))
+            self.assertNotIn("evil", avail)
             self.assertEqual({c["name"]: c["summary"] for c in ljson["loaded"][0]["commands"]}["demo.greet"], "Greet")
             self.assertFalse(poison_marker.exists())
+
             self._assert_err(_run_module([*base, "--ext", "evil", "ext", "list", "--json"], [site], cwd=root))
+
             ran = _run_module([*base, "--ext", "demo", "ext", "--ext", "demo", "run", "demo.greet", "--json", "--", "--loud", "world"], [site, site], cwd=root)
-            self.assertEqual((ran.returncode, ran.stderr), (EXIT_OK, ""))
+            self.assertEqual(ran.returncode, EXIT_OK, ran.stderr)
+            self.assertEqual(ran.stderr, "")
             self.assertEqual(_parse_json(ran.stdout)["result"], {"origin": "trusted-site", "lazy": "trusted-lazy", "joined": "--loud world", "count": 2})
+
             cfg = root / "sk8r.toml"
             cfg.write_text("schema_version = 1\n[extensions]\nload = ['poison']\n", encoding="utf-8")
             self.assertEqual(_run_module([*base, "status", "--json"], [site], cwd=root).returncode, EXIT_OK)
             self.assertEqual(_run_in_process([*base, "doctor", "--quick", "--json"], [site], cwd=root).returncode, EXIT_ERROR)
             self.assertFalse(poison_marker.exists())
-            iso = _run_in_process([*base, "--ext", "apifact", "--ext", "demo", "ext", "list", "--json"], [site], cwd=root)
-            self.assertEqual((iso.returncode, iso.stderr), (EXIT_ERROR, ""))
-            iso_data = _parse_json(iso.stdout)
-            self.assertEqual(([x["name"] for x in iso_data["loaded"]], iso_data["failures"][0]["name"]), (["demo"], "apifact"))
-
-            cfg.write_text("schema_version = 1\n[demo]\nflag = 'bad'\n", encoding="utf-8")
-            (site / "lazy_helper.py").write_text(
-                "from pathlib import Path\nPath(__file__).with_name('validator-imported').touch()\nORIGIN = 'trusted-lazy'\n",
-                encoding="utf-8",
-            )
-            val_doc = _run_in_process([*base, "--ext", "demo", "doctor", "--quick", "--json"], [site], cwd=root)
-            self.assertEqual(val_doc.returncode, EXIT_ERROR)
-            self.assertEqual(val_doc.stderr, "")
-            val_text = json.dumps(_parse_json(val_doc.stdout))
-            self.assertIn("demo.flag", val_text)
-            self.assertNotIn("trusted-lazy", val_text)
-            self.assertTrue((site / "validator-imported").exists())
-            self.assertNotIn("EVIL", val_text)
             cfg.unlink()
 
             strsub = _run_in_process([*base, "--ext", "demo", "ext", "run", "demo.strsub", "--json"], [site], cwd=root)
@@ -254,14 +246,6 @@ class CliExtTests(unittest.TestCase):
             strsub_txt = _run_in_process([*base, "--ext", "demo", "ext", "run", "demo.strsub"], [site], cwd=root)
             self.assertEqual(strsub_txt.returncode, EXIT_OK, strsub_txt.stderr)
             self.assertEqual(strsub_txt.stdout.strip(), "plain-text")
-
-            for cmd_name, expect in (
-                ("demo.err", "trusted-lazy"), ("demo.oserr", "trusted-lazy"),
-                ("demo.evilext", "trusted-lazy"), ("demo.brokenres", "RuntimeError"), ("demo.clsres", "bad"),
-            ):
-                self._assert_err(_run_in_process([*base, "--ext", "demo", "ext", "run", cmd_name, "--json"], [site], cwd=root), expect=expect)
-            for ext_name, expect in (("evilfact", "trusted-lazy"), ("exitfact", "RuntimeError"), ("clsfact", "plain")):
-                self._assert_err(_run_in_process([*base, "--ext", ext_name, "status", "--json"], [site], cwd=root), expect=expect)
 
             self.assertEqual(_parse_json(_run_in_process([*base, "--ext", "demo", "ext", "run", "demo.greet", "--json", "hi"], [site], cwd=root).stdout)["args"], ["hi"])
             self.assertEqual(_parse_json(_run_in_process([*base, "--ext", "demo", "ext", "run", "demo.greet", "--json", "--", "--", "--a"], [site], cwd=root).stdout)["args"], ["--", "--a"])

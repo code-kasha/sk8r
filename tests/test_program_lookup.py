@@ -30,7 +30,18 @@ from sk8r.trucks.opencode.config import HOOK_COMMAND as OPENCODE_HOOK
 from sk8r.trucks.opencode.config import PLUGIN_CONTENT
 from tests.support import copy_repo, git_run
 
-_POLICY = 'schema_version = 1\n[project]\nname = "demo"\nkind = "code"\n[agents]\nlead = "lead-model"\n[teammates.lead-model]\nmodel = "lead-model"\n'
+_POLICY = """schema_version = 1
+
+[project]
+name = "demo"
+kind = "code"
+
+[agents]
+lead = "lead-model"
+
+[teammates.lead-model]
+model = "lead-model"
+"""
 _TRUCKS: tuple[tuple[str, Callable[[], Extension]], ...] = (
     ("sk8r-antigravity-hook", build_antigravity_extension),
     ("sk8r-claude-hook", build_claude_extension),

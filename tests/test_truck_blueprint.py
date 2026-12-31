@@ -31,7 +31,19 @@ from sk8r.trucks import (
 )
 from tests.support import copy_repo
 
-_POLICY = 'schema_version = 1\n[project]\nname = "demo"\nkind = "code"\n[agents]\nlead = "lead"\nagreement = "AGENTS.md"\n[teammates.lead]\nmodel = "test-model"\n'
+_POLICY = """schema_version = 1
+
+[project]
+name = "demo"
+kind = "code"
+
+[agents]
+lead = "lead"
+agreement = "AGENTS.md"
+
+[teammates.lead]
+model = "test-model"
+"""
 _HOOKS = ".example/hooks.json"
 
 

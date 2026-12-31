@@ -33,7 +33,20 @@ from sk8r.trucks.shared.protected_files import GUARD_FILES
 from tests.support import copy_repo, git_run
 
 _MODEL = "test-model"
-_POLICY = f'schema_version = 1\n[project]\nname = "demo"\nkind = "code"\n[agents]\nlead = "lead"\nagreement = "AGENTS.md"\nnever_create = [".env", "sécret.txt"]\n[teammates.lead]\nmodel = "{_MODEL}"\n'
+_POLICY = f"""schema_version = 1
+
+[project]
+name = "demo"
+kind = "code"
+
+[agents]
+lead = "lead"
+agreement = "AGENTS.md"
+never_create = [".env", "sécret.txt"]
+
+[teammates.lead]
+model = "{_MODEL}"
+"""
 
 
 def _claude(root: Path, path: Path, model: str | None, event: str | None) -> dict[str, Any]:

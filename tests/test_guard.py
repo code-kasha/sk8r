@@ -21,13 +21,32 @@ from sk8r.guard import check_guard
 from sk8r.trucks.shared.explanations import from_decision
 from tests.support import copy_repo, git_run
 
-_POLICY_TOML = (
-    'schema_version = 1\n[project]\nname = "demo"\nkind = "code"\n'
-    '[agents]\nleads = ["claude-opus-5-5", "gpt-6.3-astra"]\nagreement = "AGENTS.md"\nnever_create = [".env", "**/*.pem"]\n'
-    '[teammates.claude-opus-5-5]\ndisplay_name = "Claude Opus 5.5"\nmodel = "claude-opus-5-5"\nrole = "Lead"\n'
-    '[teammates.gpt-6-3-astra]\ndisplay_name = "GPT-6.3 Astra"\nmodel = "gpt-6.3-astra"\nrole = "Lead"\n'
-    '[teammates.gemini-4-neon]\ndisplay_name = "Gemini 4 Neon"\nmodel = "gemini-4-neon"\nrole = "Implementation"\n'
-)
+_POLICY_TOML = """schema_version = 1
+
+[project]
+name = "demo"
+kind = "code"
+
+[agents]
+leads = ["claude-opus-5-5", "gpt-6.3-astra"]
+agreement = "AGENTS.md"
+never_create = [".env", "**/*.pem"]
+
+[teammates.claude-opus-5-5]
+display_name = "Claude Opus 5.5"
+model = "claude-opus-5-5"
+role = "Lead"
+
+[teammates.gpt-6-3-astra]
+display_name = "GPT-6.3 Astra"
+model = "gpt-6.3-astra"
+role = "Lead"
+
+[teammates.gemini-4-neon]
+display_name = "Gemini 4 Neon"
+model = "gemini-4-neon"
+role = "Implementation"
+"""
 
 
 def _git(cwd: Path, *args: str) -> None:
