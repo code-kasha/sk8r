@@ -1,7 +1,7 @@
 """
-Written by: GPT-6.2 Sol, Claude Opus 5.6, Gemini 4 Neon
+Written by: GPT-6.2 Sol, Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra
 Reviewed by: Gemini Helium (High), GPT-6.3 Astra
-Date: 2026-12-25
+Date: 2026-12-31
 Docs: src/sk8r/docs/code/trucks/codex.md
 """
 
@@ -92,6 +92,7 @@ class CodexSetupTests(unittest.TestCase):
             self.assertEqual(CodexTruck().plan_setup(SetupContext(root, project.state_dir, mode="local")), [])
             plan = project.setup.plan_setup(mode="project")
             self.assertFalse(plan.failures)
+            self.assertIn("/hooks", str(plan.actions))
             self.assertEqual(
                 {action.relative_path for action in plan.actions if action.owner == "codex"},
                 {HOOKS_PATH, SKILL_PATH},
@@ -176,8 +177,20 @@ class CodexSetupTests(unittest.TestCase):
             with self.subTest(session_change=label):
                 self.assertEqual(hooks_state(json.dumps({"hooks": broken}).encode()), "changed")
 
+    def test_untitled_hooks_upgrade_and_modified_titles_need_review(self) -> None:
+        groups = expected_groups()
+        titles = [g["hooks"][0].pop("statusMessage") for items in groups.values() for g in items]
+        self.assertEqual(len(set(titles)), 4)
+        self.assertTrue(all(t.startswith("sk8r: ") for t in titles))
+        raw = json.dumps({"hooks": groups}).encode()
+        self.assertEqual(hooks_state(raw), "outdated")
+        self.assertEqual(hooks_state(merge_hooks(raw)), "ready")
+        for title in ("", None, "something else"):
+            groups["PreToolUse"][0]["hooks"][0]["statusMessage"] = title
+            self.assertEqual(hooks_state(json.dumps({"hooks": groups}).encode()), "changed")
+
     def test_invalid_json_types_disable_the_whole_codex_hook_file(self) -> None:
-        for event, key, invalid in (("PostToolUse", "async", 1), ("SessionStart", "timeout", 15.0)):
+        for event, key, invalid in (("PostToolUse", "async", 1), ("SessionStart", "timeout", 15.0), ("PreToolUse", "statusMessage", True)):
             hooks = expected_groups()
             hooks[event][0]["hooks"][0][key] = invalid
             raw = json.dumps({"hooks": hooks}).encode()

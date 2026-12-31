@@ -1,7 +1,7 @@
 """
 Written by: GPT-6.2 Sol, Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra
 Reviewed by: Gemini Helium (High), Grok 4.5, GPT-6.3 Astra, Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
-Date: 2026-12-30
+Date: 2026-12-31
 Docs: src/sk8r/docs/code/trucks/codex.md
 """
 
@@ -37,19 +37,22 @@ def expected_groups() -> dict[str, list[dict[str, Any]]]:
     handler = {"type": "command", "command": HOOK_COMMAND, "timeout": HOOK_TIMEOUT_SECONDS}
     return {
         "PreToolUse": [
-            {"matcher": PATCH_MATCHER, "hooks": [dict(handler)]},
-            {"matcher": SHELL_MATCHER, "hooks": [dict(handler)]},
+            {"matcher": PATCH_MATCHER, "hooks": [dict(handler, statusMessage="sk8r: checking file edits")]},
+            {"matcher": SHELL_MATCHER, "hooks": [dict(handler, statusMessage="sk8r: checking shell commands")]},
         ],
         "PostToolUse": [
-            {"matcher": SHELL_MATCHER, "hooks": [{**handler, "async": True}]},
+            {"matcher": SHELL_MATCHER, "hooks": [{**handler, "async": True, "statusMessage": "sk8r: watching rule files"}]},
         ],
         "SessionStart": [
-            {"matcher": "^(startup|resume|clear|compact|fork)$", "hooks": [dict(handler)]},
+            {"matcher": _KNOWN_SESSION_MATCHERS[0], "hooks": [dict(handler, statusMessage="sk8r: loading project notes")]},
         ],
     }
 
 
 def merge_hooks(existing: bytes | None) -> bytes:
+    if existing is not None:
+        own_groups(existing, HOOK_COMMAND, HOOKS_PATH)
+        _check_handler_types(existing)
     merged = merge_hook_groups(existing, expected_groups(), HOOK_COMMAND, HOOKS_PATH)
     _check_handler_types(merged)
     return merged
@@ -62,6 +65,8 @@ def _check_handler_types(raw: bytes) -> None:
             for handler in group["hooks"]:
                 if not isinstance(handler.get("async", False), bool):
                     raise SetupError(f"{HOOKS_PATH}: {event} async must be true or false.")
+                if handler.get("statusMessage") is not None and not isinstance(handler["statusMessage"], str):
+                    raise SetupError(f"{HOOKS_PATH}: {event} statusMessage must be text or null.")
                 timeout = handler.get("timeout", HOOK_TIMEOUT_SECONDS)
                 if type(timeout) is not int or not 0 <= timeout < 2**64:
                     raise SetupError(f"{HOOKS_PATH}: {event} timeout must be an unsigned integer.")
@@ -95,6 +100,18 @@ def hooks_state(existing: bytes | None) -> str:
         return "ready"
     if not owned.keys() <= {"PreToolUse", "PostToolUse", "SessionStart"}:
         return "changed"
+    titles = {
+        (event, group["matcher"]): group["hooks"][0]["statusMessage"]
+        for event, groups in expected_groups().items() for group in groups
+    }
+    for event, groups in owned.items():
+        for group in groups:
+            for handler in group["hooks"]:
+                if "statusMessage" in handler:
+                    matcher = group.get("matcher")
+                    expected = titles.get((event, matcher)) if isinstance(matcher, str) else None
+                    if not expected or handler.pop("statusMessage") != expected:
+                        return "changed"
     pre = owned.get("PreToolUse", [])
     post = owned.get("PostToolUse", [])
     session = owned.get("SessionStart")

@@ -1,7 +1,7 @@
 """
 Written by: GPT-6.2 Sol, Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra
 Reviewed by: Gemini Helium (High), GPT-6.3 Astra, Gemini 4 Neon (High), GPT-6.3 Astra, Gemini Carbon (High), Claude Opus 5.6
-Date: 2026-12-30
+Date: 2026-12-31
 Docs: src/sk8r/docs/code/trucks/codex.md
 """
 
@@ -64,7 +64,10 @@ class CodexTruck(StandardTruck):
     )
     setup_id = "hooks"
     files = (
-        SettingsFile(HOOKS_PATH, merge_hooks, hooks_state, "Add the sk8r hooks to the project hooks"),
+        SettingsFile(
+            HOOKS_PATH, merge_hooks, hooks_state, "Add the sk8r hooks to the project hooks",
+            update_note="Refresh sk8r hooks. Review and trust changed hooks in /hooks before editing.",
+        ),
         workflow_skill_file("codex", SKILL_PATH),
     )
     info: ClassVar[dict[str, object]] = {

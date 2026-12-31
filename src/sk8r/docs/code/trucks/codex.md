@@ -36,6 +36,11 @@ from other tools, and the rest is shared, also [the skill's text](shared.md#truc
 
 ### CODEX-D1: Install through the project setup plan
 
+Each handler has a short `statusMessage` so the person can identify its job in `/hooks`.
+Installing a new package leaves existing hook files alone. Setup recognizes the old untitled handlers,
+previews the refresh and warns that changed hooks need trust again. Only Codex and the person manage trust.
+Unexpected sk8r titles count as changed. A non-text, non-null title anywhere makes the file unusable.
+
 Codex discovers `.codex/hooks.json` and repository skills under `.agents/skills/`.
 Setup uses the normal snapshot and plan digest checks before writing either file.
 It adds its hook groups to the existing JSON, or replaces an older copy of them, and keeps the rest
